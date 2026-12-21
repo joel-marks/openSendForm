@@ -21,6 +21,7 @@ declare(strict_types=1);
  *   - when a <zip>.sig exists, that it is a valid signature by a key in
  *     src/Update/ReleaseKeys.php. With --require-signature a missing .sig is a
  *     failure too.
+ *   - the zip is small enough to upload on a host with PHP's default 2M limit.
  * Any failure prints "FAIL: …" and the script exits non-zero.
  *
  * The exclusion list here is verify's own authoritative copy; it must match the
@@ -102,6 +103,21 @@ function osf_verify_required(): array
         'var/.htaccess',
         'vendor/.htaccess',
     ];
+}
+
+/**
+ * The Upgrade page asks for an upload limit of the zip's size plus 1 MB, and
+ * PHP's default limit is 2M. A bigger zip would block upgrades on such hosts.
+ */
+const OSF_MAX_ZIP_BYTES = 1024 * 1024;
+
+function osf_verify_size(string $zipPath): ?string
+{
+    $size = (int) filesize($zipPath);
+
+    return $size <= OSF_MAX_ZIP_BYTES
+        ? null
+        : "the zip is {$size} bytes; over " . OSF_MAX_ZIP_BYTES . ' it cannot be uploaded on hosts with a 2M limit';
 }
 
 /**
@@ -289,6 +305,11 @@ function osf_verify_main(array $argv): int
         $installTxt = (string) @file_get_contents($root . '/INSTALL.txt');
         if (strpos($installTxt, $version) === false) {
             $failures[] = 'INSTALL.txt does not mention the version';
+        }
+
+        $problem = osf_verify_size($zipPath);
+        if ($problem !== null) {
+            $failures[] = $problem;
         }
 
         // 5. The signature over the zip itself.

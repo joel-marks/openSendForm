@@ -11,7 +11,8 @@ declare(strict_types=1);
  *      tracked files — no working-tree cruft, no .git).
  *   2. Runs `composer install --no-dev --optimize-autoloader` in the copy so
  *      the production dependencies are vendored inside the artefact.
- *   3. Prunes the exclusion list (tests, CI/dev config, state files, …).
+ *   3. Prunes the exclusion list (tests, CI/dev config, state files, …) and the
+ *      parts of vendor/ that are not needed to run the app.
  *   4. Writes INSTALL.txt and vendor/.htaccess (vendor/ is not tracked, so its
  *      deny rule can't be committed and is written here instead).
  *   5. Writes MANIFEST.json (version + SHA-256 of every file) and, when the
@@ -265,6 +266,30 @@ function osf_build_vendor_htaccess(): string
 }
 
 /**
+ * Drop what libraries ship but the app never loads: their documentation, tests
+ * and PHPMailer's translations (the app uses its built-in English). Licences
+ * stay. This keeps the zip small enough for hosts with a 2M upload limit, which
+ * bin/verify-release.php checks.
+ */
+function osf_prune_vendor(string $vendor): void
+{
+    $unused = array_merge(
+        glob($vendor . '/*/*/{docs,tests}', GLOB_BRACE | GLOB_ONLYDIR) ?: [],
+        [$vendor . '/phpmailer/phpmailer/language']
+    );
+    foreach ($unused as $dir) {
+        osf_rrmdir($dir);
+    }
+
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($vendor, FilesystemIterator::SKIP_DOTS));
+    foreach (iterator_to_array($files, false) as $file) {
+        if (strtolower($file->getExtension()) === 'md' && stripos($file->getFilename(), 'licen') !== 0) {
+            unlink((string) $file);
+        }
+    }
+}
+
+/**
  * Write MANIFEST.json into the finished tree and sign it when there is a key.
  *
  * @return bool Whether it was signed.
@@ -336,6 +361,8 @@ function osf_build_main(): int
                 osf_rrmdir($target);
             }
         }
+
+        osf_prune_vendor($exportRoot . '/vendor');
 
         // 4. Generated files: INSTALL.txt and vendor/.htaccess.
         fwrite(STDOUT, "  - writing INSTALL.txt and vendor/.htaccess\n");

@@ -2542,3 +2542,33 @@ and operator-approved.
   var/ means no request at all; turning checks off also hides the banner; em
   dashes in the generated INSTALL.txt replaced and covered by NoEmDashTest;
   `*.key` git-ignored. No composer dependencies.
+
+## 2026-12-21 - U2: upgrade page (0.4.0)
+- Branch: feature/u2-upgrade-page (off main).
+- **Task 1:** the build writes `MANIFEST.json` (+ `.sig` when the key is in the
+  environment); `verify-release` checks it and `--require-signature` demands the
+  signature; release.yml passes the key to the build step.
+- **Task 2:** `Update\Upgrader`, `ReleasePackage`, `ReleaseManifest`, `UpgradeState`,
+  `Maintenance`, `Http\MaintenanceMiddleware`; `osf.js` handles `maintenance`.
+- **Task 3:** `/admin/upgrade` with preflight, upload, confirm, progress, result and
+  rollback pages; the banner's Upgrade button; the security masking fix.
+- **Task 4:** `bin/osf upgrade`, `upgrade:status`, `upgrade:rollback`.
+- **Task 6:** version 0.4.0; README, INSTALL.txt, CONTEXT; actions/checkout v4 to v7.
+- **Test results:** full PHPUnit suite green - 855 tests, 5181 assertions. Also run
+  for real on a copy: releases built and signed with a throwaway key, upgraded,
+  rolled back and failed on purpose under Apache with opcache, in Firefox and with
+  the CLI. Forms answered 503 during the upgrade and recovered. With the document
+  root one level too high, `.osf-previous/`, `var/upgrade/` and `var/backups/` gave 403.
+  osf.js checked in Firefox: maintenance message, sending again, expired token.
+- **Not tested:** a real cPanel host; MySQL (see below).
+- **Deviations / notes:**
+  - The swap moves openSendForm's own top-level entries, not "everything except
+    var/": in the shared public_html layout that would have moved other sites.
+  - The database backup is restored only if the upgrade changed the schema, so a
+    rollback doesn't lose submissions for nothing.
+  - Sign-in and sign-out stay open during maintenance, or an admin who was signed out
+    could not finish the upgrade.
+  - `osf.js`: a token used the moment it arrives is silently dropped by the server, so
+    the existing `token_expired` retry lost messages. It now waits 4 seconds.
+  - Found, not fixed: MySQL installs have never worked (QUESTIONS.md).
+  - No composer dependencies.

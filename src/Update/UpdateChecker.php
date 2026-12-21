@@ -24,7 +24,12 @@ use Throwable;
  */
 final class UpdateChecker
 {
-    public const INTERVAL_SECONDS = 86400;
+    /** How often the cron job checks. */
+    public const INTERVAL_SECONDS = 6 * 3600;
+
+    /** How old a result the Updates and Upgrade pages accept. */
+    public const PAGE_MAX_AGE_SECONDS = 300;
+
     public const TIMEOUT_SECONDS = 5;
 
     private const EMPTY_STATE = [
@@ -37,6 +42,8 @@ final class UpdateChecker
         'checked_at'        => null,
         'last_error'        => null,
         'dismissed_version' => null,
+        'etag'              => null,
+        'etag_for'          => null,
     ];
 
     public function __construct(
@@ -54,22 +61,34 @@ final class UpdateChecker
     }
 
     /**
-     * The cron entry point: check unless one was attempted in the last 24
-     * hours. Never throws. Returns whether a check was attempted.
+     * Check unless one was attempted in the last $maxAge seconds, failures
+     * included: by default the cron job's interval. Never throws. Returns
+     * whether a check was attempted.
      */
-    public function checkIfDue(): bool
+    public function checkIfDue(int $maxAge = self::INTERVAL_SECONDS): bool
+    {
+        return !$this->attemptedWithin($maxAge) && $this->check();
+    }
+
+    /**
+     * Whether state() is GitHub's answer from the last few minutes. Without
+     * that, a page must not say that nothing newer exists.
+     */
+    public function isCurrent(): bool
+    {
+        return $this->enabled()
+            && $this->state()['last_error'] === null
+            && $this->attemptedWithin(self::PAGE_MAX_AGE_SECONDS);
+    }
+
+    private function attemptedWithin(int $seconds): bool
     {
         $checkedAt = $this->state()['checked_at'];
         $last = $checkedAt === null ? false : strtotime($checkedAt . ' UTC');
-        if ($last !== false) {
-            $elapsed = $this->clock->now() - $last;
-            // Negative means the clock was changed; do not wait for it.
-            if ($elapsed >= 0 && $elapsed < self::INTERVAL_SECONDS) {
-                return false;
-            }
-        }
+        $elapsed = $this->clock->now() - (int) $last;
 
-        return $this->check();
+        // Negative means the clock was changed; do not wait for it.
+        return $last !== false && $elapsed >= 0 && $elapsed < $seconds;
     }
 
     /**
@@ -86,7 +105,7 @@ final class UpdateChecker
         $attempt = ['checked_at' => gmdate('Y-m-d H:i:s', $this->clock->now())];
 
         // Record the attempt BEFORE fetching: if the cache cannot be written the
-        // daily limit could not be honoured, so do not contact GitHub at all.
+        // interval could not be honoured, so do not contact GitHub at all.
         if (!$this->save($attempt)) {
             return false;
         }
@@ -107,7 +126,8 @@ final class UpdateChecker
      * than the installed one, not necessarily the latest, is a security release.
      *
      * @return array{latest_version:?string, release_url:?string, zip_url:?string, zip_size:?int,
-     *               security_versions:list<string>, security:bool, checked_at:?string, last_error:?string, dismissed_version:?string}
+     *               security_versions:list<string>, security:bool, checked_at:?string, last_error:?string, dismissed_version:?string,
+     *               etag:?string, etag_for:?string}
      */
     public function state(): array
     {
@@ -136,6 +156,31 @@ final class UpdateChecker
         $latest = $this->state()['latest_version'];
 
         return $latest !== null && version_compare($latest, $this->installed, '>');
+    }
+
+    /**
+     * What the last check found, as "bin/osf update:check" prints it.
+     */
+    public function report(): string
+    {
+        $state = $this->state();
+        $lines = [
+            'Installed: ' . $this->installed,
+            'Latest:    ' . ($state['latest_version'] ?? 'not known'),
+        ];
+        if ($this->updateAvailable()) {
+            $lines[] = ($state['security'] ? 'A SECURITY update' : 'An update') . ' is available.';
+            if ($state['zip_url'] !== null) {
+                $lines[] = 'Download:  ' . $state['zip_url'];
+            }
+            if ($state['release_url'] !== null) {
+                $lines[] = 'Notes:     ' . $state['release_url'];
+            }
+        } else {
+            $lines[] = 'No newer release found.';
+        }
+
+        return implode("\n", $lines) . "\n";
     }
 
     /**
@@ -194,7 +239,7 @@ final class UpdateChecker
     /**
      * @throws Throwable on any transport or format problem.
      *
-     * @return array<string, mixed> State changes; empty when nothing is released.
+     * @return array<string, mixed> State changes; empty when nothing changed.
      */
     private function fetch(): array
     {
@@ -205,10 +250,25 @@ final class UpdateChecker
 
         // The whole list, not just the latest: an ordinary release must not hide
         // a security release published before it.
-        $response = $this->http->get('https://api.github.com/repos/' . $repo . '/releases?per_page=100', [
+        $url = 'https://api.github.com/repos/' . $repo . '/releases?per_page=100';
+        $headers = [
             'User-Agent' => 'openSendForm/' . $this->installed,
             'Accept'     => 'application/vnd.github+json',
-        ]);
+        ];
+
+        // "Not modified" is only useful when this version stored the answer, for
+        // this repository: another version may have kept different details of it.
+        $etagFor = $this->installed . ' ' . $url;
+        $state = $this->state();
+        $conditional = $state['etag'] !== null && $state['etag_for'] === $etagFor;
+        if ($conditional) {
+            $headers['If-None-Match'] = $state['etag'];
+        }
+
+        $response = $this->http->get($url, $headers);
+        if ($conditional && $response->status === 304) {
+            return [];
+        }
         if (!$response->isOk()) {
             throw new RuntimeException('GitHub answered with HTTP status ' . $response->status . '.');
         }
@@ -217,6 +277,13 @@ final class UpdateChecker
         if ($releases === null || !array_is_list($releases)) {
             throw new RuntimeException('GitHub sent an answer that is not a list of releases.');
         }
+
+        $etag = $response->headers['etag'] ?? null;
+        $validator = [
+            // It is sent back as a header, so accept only what an ETag may contain.
+            'etag'     => $etag !== null && preg_match('~^(W/)?"[\x21\x23-\x7E]*"$~D', $etag) === 1 ? $etag : null,
+            'etag_for' => $etagFor,
+        ];
 
         $latest = null;
         $latestVersion = null;
@@ -236,7 +303,7 @@ final class UpdateChecker
             }
         }
         if ($latest === null) {
-            return [];
+            return $validator;
         }
 
         $zipUrl = null;
@@ -254,7 +321,7 @@ final class UpdateChecker
             'zip_url'           => $zipUrl,
             'zip_size'          => $zipSize,
             'security_versions' => $security,
-        ];
+        ] + $validator;
     }
 
     /**

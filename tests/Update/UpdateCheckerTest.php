@@ -150,11 +150,11 @@ final class UpdateCheckerTest extends TestCase
         self::assertCount(1, $this->http->requests);
     }
 
-    public function testTheCronPathChecksAtMostOnceADay(): void
+    public function testTheCronPathChecksEverySixHours(): void
     {
         $checker = $this->checker();
         self::assertTrue($checker->checkIfDue());
-        $this->clock->advance(86_399);
+        $this->clock->advance(21_599);
         self::assertFalse($checker->checkIfDue());
         $this->clock->advance(1);
         self::assertTrue($checker->checkIfDue());
@@ -170,7 +170,7 @@ final class UpdateCheckerTest extends TestCase
         $checker->check();
 
         $this->http->answer = new HttpTransportException("timed\nout");
-        $this->clock->advance(86_400);
+        $this->clock->advance(21_600);
         self::assertTrue($checker->checkIfDue());
         self::assertSame('timed out', $checker->state()['last_error']);
         self::assertSame('1.10.0', $checker->notice()['version'] ?? null);
@@ -181,6 +181,83 @@ final class UpdateCheckerTest extends TestCase
         $this->http->answer = FakeHttpClient::release('1.10.0');
         $checker->check();
         self::assertNull($checker->state()['last_error']);
+    }
+
+    public function testAnUnchangedListIsAskedForConditionally(): void
+    {
+        $checker = $this->checker();
+        $list = FakeHttpClient::release('1.10.0');
+        $this->http->answer = new HttpResponse(200, $list->body, ['etag' => 'W/"abc"']);
+        $checker->check();
+        self::assertArrayNotHasKey('If-None-Match', $this->http->requests[0]['headers']);
+
+        $this->http->answer = new HttpResponse(304, '');
+        $this->clock->advance(60);
+        $checker->check();
+        self::assertSame('W/"abc"', $this->http->requests[1]['headers']['If-None-Match']);
+        self::assertSame('1.10.0', $checker->notice()['version'] ?? null);
+        self::assertSame(900_000, $checker->state()['zip_size']);
+        self::assertNull($checker->state()['last_error']);
+        self::assertSame('2023-11-14 22:14:20', $checker->state()['checked_at']);
+        self::assertTrue($checker->isCurrent());
+
+        // The next full answer replaces the validator, or drops it.
+        $this->http->answer = FakeHttpClient::release('1.11.0');
+        $checker->check();
+        self::assertSame('1.11.0', $checker->notice()['version'] ?? null);
+        self::assertNull($checker->state()['etag']);
+    }
+
+    public function testAnETagIsNotUsedForAnotherRepositoryOrVersion(): void
+    {
+        $this->http->answer = new HttpResponse(200, '[]', ['etag' => '"abc"']);
+        $this->checker()->check();
+
+        $this->checker(['UPDATE_REPO' => 'someone/fork'])->check();
+        self::assertArrayNotHasKey('If-None-Match', $this->http->requests[1]['headers']);
+
+        $this->checker([], '1.9.1')->check();
+        self::assertArrayNotHasKey('If-None-Match', $this->http->requests[2]['headers']);
+        $this->checker([], '1.9.1')->check();
+        self::assertSame('"abc"', $this->http->requests[3]['headers']['If-None-Match'] ?? null);
+    }
+
+    public function testABadAnswerOrAStrangeETagIsNotRemembered(): void
+    {
+        $checker = $this->checker();
+        $this->http->answer = new HttpResponse(200, '<html>', ['etag' => '"broken"']);
+        $checker->check();
+        self::assertNull($checker->state()['etag']);
+
+        $this->http->answer = new HttpResponse(200, '[]', ['etag' => "\"a\"\r\nX-Evil: 1"]);
+        $checker->check();
+        self::assertNull($checker->state()['etag']);
+
+        // "Not modified" without having asked for it means nothing.
+        $this->http->answer = new HttpResponse(304, '');
+        $checker->check();
+        self::assertNotNull($checker->state()['last_error']);
+        self::assertFalse($checker->isCurrent());
+    }
+
+    public function testTheReportHasOneItemPerLine(): void
+    {
+        $checker = $this->checker();
+        $checker->check();
+
+        $base = 'https://github.com/joel-marks/openSendForm/releases';
+        self::assertSame(
+            "Installed: 1.9.0\n"
+            . "Latest:    1.10.0\n"
+            . "An update is available.\n"
+            . "Download:  {$base}/download/v1.10.0/osf-php-v1.10.0.zip\n"
+            . "Notes:     {$base}/tag/v1.10.0\n",
+            $checker->report()
+        );
+
+        $this->http->answer = FakeHttpClient::release('1.9.0');
+        $checker->check();
+        self::assertSame("Installed: 1.9.0\nLatest:    1.9.0\nNo newer release found.\n", $checker->report());
     }
 
     /**
@@ -309,14 +386,14 @@ final class UpdateCheckerTest extends TestCase
     /**
      * @param array<string, string> $config
      */
-    private function checker(array $config = []): UpdateChecker
+    private function checker(array $config = [], string $installed = self::INSTALLED): UpdateChecker
     {
         return new UpdateChecker(
             $this->http,
             Config::fromValues($config),
             $this->clock,
             $this->dir . '/update-check.json',
-            self::INSTALLED
+            $installed
         );
     }
 }

@@ -1039,8 +1039,8 @@ function cmdMonitorStatus(Database $db, Config $config, Paths $paths): int
 }
 
 /**
- * update:check - ask GitHub for the latest release now, ignoring the daily
- * limit. Someone is watching, so unlike the cron path a failure is reported.
+ * update:check - ask GitHub for the latest release now, whenever the last check
+ * was. Someone is watching, so unlike the cron path a failure is reported.
  */
 function cmdUpdateCheck(Config $config, Paths $paths): int
 {
@@ -1060,18 +1060,7 @@ function cmdUpdateCheck(Config $config, Paths $paths): int
         return 1;
     }
 
-    fwrite(STDOUT, 'Installed: ' . Version::STRING . "\n");
-    fwrite(STDOUT, 'Latest:    ' . ($state['latest_version'] ?? 'not known') . "\n");
-    if ($updates->updateAvailable()) {
-        fwrite(STDOUT, ($state['security'] ? 'A SECURITY update' : 'An update') . " is available.\n");
-        foreach (['Download:  ' => $state['zip_url'], 'Notes:     ' => $state['release_url']] as $label => $url) {
-            if ($url !== null) {
-                fwrite(STDOUT, $label . $url . "\n");
-            }
-        }
-    } else {
-        fwrite(STDOUT, "No newer release found.\n");
-    }
+    fwrite(STDOUT, $updates->report());
 
     return 0;
 }
@@ -1324,7 +1313,7 @@ function buildDeliveryService(Database $db, Config $config): DeliveryService
     return new DeliveryService(
         new SubmissionRepository($db),
         new FormRepository($db),
-        new MessageBuilder(),
+        new MessageBuilder($config->hostName()),
         new PhpMailerMailer($config),
         $config,
         new SystemClock()
@@ -1419,7 +1408,7 @@ function usage(): string
       monitor:status prints the canary's last run/result and each active form's
         last real delivery outcome; read-only.
       update:check asks GitHub for the latest release now and prints it. The
-        monitor:run cron already does this silently once a day; nothing is ever
+        monitor:run cron already does this silently every 6 hours; nothing is ever
         installed. UPDATE_CHECK_ENABLED=false turns both off.
       upgrade checks a signed release zip and installs it, printing each step;
         the same as the Upgrade page in the admin panel. It asks first unless

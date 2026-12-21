@@ -73,7 +73,12 @@ $badge = [
     ?>
     <?php if ($latest !== null): ?>
         <p>The file you need is <code>osf-php-v<?= h($latest) ?>.zip</code>.
-            <?= $latest === $installed ? 'You already have this version, so there is nothing to upgrade right now.' : '' ?></p>
+            <?php if ($latest === $installed && $updates['current']): ?>
+                You already have this version, so there is nothing to upgrade right now.
+            <?php elseif ($latest === $installed): ?>
+                You already have this version, but we could not check for a newer one just now. Look on the
+                <a href="<?= h($releasesUrl) ?>" target="_blank" rel="noopener noreferrer">releases page</a>.
+            <?php endif; ?></p>
     <?php else: ?>
         <p>Get the newest <code>osf-php-vX.Y.Z.zip</code> from the releases page.</p>
     <?php endif; ?>

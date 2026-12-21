@@ -10,6 +10,7 @@ use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
+use OpenSendForm\Update\UpdateChecker;
 use OpenSendForm\Update\UpgradeException;
 use OpenSendForm\Update\UpgradePreflight;
 use OpenSendForm\Update\Upgrader;
@@ -57,6 +58,7 @@ final class UpgradeController
         } catch (UpgradeException $e) {
             return self::uploadPage($c, $response, $e->getMessage(), 500);
         }
+        self::updates($c)->checkIfDue(UpdateChecker::PAGE_MAX_AGE_SECONDS);
 
         return self::uploadPage($c, $response);
     }
@@ -288,7 +290,7 @@ final class UpgradeController
             'checks'          => $preflight->checks(),
             'blocked'         => $preflight->blocked(),
             'totpEnabled'     => self::totpEnabled($c),
-            'updates'         => $c->get(\OpenSendForm\Update\UpdateChecker::class)->state(),
+            'updates'         => self::updates($c)->state() + ['current' => self::updates($c)->isCurrent()],
             'releasesUrl'     => 'https://github.com/' . self::config($c)->updateRepo() . '/releases',
             'rollbackVersion' => $rollbackVersion,
         ], 'status/upgrade', $status);
@@ -436,6 +438,14 @@ final class UpgradeController
     {
         /** @var Upgrader $s */
         $s = $c->get(Upgrader::class);
+
+        return $s;
+    }
+
+    private static function updates(ContainerInterface $c): UpdateChecker
+    {
+        /** @var UpdateChecker $s */
+        $s = $c->get(UpdateChecker::class);
 
         return $s;
     }

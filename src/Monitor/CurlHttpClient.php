@@ -53,6 +53,16 @@ final class CurlHttpClient implements HttpClient
         // would mask a misconfiguration we would rather see as a failed check.
         curl_setopt($handle, CURLOPT_FOLLOWLOCATION, false);
 
+        $received = [];
+        curl_setopt($handle, CURLOPT_HEADERFUNCTION, static function ($handle, string $line) use (&$received): int {
+            $parts = explode(':', $line, 2);
+            if (count($parts) === 2) {
+                $received[strtolower(trim($parts[0]))] = trim($parts[1]);
+            }
+
+            return strlen($line);
+        });
+
         if ($method === 'POST') {
             curl_setopt($handle, CURLOPT_POST, true);
             curl_setopt($handle, CURLOPT_POSTFIELDS, $body ?? '');
@@ -71,6 +81,6 @@ final class CurlHttpClient implements HttpClient
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         curl_close($handle);
 
-        return new HttpResponse($status, is_string($response) ? $response : '');
+        return new HttpResponse($status, is_string($response) ? $response : '', $received);
     }
 }

@@ -55,7 +55,7 @@ final class AppbarTest extends TestCase
             ->createAdmin('boss@example.com', 'The Boss', self::PASSWORD);
         $this->forms = new FormRepository($this->db);
 
-        $config = Config::fromValues(['APP_ENV' => 'dev', 'APP_SECRET' => 'appbar-secret']);
+        $config = Config::fromValues(['APP_ENV' => 'dev', 'APP_SECRET' => 'appbar-secret', 'UPDATE_CHECK_ENABLED' => 'false']);
         $this->app = AppFactory::create(
             $config,
             $this->db,

@@ -18,6 +18,7 @@ use OpenSendForm\Tests\Support\FakeDnsResolver;
 use OpenSendForm\Tests\Support\FakeHttpClient;
 use OpenSendForm\Tests\Support\FakeSession;
 use OpenSendForm\Tests\Support\FixedClock;
+use OpenSendForm\Version;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Slim\App;
@@ -80,6 +81,7 @@ final class SubNavTest extends TestCase
      */
     public function testEachPageRendersWithItsOwnItemActive(string $section, string $slug, string $label): void
     {
+        $this->http->answer = FakeHttpClient::release(Version::STRING); // so no update dot
         $this->login();
         $response = $this->send('GET', "/admin/{$section}/{$slug}");
         self::assertSame(200, $response->getStatusCode());
@@ -273,14 +275,17 @@ final class SubNavTest extends TestCase
         self::assertSame(1, preg_match('~/\* --- Sub-navigation:.*?\*/(.*?)/\* Icon-only theme toggle~s', $css, $m));
         $css = $m[1];
 
-        self::assertMatchesRegularExpression('/\.osf-subnav-layout \{[^}]*grid-template-columns: 16rem minmax\(0, 1fr\)/s', $css);
         self::assertMatchesRegularExpression(
-            '/@media \(max-width: 56rem\) \{\s*\.osf-subnav-layout \{ grid-template-columns: minmax\(0, 1fr\); \}/',
+            '/\.osf-subnav-layout \{[^}]*grid-template-columns: minmax\(0, 1fr\);\s*gap: var\(--osf-layout-gap\)/s',
+            $css
+        );
+        self::assertMatchesRegularExpression(
+            '/@media \(min-width: 48rem\) \{\s*\.osf-subnav-layout \{ grid-template-columns: var\(--osf-subnav-width\) minmax\(0, 1fr\); \}/',
             $css
         );
         preg_match('/\.osf-subnav-link\[aria-current="page"\] \{([^}]*)\}/s', $css, $active);
         self::assertStringContainsString('background: var(--osf-bg-raised)', $active[1] ?? '');
-        self::assertStringContainsString('border-left-color: var(--osf-tab-active)', $active[1] ?? '');
+        self::assertStringContainsString('border-left-color: var(--osf-accent-emphasis)', $active[1] ?? '');
         self::assertMatchesRegularExpression('/\.osf-subnav-link:focus-visible \{[^}]*var\(--osf-focus-ring\)/s', $css);
         self::assertDoesNotMatchRegularExpression('/\d(px|pt)\b/', $css, 'Sizes are in rem or em.');
     }

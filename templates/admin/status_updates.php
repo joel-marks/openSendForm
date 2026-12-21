@@ -19,7 +19,10 @@ use function OpenSendForm\Admin\h;
         <?php else: ?>
             <?= h((string) $updates['latest_version']) ?>
             <?php if (!$updates['available']): ?>
-                <span class="osf-badge osf-badge--ok">Up to date</span>
+                <?php // Only on a fresh answer: an old one cannot rule out a newer release. ?>
+                <?php if ($updates['current']): ?>
+                    <span class="osf-badge osf-badge--ok">Up to date</span>
+                <?php endif; ?>
             <?php elseif ($updates['security']): ?>
                 <span class="osf-badge osf-badge--danger">Security update available</span>
             <?php else: ?>
@@ -38,8 +41,8 @@ use function OpenSendForm\Admin\h;
             <input type="hidden" name="_csrf" value="<?= h($csrf ?? '') ?>">
             <button type="submit" class="secondary">Check now</button>
         </form>
-        <p><small>Checked once a day by the <code>monitor:run</code> cron job, by asking
-            GitHub for the latest release. GitHub sees this server's IP address and
+        <p><small>Checked every 6 hours by the <code>monitor:run</code> cron job, and when you
+            open this page or the Upgrade page, by asking GitHub for the latest release. GitHub sees this server's IP address and
             the installed version, nothing else.</small></p>
     <?php else: ?>
         <p><small>Update checks are turned off (<code>UPDATE_CHECK_ENABLED</code>).</small></p>

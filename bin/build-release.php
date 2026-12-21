@@ -140,6 +140,12 @@ function osf_build_install_txt(string $version): string
     it can look fine even when delivery to the outside world is not. For a true
     test, send to an EXTERNAL mailbox (e.g. a Gmail/Outlook address).
 
+    NOTIFICATION EMAIL
+    ------------------
+    Each submission arrives as a tidy HTML email with a plain-text version:
+    the submitted fields, then the site and time. Turnstile tokens are never
+    relayed.
+
     UPGRADE (already installed)
     ---------------------------
     1. Download the new zip and extract it.

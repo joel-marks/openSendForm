@@ -13,7 +13,8 @@ use OpenSendForm\Submit\SubmitOutcome;
  * Stage (b): field hygiene.
  *
  * Enforces the field-count and name/value size caps, rejects non-scalar
- * values, then splits the reserved _osf_* fields out from the user data.
+ * values, then splits the reserved _osf_* fields and the Turnstile widget's
+ * own fields out from the user data.
  * After this stage the context holds validated string fields and a
  * user-only subset for storage.
  */
@@ -60,17 +61,33 @@ final class FieldHygieneStage implements Stage
         $context->fields = $strings;
         $context->token = $strings[SubmitContext::FIELD_TOKEN] ?? null;
         $context->honeypot = $strings[SubmitContext::FIELD_HONEYPOT] ?? null;
-        $context->turnstileToken = $strings[SubmitContext::FIELD_TURNSTILE] ?? null;
+        $context->turnstileToken = $this->turnstileToken($strings);
         $context->monitorSecret = $strings[SubmitContext::FIELD_MONITOR] ?? null;
 
         $user = [];
         foreach ($strings as $name => $string) {
-            if (str_starts_with($name, '_osf_')) {
+            if (str_starts_with($name, '_osf_') || in_array($name, SubmitContext::WIDGET_FIELDS, true)) {
                 continue;
             }
             $user[$name] = $string;
         }
         $context->userFields = $user;
+
+        return null;
+    }
+
+    /**
+     * The embed's _osf_cf field, else whatever the widget injected itself.
+     *
+     * @param array<string, string> $fields
+     */
+    private function turnstileToken(array $fields): ?string
+    {
+        foreach ([SubmitContext::FIELD_TURNSTILE, ...SubmitContext::WIDGET_FIELDS] as $name) {
+            if (($fields[$name] ?? '') !== '') {
+                return $fields[$name];
+            }
+        }
 
         return null;
     }

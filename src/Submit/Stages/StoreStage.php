@@ -45,7 +45,11 @@ final class StoreStage implements Stage
     public function process(SubmitContext $context): ?SubmitOutcome
     {
         $form = $context->form ?? [];
-        $contentJson = json_encode($context->userFields, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $content = $context->userFields;
+        if ($context->turnstileVerified) {
+            $content[SubmitContext::META_TURNSTILE_VERIFIED] = true;
+        }
+        $contentJson = json_encode($content, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 
         $context->submissionId = $this->submissions->recordSubmission(
             (int) $form['id'],

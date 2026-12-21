@@ -2501,3 +2501,17 @@ and operator-approved.
 - **Test results:** full PHPUnit suite green - 689 tests, 4286 assertions.
 - **Deviations / notes:** none; one-item scope, no composer dependencies
   touched.
+
+## 2026-12-21 — Clean client email layout; strip Turnstile token (0.2.2)
+- Branch: fix/email-layout-turnstile-strip (off main).
+- **Tasks:** Turnstile widget fields are never stored or emailed; notification
+  email is now multipart HTML + plain text from
+  `templates/email/notification.php` (retries use the same renderer); version
+  0.2.2; README and INSTALL.txt describe the email.
+- **Test results:** full PHPUnit suite green - 700 tests, 4327 assertions.
+  Sample sent through Mailpit and checked visually in Firefox. Not checked in
+  real mail clients (Outlook, Gmail, Apple Mail, dark mode).
+- **Deviations / notes:** the widget fields are also accepted as the Turnstile
+  token when `_osf_cf` is absent; a server-set `_osf_turnstile_verified` key is
+  kept in stored content so retries can show the spam-check line (both in
+  QUESTIONS.md). No composer dependencies.

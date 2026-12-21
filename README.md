@@ -299,12 +299,23 @@ has *both* a sitekey and a secret stored; otherwise the challenge is skipped.
    so the embed JS can render the widget.
 
 The client sends the widget's token back in the reserved field **`_osf_cf`**.
+The fields the widget injects itself (`cf-turnstile-response`, and
+`g-recaptcha-response` in compatibility mode) are accepted as the token too.
+Turnstile tokens are never stored as submission content and never relayed.
 When Turnstile is enabled a missing token is rejected with `turnstile_required`
 and a token Cloudflare rejects with `turnstile_failed`. The policy is
 **fail-open**: if Cloudflare's verify API is unreachable, times out or replies
 with malformed data the submission is allowed through (the honeypot, submit
 token and rate limits still apply) - only a response that positively says the
 token is invalid rejects it.
+
+## The notification email
+
+Each submission arrives as an HTML email with a plain-text alternative: a
+"New message from {form name}" heading, a table of fields in the order they
+were submitted, a reply hint when an `email` field is present, and a small
+footer with the site, the time (UTC) and, when Turnstile verified the
+submission, a spam check line. Turnstile tokens are never relayed.
 
 ## Admin panel
 

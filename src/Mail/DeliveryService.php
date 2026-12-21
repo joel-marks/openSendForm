@@ -89,7 +89,12 @@ final class DeliveryService
         }
 
         $fields = $this->decodeFields($submission['content'] ?? null);
-        $message = $this->builder->build($form, $fields);
+        $message = $this->builder->build(
+            $form,
+            $fields,
+            $submission['origin'] ?? null,
+            $submission['created_at'] ?? null
+        );
 
         $nowUnix = $this->clock->now();
         $attemptedAt = gmdate('Y-m-d H:i:s', $nowUnix);
@@ -109,7 +114,8 @@ final class DeliveryService
                 $recipient,
                 $message->replyTo(),
                 $message->subject(),
-                $message->textBody()
+                $message->textBody(),
+                $message->htmlBody()
             );
         } catch (\Throwable $e) {
             return $this->recordFailure($submissionId, $attempts, $e, $nowUnix, $attemptedAt);

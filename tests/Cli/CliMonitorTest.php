@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Tests\Cli;
 
+use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Storage\Database;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -81,7 +83,7 @@ final class CliMonitorTest extends TestCase
 
     public function testQuietRunWithNoFormsPrintsNothing(): void
     {
-        // Nothing noteworthy (no failed check, no alert) -> --quiet prints
+        // Nothing noteworthy (no state change) -> --quiet prints
         // nothing at all, so cPanel sends no mail. Exit code unchanged (0).
         $result = $this->osf(['monitor:run', '--quiet']);
 
@@ -92,6 +94,25 @@ final class CliMonitorTest extends TestCase
         // The secret was still generated and written back, just silently.
         $written = require $this->configPath;
         self::assertNotSame('', (string) ($written['MONITOR_SECRET'] ?? ''));
+    }
+
+    public function testQuietPrintsAFailureOnceAndPlainRunsEveryTime(): void
+    {
+        self::assertSame(0, $this->osf(['migrate'])['code']);
+        (new FormRepository(Database::connect('sqlite:' . $this->dbPath)))
+            ->createForm('Contact', 'owner@example.com', ['https://example.com']);
+        // Nothing listens on port 1, so the canary fails at once.
+        $env = ['MONITOR_BASE_URL' => 'http://127.0.0.1:1'];
+
+        $first = $this->osf(['monitor:run', '--quiet'], $env);
+        self::assertStringContainsString('PROBLEM', $first['stdout']);
+        self::assertStringContainsString('could not alert', $first['stderr']); // no admin to mail
+        self::assertSame(1, $first['code']);
+
+        $repeat = $this->osf(['monitor:run', '--quiet'], $env);
+        self::assertSame([0, '', ''], [$repeat['code'], $repeat['stdout'], $repeat['stderr']]);
+
+        self::assertStringContainsString('PROBLEM', $this->osf(['monitor:run'], $env)['stdout']);
     }
 
     public function testQuietRunStillRejectsUnknownOptions(): void

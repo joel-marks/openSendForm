@@ -177,6 +177,26 @@ final class MonitorServiceTest extends TestCase
         self::assertTrue($this->checks->lastResultForForm($this->canaryId, MonitorRepository::KIND_CANARY));
     }
 
+    public function testStateChangedIsTrueOnlyOnATransition(): void
+    {
+        $delivery = new FakeMailer();
+        $delivery->failFirst(2, 'temporary outage');
+        $monitor = $this->monitor($delivery, new FakeMailer());
+
+        $changes = [];
+        for ($i = 0; $i < 4; $i++) {
+            $summary = $monitor->run();
+            $changes[] = [$summary['canary_ok'], $summary['state_changed']];
+        }
+        self::assertSame([[false, true], [false, false], [true, true], [true, false]], $changes);
+
+        // A real submission fails: one passive alert, then quiet again.
+        $id = $this->submissions->recordSubmission($this->canaryId, '203.0.113.9', null, null, '{}', 'failed');
+        self::assertGreaterThan(0, $id);
+        self::assertTrue($monitor->run()['state_changed']);
+        self::assertFalse($monitor->run()['state_changed']);
+    }
+
     public function testAlertSendFailureIsReportedForCronBackstop(): void
     {
         $delivery = new FakeMailer();

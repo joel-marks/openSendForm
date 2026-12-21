@@ -49,6 +49,9 @@ final class Upgrader
         ReleaseManifest::FILE, ReleaseManifest::SIGNATURE_FILE,
     ];
 
+    /** Database copies kept in var/backups/ after a successful upgrade. */
+    public const BACKUPS_KEPT = 3;
+
     /** How long the server may keep running cached old code after the swap. */
     private const STALE_CODE_SECONDS = 90;
 
@@ -555,8 +558,37 @@ final class Upgrader
     private function cleanUp(array $state): array
     {
         $this->discardStaged();
+        $this->pruneBackups($state['backup'] === null ? null : (string) $state['backup']);
 
         return $state;
+    }
+
+    /**
+     * Backups hold submissions, so only the newest few are kept. The copies a
+     * rollback leaves count too. Files with any other name are not ours and stay.
+     * A file that cannot be deleted is left for the next upgrade: the upgrade
+     * itself has already succeeded.
+     */
+    private function pruneBackups(?string $current): void
+    {
+        $dir = $this->paths->backupsDir();
+        $copies = [];
+        foreach (is_dir($dir) ? (@scandir($dir) ?: []) : [] as $name) {
+            if (preg_match('/\A(\d{8}-\d{6})(-before-rollback)?\.sqlite\z/', $name, $m) === 1) {
+                // Newest first by name. This upgrade's own backup always leads: a
+                // rollback needs it, even if the server clock has moved.
+                $copies[$name] = ($name === $current ? '1' : '0') . $m[1] . (isset($m[2]) ? '1' : '0');
+            }
+        }
+        arsort($copies, SORT_STRING);
+
+        foreach (array_slice(array_keys($copies), self::BACKUPS_KEPT) as $name) {
+            foreach (['', '-wal', '-shm', '-journal'] as $suffix) {
+                if (is_file($dir . '/' . $name . $suffix)) {
+                    @unlink($dir . '/' . $name . $suffix);
+                }
+            }
+        }
     }
 
     // --- Going back -------------------------------------------------------

@@ -915,12 +915,11 @@ function cmdInstallStatus(): int
  * when an alert email it needed to send could not be sent (cron output is then
  * the backstop).
  *
- * With --quiet it prints NOTHING to stdout when the run is unremarkable (canary
- * passed, no alert sent, no alert-send failure); the full headed output appears
- * only when something needs a human. cPanel emails any cron stdout, so quiet
- * turns the hourly job into a free failure-alert channel: a mail means
- * attention is needed. The nonzero alert-send-failure line always prints to
- * stderr regardless, and exit codes are unchanged either way.
+ * With --quiet it prints only when a state CHANGED since the last run (canary
+ * ok->fail or fail->ok, or a form's delivery state), never on each repeat of a
+ * known failure. cPanel emails any cron output, so a lasting problem means one
+ * mail and not one an hour. The alert-send-failure line on stderr can only
+ * happen on such a change; exit codes are the same with and without --quiet.
  *
  * Recommended cPanel cron (hourly):
  *   0 * * * * /usr/local/bin/php /home/USER/osf-php/bin/osf monitor:run --quiet
@@ -944,13 +943,7 @@ function cmdMonitorRun(Database $db, Config $config, Paths $paths, array $args):
     // to GitHub a day. It never prints, throws or changes the exit code.
     buildUpdateChecker($config, $paths)->checkIfDue();
 
-    // Worth a human's attention: the canary failed, any alert was sent, or an
-    // alert could not be sent. Under --quiet, only these print.
-    $noteworthy = $summary['canary_ok'] === false
-        || $summary['alerts_sent'] > 0
-        || $summary['alert_error'] !== null;
-
-    if (!$quiet || $noteworthy) {
+    if (!$quiet || $summary['state_changed']) {
         fwrite(STDOUT, "Monitoring run\n==============\n");
         if ($summary['secret_generated']) {
             fwrite(STDOUT, "Generated MONITOR_SECRET and wrote it to the config file.\n");
@@ -1423,10 +1416,10 @@ function usage(): string
         or a form's first failed/dead and its recovery). A HEALTHY run sends NO
         email at all; any monitor email means act now. It always exits 0 when
         the canary ran (a failed canary is alerted, not an error) and nonzero
-        only when an alert email could not be sent. --quiet prints nothing
-        unless the canary failed, an alert was sent or an alert could not be
-        sent - so under cPanel the only mail you get is one that needs
-        attention. Recommended cPanel cron (hourly):
+        only when an alert email could not be sent. --quiet prints only
+        when something changed since the last run (the canary started failing or
+        recovered, or a form's delivery state changed), so under cPanel a
+        lasting problem means one mail, not one every hour. Recommended cPanel cron (hourly):
           0 * * * * /usr/local/bin/php /home/USER/osf-php/bin/osf monitor:run --quiet
         (adjust the PHP path and project path for your host; the same style as
         the mail:retry cron line. Lower-powered hosts can run it less often.)

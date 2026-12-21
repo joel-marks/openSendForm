@@ -108,6 +108,19 @@ final class MonitorServiceTest extends TestCase
         self::assertSame(0, $alerts->callCount());
     }
 
+    public function testCanaryPassesOnATurnstileForm(): void
+    {
+        $this->db->execute(
+            'UPDATE forms SET turnstile_sitekey = :k, turnstile_secret = :s WHERE id = :id',
+            ['k' => '0xSITE', 's' => '0xSECRET', 'id' => $this->canaryId]
+        );
+        $delivery = new FakeMailer();
+        $summary = $this->monitor($delivery, new FakeMailer())->run();
+
+        self::assertTrue($summary['canary_ok'], (string) $summary['canary_detail']);
+        self::assertSame(self::FROM_ADDRESS, $delivery->lastCall()['to']);
+    }
+
     public function testCanaryNeverDeliversToAnyFormRecipient(): void
     {
         // Two active forms with distinct recipients; whichever is the canary,
@@ -162,6 +175,26 @@ final class MonitorServiceTest extends TestCase
         self::assertSame(2, $alerts->callCount());
         self::assertStringContainsString('RECOVERED', $alerts->calls[1]['subject']);
         self::assertTrue($this->checks->lastResultForForm($this->canaryId, MonitorRepository::KIND_CANARY));
+    }
+
+    public function testStateChangedIsTrueOnlyOnATransition(): void
+    {
+        $delivery = new FakeMailer();
+        $delivery->failFirst(2, 'temporary outage');
+        $monitor = $this->monitor($delivery, new FakeMailer());
+
+        $changes = [];
+        for ($i = 0; $i < 4; $i++) {
+            $summary = $monitor->run();
+            $changes[] = [$summary['canary_ok'], $summary['state_changed']];
+        }
+        self::assertSame([[false, true], [false, false], [true, true], [true, false]], $changes);
+
+        // A real submission fails: one passive alert, then quiet again.
+        $id = $this->submissions->recordSubmission($this->canaryId, '203.0.113.9', null, null, '{}', 'failed');
+        self::assertGreaterThan(0, $id);
+        self::assertTrue($monitor->run()['state_changed']);
+        self::assertFalse($monitor->run()['state_changed']);
     }
 
     public function testAlertSendFailureIsReportedForCronBackstop(): void

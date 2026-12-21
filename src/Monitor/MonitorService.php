@@ -10,6 +10,7 @@ use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Install\ConfigWriter;
 use OpenSendForm\Mail\MailerInterface;
+use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Submission\SubmissionRepository;
 use Throwable;
 
@@ -80,7 +81,8 @@ final class MonitorService
      * Run one monitoring pass: ensure the secret, purge expired synthetics,
      * run the dark canary (and alert on its ok<->fail transition), then observe
      * every active form's real delivery outcome passively (and alert on its
-     * transitions). Returns a summary; sends email ONLY on a transition.
+     * transitions). Returns a summary; sends email ONLY on a transition, which
+     * state_changed reports (it drives --quiet).
      *
      * @return array{
      *   secret_generated: bool,
@@ -90,6 +92,7 @@ final class MonitorService
      *   canary_detail: ?string,
      *   canary_form: ?string,
      *   passive_transitions: int,
+     *   state_changed: bool,
      *   alerts_sent: int,
      *   alert_error: ?string,
      *   elapsed_seconds: int,
@@ -113,6 +116,7 @@ final class MonitorService
 
         // --- 1. The dark canary ------------------------------------------
         $canaryRan = false;
+        $canaryChanged = false;
         $canaryOk = null;
         $canaryDetail = null;
         $canaryForm = null;
@@ -132,6 +136,7 @@ final class MonitorService
 
             $event = $this->canaryTransition($previous, $check['ok']);
             if ($event !== null) {
+                $canaryChanged = true;
                 $this->tallyAlert($this->trySend($canaryFormRow, $checkedAt, $check['detail'], $event), $alertsSent, $alertError);
             }
 
@@ -177,6 +182,7 @@ final class MonitorService
             'canary_detail'       => $canaryDetail,
             'canary_form'         => $canaryForm,
             'passive_transitions' => $passiveTransitions,
+            'state_changed'       => $canaryChanged || $passiveTransitions > 0,
             'alerts_sent'         => $alertsSent,
             'alert_error'         => $alertError,
             'elapsed_seconds'     => $this->clock->now() - $startedAt,
@@ -301,6 +307,8 @@ final class MonitorService
         $fields = [
             \OpenSendForm\Submit\SubmitContext::FIELD_TOKEN   => $token,
             \OpenSendForm\Submit\SubmitContext::FIELD_MONITOR => $secret,
+            // Lets the probe through Turnstile, which it cannot solve.
+            \OpenSendForm\Submit\SubmitContext::FIELD_MONITOR_STAMP => MonitorStamp::issue($secret, $formKey, $this->clock->now()),
             'email'   => (string) $form['recipient_email'],
             'message' => self::MARKER . ' Synthetic end-to-end delivery check at '
                 . gmdate('Y-m-d H:i:s', $this->clock->now()) . ' UTC. Delivered to the service '

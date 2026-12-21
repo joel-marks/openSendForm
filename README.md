@@ -175,8 +175,11 @@ rolling back also restores the backup, so submissions and changes made since the
 upgrade are lost; the page tells you when that applies. A copy of the database as
 it was is kept in `var/backups/`.
 
-**Backups are not deleted for you.** They contain your submissions, so delete old
-ones from `var/backups/` when you no longer need them.
+**Backups contain your submissions,** including ones since deleted from the
+admin panel. After each successful upgrade only the 3 most recent database copies
+in `var/backups/` are kept (the ones a rollback leaves count too) and older ones
+are deleted. You can delete them sooner yourself, but rolling back may need the
+newest one. Files you put there under other names are left alone.
 
 **If you use MySQL,** the database is not backed up for you. Make a backup in
 cPanel first; the page asks you to confirm that you have. Rolling back restores
@@ -345,6 +348,11 @@ the "synthetic" filter) and auto-purged after a couple of days. On an ok→fail
 or fail→ok transition of the canary it emails one alert (to
 `MONITOR_ALERT_EMAIL`, or the first admin).
 
+The canary also works on a form with Turnstile. It cannot solve the challenge, so
+it signs its submission with your server's `MONITOR_SECRET`. That signature works
+once, for that form, for 2 minutes, and skips only the Turnstile check; every
+other check still applies.
+
 **Passive per-form observation.** Every other form is covered by its real
 traffic, with no synthetic submissions sent on its behalf. A real submission
 that fails to deliver already enters `failed`/`dead` via the normal retry
@@ -365,10 +373,11 @@ hours) with no config change - each run does one canary check plus a passive
 sweep, so a longer interval simply checks less often. There is no per-form
 scheduling to tune.
 
-The `--quiet` flag keeps cron silent unless the canary failed, an alert was
-sent or an alert could not be sent - because cPanel emails any cron output,
-that turns the hourly job into a free failure-alert channel instead of hourly
-noise.
+With `--quiet` the job prints only when something changed since the last run: the
+canary started failing or recovered, or a form's delivery state changed. cPanel
+emails any cron output, so a lasting problem gets you one email, not one every
+hour. To see the current state at any time, run `monitor:status` or open the
+Status tab.
 
 `php bin/osf monitor:status` prints the canary's last run/result and each active
 form's last real delivery outcome. The base URL, secret, retention, canary
@@ -815,8 +824,9 @@ hourly schedule meant hourly mail. The fix is the `--quiet` flag on both cron
 commands (`monitor:run --quiet` and `mail:retry --quiet`); the installer's
 *Scheduled tasks* step and the admin *Email* tab now emit them with it already
 added. Quiet runs print nothing when there is nothing to report, so you only
-get an email when something needs attention: the canary failed, an alert
-was sent (or couldn't be), or the retry sweep actually re-sent something. If you
+get an email when something changed: the canary started failing or recovered, a
+form's delivery state changed, or the retry sweep actually re-sent something. A
+problem that lasts is reported once, not on every run (from version 0.4.1). If you
 set up cron before this change, re-copy the commands from the *Email* tab.
 
 **A visitor sees "Your message was not sent" and a 405 error?** The browser

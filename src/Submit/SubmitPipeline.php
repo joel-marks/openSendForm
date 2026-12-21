@@ -8,6 +8,7 @@ use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Mail\DeliveryService;
 use OpenSendForm\RateLimit\RateLimiter;
+use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Security\SubmitToken;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Submit\Stages\DeliveryStage;
@@ -56,7 +57,8 @@ final class SubmitPipeline
         DnsChecker $dns,
         SubmissionRepository $submissions,
         ?DeliveryService $delivery = null,
-        ?TurnstileVerifierInterface $turnstile = null
+        ?TurnstileVerifierInterface $turnstile = null,
+        ?MonitorStamp $stamps = null
     ): self {
         $turnstile ??= new CurlTurnstileVerifier();
 
@@ -68,7 +70,7 @@ final class SubmitPipeline
             new RateLimitStage($limiter, $config), // e. per-IP then per-form
             new HoneypotStage(),                 // f. honeypot -> silent success
             new TokenStage($tokens),             // g. submit-token
-            new TurnstileStage($turnstile),      // g'. optional per-form Turnstile
+            new TurnstileStage($turnstile, $stamps), // g'. optional per-form Turnstile
             new EmailValidationStage($dns),      // h. email syntax + MX/A
             new StoreStage($submissions, $config->monitorSecret()), // i. persist (non-terminal)
             new DeliveryStage($delivery, $config), // j. mail relay -> success

@@ -1,17 +1,17 @@
 # openSendForm — current state
 
-Last updated: 2026-12-21 (feature/u2-upgrade-page, Claude Code)
+Last updated: 2026-12-21 (fix/canary-turnstile-backup-prune, Claude Code)
 
 ## Status
-The service is end-to-end and release-ready as **v0.4.0**. A versioned v1 API
+The service is end-to-end and release-ready as **v0.4.1**. A versioned v1 API
 drives an ordered validation/abuse pipeline; passing submissions are stored and
 relayed by authenticated SMTP (in-request send + operator retry sweep). Full
 admin panel (auth, 2FA, forms/submissions CRUD, Email + Deliverability + Status
 tabs, an 8-step browser installer), a client-site embed with a no-JS fallback,
 dev tooling, migrations, guarded deletion, signed releases + update notice,
-**an in-admin upgrade page with rollback (this sprint, U2)**, zero-noise
-monitoring, and a defence-in-depth hardening layer are all built and green.
-Suite: **855 tests**. CI runs tests + a package build/verify on every PR/push; a
+an in-admin upgrade page with rollback, zero-noise monitoring
+(**0.4.1: canary through Turnstile, quiet cron, backup pruning**), and a defence-in-depth hardening layer are all built and green.
+Suite: **868 tests**. CI runs tests + a package build/verify on every PR/push; a
 version tag publishes a signed release. **MySQL does not work, see Open items.**
 
 ## Product definition
@@ -40,9 +40,10 @@ Validated, abuse-filtered, relayed by authenticated SMTP to the site owner.
 method/body size -> field hygiene -> form lookup by URL key -> origin allowlist
 -> per-IP then per-form rate limits -> honeypot -> token -> Turnstile (optional)
 -> email (bounded MX/A) -> store -> delivery (terminal, always succeeds). Locked
-by SubmitPipelineOrderTest. Synthetic marking rides on the store stage only.
+by SubmitPipelineOrderTest. Synthetic marking rides on the store stage. One bypass
+exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 
-## Upgrades (this sprint, U2)
+## Upgrades (U2)
 - `Update\Upgrader` is the one engine behind `/admin/upgrade` (`UpgradeController`,
   `public/assets/upgrade.js`) and `bin/osf upgrade | upgrade:status |
   upgrade:rollback`. `ReleasePackage` refuses bad zips before extracting anything;
@@ -59,6 +60,7 @@ by SubmitPipelineOrderTest. Synthetic marking rides on the store stage only.
   `public/.htaccess` are carried over.
 - The database backup is restored only when the upgrade changed the schema; the
   replaced database is kept as `var/backups/*-before-rollback.sqlite`.
+- The cleanup step keeps the 3 newest database copies in `var/backups/`.
 - `Update\Maintenance`: `var/maintenance`, expires after 15 minutes. Sign-in and the
   upgrade pages stay open; cron jobs exit 0 quietly.
 - The upgrade's migrate step is the one exception to "web requests never migrate".
@@ -76,8 +78,7 @@ by SubmitPipelineOrderTest. Synthetic marking rides on the store stage only.
 - Config: `UPDATE_CHECK_ENABLED` (true; off = no fetch, no banner), `UPDATE_REPO`.
 
 ## MAINTAINER: release flow
-1. Done: the key pair exists and the `OSF_RELEASE_SIGNING_KEY` repository secret is
-   set. Keep a backup of the secret key.
+1. Done: key pair and `OSF_RELEASE_SIGNING_KEY` repository secret. Keep a backup.
 2. Bump `src/Version.php` (+ VersionTest) and merge to main.
 3. Tag that commit `vX.Y.Z` and push the tag. `release.yml` checks the secret and
    that the tag matches Version.php, then builds, signs, verifies, writes
@@ -114,16 +115,19 @@ likely markup mistakes.
   endpoints; `DeliveryService` addresses the synthetic row to the service's own
   `MAIL_FROM_ADDRESS`, so SMTP is genuinely proven and no human is mailed. The row
   is flagged + auto-purged. One alert per ok<->fail transition.
+- **Turnstile forms:** the probe carries `_osf_monitor_stamp`, `Security\MonitorStamp`:
+  HMAC-SHA256(MONITOR_SECRET, form key + timestamp + nonce), 120 seconds, single use
+  (nonces in `rate_counters`, so no migration). Stamped = always synthetic.
+- **`--quiet`** prints only when `state_changed` (canary or passive transition), so a
+  lasting failure prints once. Plain runs print every time.
 - **Passive per-form observation.** Alerts once when a form's last REAL delivery
   outcome first becomes `failed`, once on `dead`, and once on recovery.
 - State: `monitor_checks` (`kind` = `canary` | `form`). The dashboard failure banner
   follows `form` state. Alerts go to `MONITOR_ALERT_EMAIL`, else the first admin.
 - Config: the `MONITOR_*` keys in `Config`.
 
-## Status tab
-`Admin\StatusController` -> testable `Admin\StatusReport`.
-
 ## Installer / admin UI
+`Admin\StatusController` -> testable `Admin\StatusReport`.
 8-step browser installer (skippable email, scheduled-tasks and bot-protection steps);
 one `.osf-appbar` header component.
 
@@ -137,13 +141,13 @@ Single colour source `public/assets/tokens.css` (`--osf-*`), enforced by
 DesignSystemTest (named colours too, even in comments; email template exempt).
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.4.0). Zip's
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.4.1). Zip's
 single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
 stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
 
 ## Known gaps / not built (by design)
-- No automatic updates: an admin uploads the zip. Backups are never pruned. A
-  by-hand upgrade still needs `bin/osf migrate` (+ banner).
+- No automatic updates: an admin uploads the zip. A by-hand
+  upgrade still needs `bin/osf migrate` (+ banner).
 - Password reset by email, roles/permissions, audit log; file uploads / redirect
   success URLs (out of embed scope).
 - DMARC fallback uses a heuristic org-domain (`DeliverabilityChecker`), no vendored PSL.
@@ -154,6 +158,5 @@ stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
 ## Open items
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
-- The signing secret is set and the release workflow is proven (v0.3.0).
 - QUESTIONS.md: U2 items (MySQL, what the swap moves, when the database is restored)
   and three open U1 items (security release names, back link, tests before release).

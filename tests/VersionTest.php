@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.4.2 adds the sodium fallback and the mailbox check. This guards against
+        // 0.5.0 adds the sub-navigation and security updates. This guards against
         // an accidental revert of the version bump.
-        self::assertSame('0.4.2', Version::STRING);
+        self::assertSame('0.5.0', Version::STRING);
     }
 }

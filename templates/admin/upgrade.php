@@ -74,15 +74,14 @@ $badge = [
     <?php if ($latest !== null): ?>
         <p>The file you need is <code>osf-php-v<?= h($latest) ?>.zip</code>.
             <?= $latest === $installed ? 'You already have this version, so there is nothing to upgrade right now.' : '' ?></p>
-        <?php if ($updates['zip_url'] !== null): ?>
-            <p><a href="<?= h($updates['zip_url']) ?>" role="button" class="<?= $latest === $installed ? 'secondary' : '' ?>"
-                  rel="noopener noreferrer"><?= icon('download') ?> Download osf-php-v<?= h($latest) ?>.zip</a></p>
-        <?php else: ?>
-            <p>Get it from the <a href="<?= h($updates['release_url'] ?? $releasesUrl) ?>" target="_blank" rel="noopener noreferrer">release page</a>.</p>
-        <?php endif; ?>
     <?php else: ?>
-        <p>Get the newest <code>osf-php-vX.Y.Z.zip</code> from the
-            <a href="<?= h($releasesUrl) ?>" target="_blank" rel="noopener noreferrer">releases page</a>.</p>
+        <p>Get the newest <code>osf-php-vX.Y.Z.zip</code> from the releases page.</p>
+    <?php endif; ?>
+    <?php if ($latest !== null && $updates['zip_url'] !== null): ?>
+        <p><a href="<?= h($updates['zip_url']) ?>" role="button" class="secondary" rel="noopener noreferrer"><?= icon('download') ?> Download osf-php-v<?= h($latest) ?>.zip</a></p>
+    <?php else: ?>
+        <?php // Without a zip address: that release's own page when it is known. ?>
+        <p><a href="<?= h(($latest !== null ? $updates['release_url'] : null) ?? $releasesUrl) ?>" role="button" class="secondary" target="_blank" rel="noopener noreferrer"><?= icon('download') ?> Open the releases page</a></p>
     <?php endif; ?>
     <p><strong>Do not use the 'Source code' downloads on GitHub.</strong></p>
     <p>
@@ -93,7 +92,7 @@ $badge = [
 
 <section>
     <h2>3. Upload it</h2>
-    <form method="post" action="/admin/upgrade" enctype="multipart/form-data">
+    <form method="post" action="/admin/status/upgrade" enctype="multipart/form-data">
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
         <fieldset<?= $blocked ? ' disabled' : '' ?>>
             <div class="osf-field">
@@ -111,8 +110,6 @@ $badge = [
     <section>
         <h2>Go back to the previous version</h2>
         <p>Something not right since the last upgrade? You can go back until you upgrade again.</p>
-        <p><a href="/admin/upgrade/rollback" role="button" class="secondary">Roll back to <?= h($rollbackVersion) ?></a></p>
+        <p><a href="/admin/status/upgrade/rollback" role="button" class="secondary">Roll back to <?= h($rollbackVersion) ?></a></p>
     </section>
 <?php endif; ?>
-
-<p><a href="/admin/status">Back to Status</a></p>

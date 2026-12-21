@@ -1,11 +1,11 @@
 <?php
 /**
- * The Deliverability tab: live SPF / DKIM / DMARC checks of the sending domain.
+ * The Deliverability page: live SPF / DKIM / DMARC checks of the sending domain.
  * Non-technical audience — plain language, copy-paste values, and every result
  * names its source (a live DNS lookup of a named record for a named domain).
  *
  * The results readout itself lives in the shared partial _deliverability.php so
- * the Status page's Mail section renders the identical component (one markup
+ * the Status section's Mail page renders the identical component (one markup
  * source, never forked).
  *
  * @var array<string, mixed> $report

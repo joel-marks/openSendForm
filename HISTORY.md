@@ -2640,3 +2640,62 @@ and operator-approved.
     is told from a rejected address by its wording.
   - The "Healthy" heading no longer claims that there are no delivery problems, only
     that nothing changed: a form that keeps failing is not a transition.
+
+## 2026-12-21 - Sub-navigation for Status and Email, dependency security updates (0.5.0)
+- Branch: feature/subnav-layout-deps-security (off main).
+- **Task 1:** `Admin\SubNav`, `_subnav.php`, `.osf-subnav*` in admin.css (stacks below
+  56rem). CLAUDE.md records the amended "no sidebars" rule.
+- **Task 2:** Status split into environment, security, mail, database, updates, upgrade,
+  monitoring and scheduled-tasks. Its former "Operations" section was four subjects, so
+  it became four pages. `POST /admin/status/update-check` is now
+  `/admin/status/updates/check`.
+- **Task 3:** Deliverability moved under Email. `/admin/mail*` is now
+  `/admin/email/settings*`.
+- **Redirects (301):** `/admin/status`, `/admin/email`, `/admin/mail`,
+  `/admin/deliverability`, `/admin/upgrade` and its `/confirm`, `/progress`, `/rollback`.
+- **Task 4:** the download step is always a secondary button with an icon.
+- **Task 5:** phpmailer/phpmailer 6.12.0 to 7.5.0, slim/slim 4.15.2 to 4.16.2, slim/psr7
+  1.8.0 to 1.9.0. Nothing else changed. PHPMailer needed a **major version jump**: its
+  advisories are fixed only in 7.4.0 and later. It still runs on PHP 8.1, and no app code
+  had to change.
+- **`composer audit` before:** "Found 16 security vulnerability advisories affecting 3
+  packages":
+  - phpmailer/phpmailer `<7.4.0` (medium, PKSA-b33s-bn63-h4tb): The Priority property is not validated, permitting header injection
+  - phpmailer/phpmailer `<7.4.0` (low, PKSA-21th-zvqq-b2bv): PHPMailer will read any additional data in the input buffer after a TLS session is started with STARTTLS, which can result in the excess data appearing inside the TLS tunnel
+  - phpmailer/phpmailer `>=6.10.0,<7.4.0` (unrated, PKSA-51px-gtvc-vk5w): Possible address injection when using SMTPUTF8 with non-SMTP mailers (e.g. mail())
+  - phpmailer/phpmailer `<7.4.0` (medium, PKSA-myn3-jcvj-22v7): Punycoded IDN addresses malformed due to using a mismatched CharSet could allow additional attacker-provided addresses to be used for sending
+  - phpmailer/phpmailer `<7.4.0` (medium, PKSA-2r9k-94qj-6kdr): Backslashes in attachment filenames are not escaped
+  - phpmailer/phpmailer `<7.4.0` (unrated, PKSA-6c61-wy13-fpmh): The html2text() method is vulnerable to ReDoS due to possible catastrophic backtracking in the pattern used to strip HTML tags.
+  - phpmailer/phpmailer `<7.4.0` (unrated, PKSA-bh9d-34gq-tsdz): The type property is not sufficiently validated, permitting header injection in MIME sub-parts
+  - phpmailer/phpmailer `<7.4.0` (medium, PKSA-56fq-xq4n-gc7r): The DKIM_selector, DKIM_domain, and DKIM_identity properties are not validated, permitting header injection
+  - slim/psr7 `<=1.8.2` (low, PKSA-r9yd-gbhj-srfh): Cookie domain and path values can add attributes to the Set-Cookie header
+  - slim/psr7 `<=1.8.2` (low, PKSA-w85c-m7df-q6d7): withAddedHeader() changes the headers of the original request or response
+  - slim/psr7 `<=1.8.2` (medium, PKSA-7d6m-g4rf-88yj): Header name normalization lets clients set headers that a reverse proxy removes
+  - slim/psr7 `<=1.8.1` (medium, PKSA-65yb-c145-gcjj): Host confusion in `Slim\Psr7\Uri`: `getHost()` can disagree with the URI authority
+  - slim/psr7 `<=1.8.0` (medium, PKSA-zykt-xms8-bbtz): Exponential CPU usage when parsing nested uploaded files
+  - slim/slim `>=4.2.0,<4.16.2|>=3.0.0,<3.13.3` (high, PKSA-p55t-1313-qvrh): XML entity expansion denial of service in XML request body parsing
+  - slim/slim `>=4.0.0,<=4.16.0|>=3.0.0,<=3.13.1` (low, PKSA-r7qg-hw1f-x6dx): _METHOD override to safe HTTP methods allows CSRF bypass
+  - slim/slim `>=4.0.0,<=4.15.2` (medium, PKSA-xwmv-mqct-4cwz): Route Constraint Bypass via Double Percent-Decoding (>= 4.0.0, <=4.15.2)
+- **`composer audit` after** (also with `--no-dev`): "No security vulnerability advisories
+  found."
+- **Task 7:** version 0.5.0, README, INSTALL.txt; the dependency question is closed.
+- **Test results:** full PHPUnit suite green - 954 tests, 5762 assertions. Also run for
+  real in Firefox with releases signed by a throwaway key: 0.4.2 upgraded to 0.5.0 from
+  0.4.2's own page and rolled back, every sub-nav page at four widths without horizontal
+  scroll. Through Mailpit on 0.5.0: a test email, a form submission, the mailbox check
+  and the canary.
+- **Not tested:** a TLS or authenticated SMTP server with PHPMailer 7; a real cPanel host.
+- **Deviations / notes:**
+  - **One old POST address is still answered, during an upgrade only.** The page open in
+    the browser during an upgrade from 0.4.x belongs to 0.4.x and goes on posting to
+    `/admin/upgrade/step` after the swap. With nothing there, the upgrade would stall with
+    the forms paused until the admin reloaded. While maintenance mode is on, that POST gets
+    a 303 to the new page and does nothing else. The route itself is removed.
+  - After an upgrade or rollback the browser goes to `/admin/upgrade/progress`, because
+    after a rollback to 0.4.x the new address does not exist.
+  - The redirects are sent with `no-store`, so a browser does not keep them after such a
+    rollback.
+  - When the newest release is known but has no zip attached, the button opens that
+    release's page. The brief covered only "no check result".
+  - The "Back to Status" link on the Upgrade page is gone: the sub-navigation replaces it.
+  - A Lucide `database` icon was added to the vendored set.

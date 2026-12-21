@@ -22,23 +22,22 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * The Status tab (/admin/status): a live, uncached operational readout for the
- * viewing operator. It re-probes the environment on every view (reusing the
- * installer's Requirements machinery), flags security concerns (the viewing
- * admin's 2FA state and world-writable app directories), shows the full mail
- * deliverability component (shared with the Deliverability tab, not forked) and
- * the operational state (versions, pending migrations, monitor last-run and
- * cron setup).
+ * The Status section: a live, uncached operational readout for the viewing
+ * operator, one page per subject (/admin/status/{slug}, listed in SubNav). Each
+ * view probes only what its own page shows. The Upgrade page in the same
+ * section belongs to UpgradeController.
  *
  * Viewing is read-only: it probes and shapes, and writes nothing. The one action
  * is "Check now", which asks GitHub for the latest release.
  */
 final class StatusController
 {
-    public static function index(
+    /** GET /admin/status/{slug} */
+    public static function show(
         ContainerInterface $c,
         ServerRequestInterface $request,
-        ResponseInterface $response
+        ResponseInterface $response,
+        string $slug
     ): ResponseInterface {
         $admin = self::auth($c)->currentAdmin();
         if ($admin === null) {
@@ -71,22 +70,41 @@ final class StatusController
             self::selectorFrom($request->getQueryParams())
         );
 
-        $status = $report->build();
-
-        return AdminView::renderPage($c, $response, 'status', [
-            'title'    => 'Status',
-            'status'   => $status,
-            'selector' => $status['mail']['selector'],
-            'updates'  => self::updates($c)->state() + [
+        $vars = match ($slug) {
+            'environment'     => ['env' => $report->environment()],
+            'security'        => ['sec' => $report->security()],
+            'mail'            => self::mailVars($report->mail()),
+            'database'        => ['ops' => $report->database()],
+            'updates'         => ['updates' => self::updates($c)->state() + [
                 'enabled'   => self::updates($c)->enabled(),
                 'available' => self::updates($c)->updateAvailable(),
                 'installed' => Version::STRING,
-            ],
-        ], 'status');
+            ]],
+            'monitoring'      => ['mon' => $report->monitoring()],
+            'scheduled-tasks' => ['cron' => $report->cronSetup()],
+        };
+
+        return AdminView::renderPage(
+            $c,
+            $response,
+            'status_' . $slug,
+            ['title' => SubNav::SECTIONS['status']['pages'][$slug]['label']] + $vars,
+            'status/' . $slug
+        );
     }
 
     /**
-     * POST /admin/status/update-check — the "Check now" button.
+     * @param array{configured: bool, sending: bool, selector: string, report: array<string, mixed>} $mail
+     *
+     * @return array<string, mixed>
+     */
+    private static function mailVars(array $mail): array
+    {
+        return ['mail' => $mail, 'report' => $mail['report'], 'selector' => $mail['selector']];
+    }
+
+    /**
+     * POST /admin/status/updates/check — the "Check now" button.
      */
     public static function checkForUpdate(
         ContainerInterface $c,
@@ -103,7 +121,7 @@ final class StatusController
         if (!$csrf->validate(is_string($token) ? $token : null)) {
             $flash->error('Your session expired. Please try again.');
 
-            return self::redirect($response, '/admin/status');
+            return self::redirect($response, SubNav::url('status', 'updates'));
         }
 
         $updates = self::updates($c);
@@ -112,14 +130,14 @@ final class StatusController
         } elseif (!$updates->check()) {
             $flash->error('Could not check for updates: the var folder is not writable.');
         } elseif ($updates->state()['last_error'] !== null) {
-            $flash->error('Could not check for updates. See "Last error" under Updates.');
+            $flash->error('Could not check for updates. See "Last error" below.');
         } elseif ($updates->updateAvailable()) {
             $flash->success('openSendForm ' . $updates->state()['latest_version'] . ' is available.');
         } else {
             $flash->success('No newer release found.');
         }
 
-        return self::redirect($response, '/admin/status');
+        return self::redirect($response, SubNav::url('status', 'updates'));
     }
 
     private static function updates(ContainerInterface $c): UpdateChecker

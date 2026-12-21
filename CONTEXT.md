@@ -1,19 +1,16 @@
 # openSendForm — current state
 
-Last updated: 2026-12-21 (feature/upgrade-visibility-monitor-polish, Claude Code)
+Last updated: 2026-12-21 (feature/subnav-layout-deps-security, Claude Code)
 
 ## Status
-End-to-end and release-ready as **v0.4.2**: a v1 API with an ordered validation/abuse
+openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
+install serves many websites. End-to-end and release-ready as **v0.5.0**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **New in 0.4.2:** Upgrade in the account menu
-with an update dot, sodium fallback, service mailbox check, canary failures that name
-their cause, email footer link. Suite: **916 tests**. CI runs tests + a package
+with rollback, and zero-noise monitoring. **New in 0.5.0:** a left
+sub-navigation on Status and Email, new admin addresses (old ones redirect), PHPMailer 7
+and patched Slim libraries. Suite: **954 tests**. CI runs tests + a package
 build/verify on every PR/push. **MySQL does not work, see Open items.**
-
-## Product definition
-Self-hostable **PHP form-to-email app for shared cPanel hosting** - **openSendForm**,
-short form **osf-php**. One install serves many websites via an embedded snippet + JS.
 
 ## Decisions locked
 - PHP 8.1+ / Slim 4 / Composer / PHPMailer / SQLite default (MySQL optional via
@@ -28,6 +25,7 @@ short form **osf-php**. One install serves many websites via an embedded snippet
   token_expired`; no-JS with `allow_nojs=0` -> `400 javascript_required`.
 - Config precedence: defaults < var/config.php < environment (env always wins).
 - No em dashes in user-facing copy (NoEmDashTest); comments are exempt.
+- No sidebars, except the left sub-navigation on Status and Email (amended in 0.5.0).
 - Branding: "openSendForm" in user-facing text, "osf-php" for the zip + package
   metadata, page titles `osf - {page}`. Code identifiers are never renamed.
 
@@ -39,7 +37,7 @@ by SubmitPipelineOrderTest. Synthetic marking rides on the store stage. One bypa
 exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 
 ## Upgrades (U2)
-- `Update\Upgrader` is the one engine behind `/admin/upgrade` (`UpgradeController`,
+- `Update\Upgrader` is the one engine behind `/admin/status/upgrade` (`UpgradeController`,
   `public/assets/upgrade.js`) and `bin/osf upgrade | upgrade:status |
   upgrade:rollback`. `ReleasePackage` refuses bad zips before extracting anything;
   `ReleaseManifest` is shared with the build and verify scripts; `UpgradePreflight`
@@ -50,17 +48,20 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   writes it, the NEXT version finishes from it. Documented in `UpgradeState`, frozen
   by a fixture in UpgraderTest. After the swap the new code must also be able to
   sign in an admin on the OLD schema.
+- **The browser page outlives the code swap.** An upgrade from 0.4.x still posts to
+  `/admin/upgrade/step`: `MaintenanceMiddleware` answers 303 to the new page (no route
+  exists). After a rollback the old code answers, so `upgrade.js` and `UpgradeController`
+  land on `/admin/upgrade/progress`, which every version knows. Keep both.
 - Only openSendForm's own top-level entries move (a shared public_html may hold
   other sites). Foreign files in `public/` and cPanel's PHP block in
   `public/.htaccess` are carried over.
 - The database backup is restored only when the upgrade changed the schema; the
   replaced database is kept as `var/backups/*-before-rollback.sqlite`.
-- The cleanup step keeps the 3 newest database copies in `var/backups/`.
+- The cleanup step keeps the 3 newest database copies. The migrate step is the one
+  exception to "web requests never migrate".
 - `Update\Maintenance`: `var/maintenance`, expires after 15 minutes. Sign-in and the
   upgrade pages stay open; cron jobs exit 0 quietly.
-- The upgrade's migrate step is the one exception to "web requests never migrate".
-- The page names the exact zip (`osf-php-vX.Y.Z.zip`) with a download button from the
-  update check. `ReleasePackage` recognises GitHub's "Source code" zip and says so.
+- `ReleasePackage` recognises GitHub's "Source code" zip and says so.
 
 ## Signed releases + update notice (U1, extended in U2)
 - `Update\ReleaseKeys::TRUSTED`: trusted ed25519 public keys (several allowed for
@@ -70,10 +71,11 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 - `Update\UpdateChecker`: GitHub `releases?per_page=100`, 5s timeout, state in
   `var/update-check.json`. `checkIfDue()` runs from `monitor:run` (one attempt per
   24h, failures included; silent, never affects the exit code); `check()` backs
-  `bin/osf update:check` and the Status tab's "Check now". Pages only read the cache.
+  `bin/osf update:check` and "Check now" under Status > Updates. Pages only read the cache.
 - Dashboard banner when latest > installed, dismissible per version (stored in the
   cache file). Red and permanent if ANY newer release has "security" in its NAME.
-  `UpdateChecker::tone()` drives the account-menu dot: same rule, not dismissible.
+  `UpdateChecker::tone()` drives the dot (account menu, Upgrade sub-nav item): same rule,
+  not dismissible.
 - Config: `UPDATE_CHECK_ENABLED` (true; off = no fetch, no banner), `UPDATE_REPO`.
 
 ## MAINTAINER: release flow
@@ -85,9 +87,8 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
    pre-release, which installs ignore.
 4. Security release: the generated name is only the tag, so rename it at once:
    `gh release edit vX.Y.Z --title "vX.Y.Z - Security release"`.
-5. Rotation: move the old secret file away and run keygen (the old key stays
-   trusted). Ship one release signed with the OLD key so installs learn the new
-   one, then switch the GitHub secret; drop the old key later.
+5. Rotation: move the old secret away and run keygen (the old key stays trusted). Ship
+   one release signed with the OLD key, then switch the GitHub secret.
 
 ## Notification email
 - Multipart HTML + plain text. `Mail\MessageBuilder` prepares one view of the
@@ -95,13 +96,11 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   (all escaping happens there). `MailerInterface::send` takes an optional
   `$htmlBody`; alert and test emails stay plain text.
 - That template is the ONE approved hex-colour exception to tokens.css.
-- Turnstile widget fields (`cf-turnstile-response`, `g-recaptcha-response`)
-  are never stored or emailed; either also serves as the token if `_osf_cf`
-  is absent. Older stored rows are filtered at render time.
+- Turnstile widget fields are never stored or emailed; either also serves as the token
+  if `_osf_cf` is absent.
 - "Spam check: passed" needs a VALID verify (not fail-open), kept for retries in a
   server-set `_osf_turnstile_verified` content key.
-- Subject unchanged: `New form submission: {form name}`. The footer ends with "Sent via
-  openSendForm", linked to https://opensendform.com (not in alert emails).
+- The footer links to https://opensendform.com (not in alert emails).
 
 ## Monitoring — zero-noise dark canary
 **Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run`
@@ -113,7 +112,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   explained from `submissions.last_error` by `Mail\DeliveryError`.
 - **The From address must be a real mailbox.** `Mail\MailboxChecker` (over `SmtpSession`)
   asks the server with MAIL FROM + RCPT TO and never sends: on saving Email settings,
-  the installer's Email step and the Email tab's "Check". Advice only, never blocks.
+  the installer's Email step and "Check" under Email > Settings. Advice only, never blocks.
 - **Turnstile forms:** the probe carries `_osf_monitor_stamp`, `Security\MonitorStamp`:
   HMAC-SHA256(MONITOR_SECRET, form key + timestamp + nonce), 120 seconds, single use
   (nonces in `rate_counters`, so no migration). Stamped = always synthetic.
@@ -127,24 +126,27 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 - Config: the `MONITOR_*` keys in `Config`.
 
 ## Admin UI, installer, delivery
-- One `.osf-appbar` header component; 8-step installer; `StatusController` over a testable
-  `StatusReport`. The no-JS result page links back only to that form's allowed origins.
+- One `.osf-appbar` header component. Tabs: Dashboard, Forms, Submissions, Email, Admins,
+  Status. `Admin\SubNav` lists the pages of Email (2) and Status (8) at
+  `/admin/{section}/{slug}`; routes and menu are built from it (`_subnav.php`).
+- `AdminRoutes::MOVED`: the 301s (GET only, no-store, query string kept).
+- 8-step installer. A Status page runs only its own `StatusReport` method. The no-JS
+  result page links back only to that form's allowed origins.
 - Colours only in `public/assets/tokens.css` (DesignSystemTest; email template exempt).
 - One send in-request, then always success (skipped when MAIL_ENABLED is off or SMTP_HOST
   empty). `retryDue` re-attempts due rows, up to 'dead' at MAIL_MAX_ATTEMPTS.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.4.2). Zip's
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.0). Zip's
 single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
 stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
-**The zip must stay under 1 MB** (verified; 0.4.2 is 979 KB): the preflight wants an
-upload limit of zip + 1 MB, and PHP's default is 2M. `osf_prune_vendor` drops library
-docs, tests and PHPMailer translations for this.
+**The zip must stay under 1 MB** (verified; 0.5.0 is about 997,000 of 1,048,576 bytes):
+the preflight wants zip + 1 MB and PHP's default limit is 2M, so `osf_prune_vendor`
+drops library docs, tests and PHPMailer translations.
 
 ## Known gaps / not built (by design)
 - No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).
-- Password reset by email, roles/permissions, audit log; file uploads / redirect
-  success URLs (out of embed scope).
+- Password reset by email, roles, audit log, file uploads, redirect success URLs.
 - Not unit-tested (behind seams): live MySQL, NativeSession, real SMTP/DNS/HTTP
   sockets, osf.js DOM behaviour. The Firefox browser checks are non-CI.
 - Docs site links (opensendform.com/guides/...) are permanent; the site is not live.
@@ -154,4 +156,4 @@ docs, tests and PHPMailer translations for this.
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
 - QUESTIONS.md: U2 items (MySQL, what the swap moves, when the database is restored)
   and three open U1 items (security release names, back link, tests before release).
-- QUESTIONS.md, 0.4.2: known advisories in PHPMailer 6, slim/slim and slim/psr7; zip size headroom.
+- QUESTIONS.md, 0.4.2: zip size headroom.

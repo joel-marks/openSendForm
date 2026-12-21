@@ -23,7 +23,7 @@ use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * HTTP-level coverage for the Deliverability tab (SPF/DKIM/DMARC checker for the
+ * HTTP-level coverage for the Deliverability page (SPF/DKIM/DMARC checker for the
  * sending domain), split out of the Email page this sprint. Driven through the
  * app factory against an in-memory DB, an array-backed session and a scriptable
  * fake DNS resolver so no lookup ever hits the network.
@@ -97,11 +97,11 @@ final class DeliverabilityHttpTest extends TestCase
         );
     }
 
-    public function testNavIncludesDeliverabilityLink(): void
+    public function testTheEmailSectionLinksHere(): void
     {
         $this->login();
-        $body = (string) $this->get('/admin')->getBody();
-        self::assertStringContainsString('href="/admin/deliverability"', $body);
+        $body = (string) $this->get('/admin/email/settings')->getBody();
+        self::assertStringContainsString('href="/admin/email/deliverability"', $body);
         self::assertStringContainsString('Deliverability', $body);
     }
 
@@ -111,7 +111,7 @@ final class DeliverabilityHttpTest extends TestCase
         $this->dns->setTxt('acme.co', ['v=spf1 include:_spf.acme.co ~all']);
         $this->login();
 
-        $body = (string) $this->get('/admin/deliverability')->getBody();
+        $body = (string) $this->get('/admin/email/deliverability')->getBody();
         self::assertStringContainsString('SPF', $body);
         self::assertStringContainsString('Published', $body);
         self::assertStringContainsString('Not found', $body);
@@ -130,7 +130,7 @@ final class DeliverabilityHttpTest extends TestCase
         $this->buildApp();
         $this->login();
 
-        $body = (string) $this->get('/admin/deliverability')->getBody();
+        $body = (string) $this->get('/admin/email/deliverability')->getBody();
         self::assertStringContainsString('looks like a placeholder', $body);
         // No DNS records are suggested for a placeholder domain.
         self::assertStringNotContainsString('v=DMARC1', $body);
@@ -140,7 +140,7 @@ final class DeliverabilityHttpTest extends TestCase
     public function testEachResultNamesItsSource(): void
     {
         $this->login();
-        $body = (string) $this->get('/admin/deliverability')->getBody();
+        $body = (string) $this->get('/admin/email/deliverability')->getBody();
         // Every check states it is a live DNS lookup of a named record.
         self::assertStringContainsString('Source: live DNS lookup of the', $body);
         self::assertStringContainsString('_dmarc.acme.co', $body);
@@ -149,7 +149,7 @@ final class DeliverabilityHttpTest extends TestCase
     public function testStatesRecordsConcernSendingDomainOnly(): void
     {
         $this->login();
-        $body = (string) $this->get('/admin/deliverability')->getBody();
+        $body = (string) $this->get('/admin/email/deliverability')->getBody();
         self::assertStringContainsString('sending domain only', $body);
         self::assertStringContainsString('Recipients are unlimited', $body);
     }
@@ -159,7 +159,7 @@ final class DeliverabilityHttpTest extends TestCase
         $this->dns->setTxt('s1._domainkey.acme.co', ['v=DKIM1; k=rsa; p=abc']);
         $this->login();
 
-        $body = (string) $this->get('/admin/deliverability', ['dkim_selector' => 's1'])->getBody();
+        $body = (string) $this->get('/admin/email/deliverability', ['dkim_selector' => 's1'])->getBody();
         self::assertStringContainsString('value="s1"', $body);
         self::assertStringContainsString('v=DKIM1; k=rsa; p=abc', $body);
     }
@@ -170,7 +170,7 @@ final class DeliverabilityHttpTest extends TestCase
         $this->buildApp();
         $this->login();
 
-        $body = (string) $this->get('/admin/deliverability')->getBody();
+        $body = (string) $this->get('/admin/email/deliverability')->getBody();
         self::assertStringContainsString('set a valid From address', $body);
     }
 

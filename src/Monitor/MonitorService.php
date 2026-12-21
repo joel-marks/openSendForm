@@ -225,7 +225,7 @@ final class MonitorService
     }
 
     /**
-     * Read-only status for `monitor:status` and the Status tab: the canary's
+     * Read-only status for `monitor:status` and the Monitoring page: the canary's
      * last run/result and each active form's last REAL delivery outcome. There
      * is no "next due" - checks are not scheduled per form any more.
      *

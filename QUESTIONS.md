@@ -585,16 +585,12 @@ would have called differently.
 
 ## 0.4.2: upgrade visibility, mailbox check (2026-12-21) - non-blocking
 
-1. **Known advisories in shipped libraries.** `composer audit --no-dev` lists advisories
-   for phpmailer/phpmailer 6.12.0 (fixed in 7.4.0; we allow ^6), slim/slim (fixed in
-   4.16.2) and slim/psr7 1.8.0 (fixed after 1.8.2). All predate this sprint and were left
-   alone as out of scope. The one rated high (slim/slim, XML body parsing) does not apply:
-   we never add that middleware. Not analysed further, but these touch code we do run:
-   PHPMailer STARTTLS (low), psr7 nested uploads (CPU use) and `Uri::getHost()`, both
-   medium. Should the next sprint update all three?
+1. **Resolved in 0.5.0: the advisories in shipped libraries.** PHPMailer, slim/slim and
+   slim/psr7 were updated and `composer audit` is clean. PHPMailer went to a new major
+   version (7), because the fixes exist only there.
 
 2. **Little room left in the zip.** Upgrades on hosts with a 2M upload limit need the zip
-   to stay under 1 MB; it is 979 KB. `verify-release` now fails above that, which would
+   to stay under 1 MB (1,048,576 bytes); 0.5.0 is about 997,000 bytes. `verify-release` now fails above that, which would
    also stop a release. Unused parts of sodium_compat (post-quantum code, about 46 KB)
    could go next, or the preflight's 1 MB margin could be lowered for later versions.
 

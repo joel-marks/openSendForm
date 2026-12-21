@@ -68,16 +68,16 @@ final class UpdateNoticeHttpTest extends TestCase
     public function testViewingPagesNeverContactsGithub(): void
     {
         self::assertStringNotContainsString('is available', $this->get('/admin'));
-        self::assertStringContainsString('Not known yet', $this->get('/admin/status'));
+        self::assertStringContainsString('Not known yet', $this->get('/admin/status/updates'));
         self::assertSame([], $this->http->requests);
     }
 
     public function testCheckNowThenBannerThenDismiss(): void
     {
-        $response = $this->post('/admin/status/update-check', [], '/admin/status');
-        self::assertSame('/admin/status', $response->getHeaderLine('Location'));
+        $response = $this->post('/admin/status/updates/check', [], '/admin/status/updates');
+        self::assertSame('/admin/status/updates', $response->getHeaderLine('Location'));
 
-        $status = $this->get('/admin/status');
+        $status = $this->get('/admin/status/updates');
         self::assertStringContainsString('openSendForm 99.0.0 is available.', $status);
         self::assertStringContainsString('Update available', $status);
         self::assertStringContainsString('2023-11-14 22:13:20 UTC', $status);
@@ -87,7 +87,7 @@ final class UpdateNoticeHttpTest extends TestCase
         self::assertStringContainsString('(you have ' . Version::STRING . ')', $dashboard);
         self::assertStringContainsString('/download/v99.0.0/osf-php-v99.0.0.zip"', $dashboard);
         self::assertStringContainsString('/releases/tag/v99.0.0"', $dashboard);
-        self::assertStringContainsString('<a href="/admin/upgrade" role="button"', $dashboard);
+        self::assertStringContainsString('<a href="/admin/status/upgrade" role="button"', $dashboard);
 
         $this->post('/admin/update/dismiss', ['version' => '99.0.0'], '/admin');
         self::assertStringNotContainsString('99.0.0', $this->get('/admin'));
@@ -95,11 +95,11 @@ final class UpdateNoticeHttpTest extends TestCase
 
     public function testBothActionsNeedACsrfToken(): void
     {
-        $this->send('POST', '/admin/status/update-check', ['_csrf' => 'wrong']);
-        $this->send('POST', '/admin/status/update-check', []);
+        $this->send('POST', '/admin/status/updates/check', ['_csrf' => 'wrong']);
+        $this->send('POST', '/admin/status/updates/check', []);
         self::assertSame([], $this->http->requests);
 
-        $this->post('/admin/status/update-check', [], '/admin/status');
+        $this->post('/admin/status/updates/check', [], '/admin/status/updates');
         $this->send('POST', '/admin/update/dismiss', ['_csrf' => 'wrong', 'version' => '99.0.0']);
         self::assertStringContainsString('99.0.0', $this->get('/admin'));
     }
@@ -109,7 +109,7 @@ final class UpdateNoticeHttpTest extends TestCase
         $this->session = new FakeSession();
         $this->app = $this->buildApp();
 
-        foreach (['/admin/status/update-check', '/admin/update/dismiss'] as $path) {
+        foreach (['/admin/status/updates/check', '/admin/update/dismiss'] as $path) {
             self::assertSame('/admin/login', $this->send('POST', $path, [])->getHeaderLine('Location'));
         }
         self::assertSame([], $this->http->requests);
@@ -118,12 +118,12 @@ final class UpdateNoticeHttpTest extends TestCase
     public function testASecurityReleaseIsUrgentAndCannotBeDismissed(): void
     {
         $this->http->answer = FakeHttpClient::release('99.0.0', ['name' => 'Security release 99.0.0']);
-        $this->post('/admin/status/update-check', [], '/admin/status');
+        $this->post('/admin/status/updates/check', [], '/admin/status/updates');
 
         $dashboard = $this->get('/admin');
         self::assertMatchesRegularExpression('/osf-flash--error osf-nudge" role="alert">.*?99\.0\.0/s', $dashboard);
         self::assertStringNotContainsString('/admin/update/dismiss', $dashboard);
-        self::assertStringContainsString('Security update available', $this->get('/admin/status'));
+        self::assertStringContainsString('Security update available', $this->get('/admin/status/updates'));
     }
 
     public function testASecurityReleaseBehindANewerOneIsStillUrgent(): void
@@ -132,7 +132,7 @@ final class UpdateNoticeHttpTest extends TestCase
             FakeHttpClient::entry('99.1.0'),
             FakeHttpClient::entry('99.0.0', ['name' => 'v99.0.0 - Security release']),
         ]);
-        $this->post('/admin/status/update-check', [], '/admin/status');
+        $this->post('/admin/status/updates/check', [], '/admin/status/updates');
 
         $dashboard = $this->get('/admin');
         self::assertMatchesRegularExpression('/osf-flash--error osf-nudge" role="alert">.*?99\.1\.0/s', $dashboard);
@@ -142,11 +142,11 @@ final class UpdateNoticeHttpTest extends TestCase
     public function testTheAccountMenuHasUpgradeBeforeLogOutAndNoDotWhenUpToDate(): void
     {
         $this->http->answer = FakeHttpClient::release(Version::STRING);
-        $this->post('/admin/status/update-check', [], '/admin/status');
+        $this->post('/admin/status/updates/check', [], '/admin/status/updates');
 
         $dashboard = $this->get('/admin');
         self::assertMatchesRegularExpression(
-            '~osf-account-panel.*?href="/admin/account".*?<a class="osf-account-item" href="/admin/upgrade"><svg.*?</svg> Upgrade</a>.*?Log out~s',
+            '~osf-account-panel.*?href="/admin/account".*?<a class="osf-account-item" href="/admin/status/upgrade"><svg.*?</svg> Upgrade</a>.*?Log out~s',
             $dashboard
         );
         self::assertStringNotContainsString('osf-update-dot', $dashboard);
@@ -162,7 +162,7 @@ final class UpdateNoticeHttpTest extends TestCase
             FakeHttpClient::entry('99.1.0'),
             FakeHttpClient::entry('99.0.0', ['name' => $name]),
         ]);
-        $this->post('/admin/status/update-check', [], '/admin/status');
+        $this->post('/admin/status/updates/check', [], '/admin/status/updates');
         // Dismissing hides the banner, not the dot.
         $this->send('POST', '/admin/update/dismiss', ['version' => '99.1.0']);
 
@@ -191,9 +191,9 @@ final class UpdateNoticeHttpTest extends TestCase
     public function testAFailureShowsOnTheStatusTabOnly(): void
     {
         $this->http->answer = new HttpTransportException('could not <resolve> host');
-        $this->post('/admin/status/update-check', [], '/admin/status');
+        $this->post('/admin/status/updates/check', [], '/admin/status/updates');
 
-        self::assertStringContainsString('could not &lt;resolve&gt; host', $this->get('/admin/status'));
+        self::assertStringContainsString('could not &lt;resolve&gt; host', $this->get('/admin/status/updates'));
         self::assertStringNotContainsString('resolve', $this->get('/admin'));
     }
 
@@ -201,11 +201,11 @@ final class UpdateNoticeHttpTest extends TestCase
     {
         $this->app = $this->buildApp(['UPDATE_CHECK_ENABLED' => 'false']);
 
-        $status = $this->get('/admin/status');
+        $status = $this->get('/admin/status/updates');
         self::assertStringContainsString('Update checks are turned off', $status);
         self::assertStringNotContainsString('Check now', $status);
 
-        $this->post('/admin/status/update-check', [], '/admin/totp/setup');
+        $this->post('/admin/status/updates/check', [], '/admin/totp/setup');
         self::assertSame([], $this->http->requests);
     }
 

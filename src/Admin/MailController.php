@@ -20,7 +20,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * The mail-setup wizard, living in the admin panel at /admin/mail (the browser
+ * The mail-setup wizard, living in the admin panel at /admin/email/settings (the browser
  * installer is locked by the time anyone reaches here). It does three things on
  * one re-enterable page:
  *
@@ -143,7 +143,7 @@ final class MailController
             self::flashMailboxCheck($c, $effective);
         }
 
-        return self::redirect($response, '/admin/mail');
+        return self::redirect($response, '/admin/email/settings');
     }
 
     /**
@@ -169,7 +169,7 @@ final class MailController
 
     // --- Service mailbox check --------------------------------------------
 
-    /** POST /admin/mail/check - the "Check" button, using the saved settings. */
+    /** POST /admin/email/settings/check - the "Check" button, using the saved settings. */
     public static function checkMailbox(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -183,7 +183,7 @@ final class MailController
             self::flashMailboxCheck($c, self::config($c));
         }
 
-        return self::redirect($response, '/admin/mail');
+        return self::redirect($response, '/admin/email/settings');
     }
 
     private static function flashMailboxCheck(ContainerInterface $c, Config $config): void
@@ -210,7 +210,7 @@ final class MailController
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             self::flash($c)->error('Your session expired. Please try again.');
 
-            return self::redirect($response, '/admin/mail');
+            return self::redirect($response, '/admin/email/settings');
         }
 
         $to = trim((string) ($data['test_recipient'] ?? ''));
@@ -220,7 +220,7 @@ final class MailController
         if (filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
             self::flash($c)->error('Please enter a valid email address to send the test to.');
 
-            return self::redirect($response, '/admin/mail');
+            return self::redirect($response, '/admin/email/settings');
         }
 
         $config = self::config($c);
@@ -239,7 +239,7 @@ final class MailController
         } catch (Throwable $e) {
             self::flash($c)->error('The test email could not be sent: ' . self::sanitise($e->getMessage()));
 
-            return self::redirect($response, '/admin/mail');
+            return self::redirect($response, '/admin/email/settings');
         }
 
         self::flash($c)->success('Test email sent to ' . $to . '. Check that inbox to confirm it arrived.');
@@ -249,7 +249,7 @@ final class MailController
             self::session($c)->set(self::S_CAN_ENABLE, true);
         }
 
-        return self::redirect($response, '/admin/mail');
+        return self::redirect($response, '/admin/email/settings');
     }
 
     // --- Enable sending ---------------------------------------------------
@@ -267,7 +267,7 @@ final class MailController
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             self::flash($c)->error('Your session expired. Please try again.');
 
-            return self::redirect($response, '/admin/mail');
+            return self::redirect($response, '/admin/email/settings');
         }
 
         try {
@@ -275,13 +275,13 @@ final class MailController
         } catch (RuntimeException $e) {
             self::flash($c)->error('Could not turn sending on: ' . self::sanitise($e->getMessage()));
 
-            return self::redirect($response, '/admin/mail');
+            return self::redirect($response, '/admin/email/settings');
         }
 
         self::session($c)->remove(self::S_CAN_ENABLE);
         self::flash($c)->success('Email sending is now on. New submissions will be emailed.');
 
-        return self::redirect($response, '/admin/mail');
+        return self::redirect($response, '/admin/email/settings');
     }
 
     // --- Scheduled tasks (cron) -------------------------------------------
@@ -305,7 +305,7 @@ final class MailController
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             self::flash($c)->error('Your session expired. Please try again.');
 
-            return self::redirect($response, '/admin/mail');
+            return self::redirect($response, '/admin/email/settings');
         }
 
         try {
@@ -313,12 +313,12 @@ final class MailController
         } catch (RuntimeException $e) {
             self::flash($c)->error('Could not save that: ' . self::sanitise($e->getMessage()));
 
-            return self::redirect($response, '/admin/mail');
+            return self::redirect($response, '/admin/email/settings');
         }
 
         self::flash($c)->success('Marked your scheduled tasks as set up.');
 
-        return self::redirect($response, '/admin/mail');
+        return self::redirect($response, '/admin/email/settings');
     }
 
     // --- Rendering --------------------------------------------------------
@@ -360,7 +360,7 @@ final class MailController
             : ($mailConfigured ? (string) $config->smtpPort() : MailSettingsForm::defaultPortFor($encryption));
 
         $vars = [
-            'title'          => 'Email',
+            'title'          => 'Email settings',
             'error'          => $error,
             // Form field values (submitted-on-error take precedence; never the password).
             'smtpHost'       => $useSubmitted ? (string) ($data['smtp_host'] ?? '') : ($mailConfigured ? $config->smtpHost() : ''),
@@ -387,7 +387,7 @@ final class MailController
             'cronDone'       => $config->cronSetup() === 'done',
         ];
 
-        return AdminView::renderPage($c, $response, 'mail', $vars, 'mail', $status);
+        return AdminView::renderPage($c, $response, 'mail', $vars, 'email/settings', $status);
     }
 
     /**

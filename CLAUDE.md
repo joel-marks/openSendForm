@@ -29,6 +29,14 @@ site owner.
   use the em dash (—); use a plain hyphen "-" instead, or restructure the
   sentence. Source-code comments and docblocks are exempt.
 
+## Admin UI design notes
+- The header is two rows (`.osf-appbar`): brand row, then the top tabs. No
+  sidebars, with ONE exception (architect's amendment, 0.5.0): a left
+  sub-navigation (`.osf-subnav`) within a top-level section, on Status and
+  Email only. Do not add it to another section without a ruling.
+- Its pages are listed in `src/Admin/SubNav.php`; the routes and the menu are
+  built from that list. On narrow screens it stacks above the content.
+
 ## Project state files — maintain every sprint
 These files are read by the project architect between sprints. Keeping
 them accurate is part of every task, not optional housekeeping.

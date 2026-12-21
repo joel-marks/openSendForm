@@ -22,13 +22,13 @@ $rows = [
         'label'  => 'Email sending',
         'class'  => $mailEnabled ? 'osf-badge--ok' : 'osf-badge--muted',
         'state'  => $mailEnabled ? 'On' : 'Skipped',
-        'note'   => $mailEnabled ? '' : 'Set it up any time in the admin Email tab.',
+        'note'   => $mailEnabled ? '' : 'Set it up any time in the admin panel under Email.',
     ],
     [
         'label'  => 'Scheduled tasks',
         'class'  => $cronDone ? 'osf-badge--ok' : 'osf-badge--warn',
         'state'  => $cronDone ? 'Set up' : 'Pending',
-        'note'   => $cronDone ? '' : 'The commands are available from the admin Email tab.',
+        'note'   => $cronDone ? '' : 'The commands are available in the admin panel under Email.',
     ],
     [
         'label'  => 'Bot protection',

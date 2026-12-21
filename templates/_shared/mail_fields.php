@@ -5,7 +5,7 @@ use OpenSendForm\Mail\MailSettingsForm;
 
 /**
  * The shared SMTP + From identity fields, used identically by the admin Email
- * page (/admin/mail) and the browser installer's "Email sending" step so the
+ * page (/admin/email/settings) and the browser installer's "Email sending" step so the
  * two can never drift apart. The enclosing <form>, the CSRF token, the enable
  * toggle (admin only) and the skip/continue actions live in each caller.
  *

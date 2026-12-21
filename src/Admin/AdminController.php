@@ -257,7 +257,7 @@ final class AdminController
         // Scheduled-tasks reminder: shown while the installer choice is still
         // "later" AND no monitor run has been observed yet. A recorded monitor
         // check is evidence the cron is actually running, so it self-clears; the
-        // admin can also clear it by marking the tasks done in the Email tab.
+        // admin can also clear it by marking the tasks done on the Email settings page.
         $monitorHasRun = $schemaCurrent && $monitorRepo->hasAnyCheck();
         $showCronBanner = self::config($c)->cronSetup() === 'later' && !$monitorHasRun;
 

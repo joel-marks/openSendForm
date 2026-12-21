@@ -16,15 +16,15 @@ use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Version;
 
 /**
- * Gathers everything the Status page shows into one plain data structure, so
+ * Gathers what the Status pages show, one method per page, as plain data, so
  * the controller stays thin and the operational logic (stale-cron detection,
  * world-writable tamper check, 2FA state) is unit-testable without HTTP.
  *
  * It reuses existing machinery wholesale rather than re-implementing it:
  * Requirements/EnvironmentProbe for the environment re-probe, MigrationRunner
  * for schema state, MonitorRepository for monitor state and DeliverabilityChecker
- * for the mail deliverability readout. Nothing here is cached — build() runs a
- * fresh probe every time it is called, which is the point of a Status page.
+ * for the mail deliverability readout. Nothing here is cached: each
+ * method probes afresh when called, which is the point of a Status page.
  */
 final class StatusReport
 {
@@ -54,19 +54,6 @@ final class StatusReport
     ) {
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    public function build(): array
-    {
-        return [
-            'environment' => $this->environment(),
-            'security'    => $this->security(),
-            'mail'        => $this->mail(),
-            'operations'  => $this->operations(),
-        ];
-    }
-
     // --- Environment re-probe ---------------------------------------------
 
     /**
@@ -76,7 +63,7 @@ final class StatusReport
      *
      * @return array<int, array{key:string, label:string, status:string, remedy:string}>
      */
-    private function environment(): array
+    public function environment(): array
     {
         $checks = $this->requirements->checks();
         $checks[] = $this->databaseRow();
@@ -115,7 +102,7 @@ final class StatusReport
     /**
      * @return array{twofa_enabled: bool, twofa_setup_url: string, world_writable: list<string>}
      */
-    private function security(): array
+    public function security(): array
     {
         return [
             'twofa_enabled'   => (int) ($this->admin['totp_enabled'] ?? 0) === 1,
@@ -129,7 +116,7 @@ final class StatusReport
     /**
      * @return array{configured: bool, sending: bool, selector: string, report: array<string, mixed>}
      */
-    private function mail(): array
+    public function mail(): array
     {
         $report = $this->checker->check(
             $this->config->mailFromAddress(),
@@ -146,40 +133,52 @@ final class StatusReport
         ];
     }
 
-    // --- Operations -------------------------------------------------------
+    // --- Database, monitoring and scheduled tasks --------------------------
+
+    /**
+     * @return array{app_version: string, schema_version: int, pending_migrations: int}
+     */
+    public function database(): array
+    {
+        $applied = $this->migrations->appliedVersions();
+
+        return [
+            'app_version'        => Version::STRING,
+            'schema_version'     => $applied === [] ? 0 : max($applied),
+            'pending_migrations' => $this->migrations->pendingCount(),
+        ];
+    }
 
     /**
      * @return array<string, mixed>
      */
-    private function operations(): array
+    public function monitoring(): array
     {
-        $applied = $this->migrations->appliedVersions();
         // "Last run" is the dark canary heartbeat (migration 012 kind='canary'):
         // it writes one row every run, so it tracks the cron's liveness.
         $latest = $this->monitor->latest(MonitorRepository::KIND_CANARY);
         $lastRunAt = $latest === null ? null : (string) $latest['checked_at'];
 
         return [
-            'app_version'        => Version::STRING,
-            'schema_version'     => $applied === [] ? 0 : max($applied),
-            'pending_migrations' => $this->migrations->pendingCount(),
-            'monitor'            => [
-                'ever_run'    => $latest !== null,
-                'last_run_at' => $lastRunAt,
-                'ok'          => $latest === null ? null : ((int) $latest['ok'] === 1),
-                'detail'      => $latest === null ? null : ($latest['detail'] === null ? null : (string) $latest['detail']),
-                'stale'       => $latest !== null && self::monitorStale($lastRunAt, $this->clock->now()),
-                'forms'       => $this->formDeliveryOutcomes(),
-            ],
-            'cron_setup'         => $this->config->cronSetup(),
+            'ever_run'    => $latest !== null,
+            'last_run_at' => $lastRunAt,
+            'ok'          => $latest === null ? null : ((int) $latest['ok'] === 1),
+            'detail'      => $latest === null ? null : ($latest['detail'] === null ? null : (string) $latest['detail']),
+            'stale'       => $latest !== null && self::monitorStale($lastRunAt, $this->clock->now()),
+            'forms'       => $this->formDeliveryOutcomes(),
         ];
+    }
+
+    public function cronSetup(): string
+    {
+        return $this->config->cronSetup();
     }
 
     /**
      * Each active form's last REAL delivery outcome (sent/failed/dead), or null
      * when the form has had no real delivery activity yet. This is the passive
-     * per-form coverage the dark-canary model relies on, shown on the Status
-     * page so an operator sees every form, not just the canary.
+     * per-form coverage the dark-canary model relies on, shown on the
+     * Monitoring page so an operator sees every form, not just the canary.
      *
      * @return array<int, array{form_name:string, outcome:?string, at:?string}>
      */

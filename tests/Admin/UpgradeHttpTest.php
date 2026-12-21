@@ -44,30 +44,30 @@ final class UpgradeHttpTest extends TestCase
 
     public function testTheWholeUpgradeAndRollback(): void
     {
-        $page = $this->get('/admin/upgrade');
+        $page = $this->get('/admin/status/upgrade');
         self::assertStringContainsString('Is your site ready?', $page);
         self::assertStringNotContainsString('name="code"', $page);
         self::assertStringNotContainsString('Roll back', $page);
 
         $response = $this->upload($this->fixture->zip('1.1.0', ['migrations/900_more.sql' => 'CREATE TABLE more (id INTEGER);']));
-        self::assertSame('/admin/upgrade/confirm', $response->getHeaderLine('Location'));
+        self::assertSame('/admin/status/upgrade/confirm', $response->getHeaderLine('Location'));
         self::assertFileDoesNotExist($this->fixture->app . '/var/upgrade/upload.zip');
 
-        $confirm = $this->get('/admin/upgrade/confirm');
+        $confirm = $this->get('/admin/status/upgrade/confirm');
         self::assertStringContainsString('1.0.0 &rarr; 1.1.0', $confirm);
         self::assertStringContainsString('will get 1 update.', $confirm);
         self::assertStringContainsString('https://github.com/joel-marks/openSendForm/releases/tag/v1.1.0', $confirm);
         self::assertStringContainsString('Your database is backed up first', $confirm);
         self::assertStringNotContainsString('backup_acknowledged', $confirm);
 
-        $response = $this->post('/admin/upgrade/start', [], '/admin/upgrade/confirm');
-        self::assertSame('/admin/upgrade/progress', $response->getHeaderLine('Location'));
+        $response = $this->post('/admin/status/upgrade/start', [], '/admin/status/upgrade/confirm');
+        self::assertSame('/admin/status/upgrade/progress', $response->getHeaderLine('Location'));
 
-        $progress = $this->get('/admin/upgrade/progress');
+        $progress = $this->get('/admin/status/upgrade/progress');
         self::assertStringContainsString('data-upgrade="running" data-next="maintenance_on"', $progress);
         self::assertStringContainsString('/assets/upgrade.js?v=', $progress);
         self::assertDoesNotMatchRegularExpression('/<script(?![^>]*\bsrc=)/', $progress);
-        self::assertSame('/admin/upgrade/progress', $this->send('GET', '/admin/upgrade')->getHeaderLine('Location'));
+        self::assertSame('/admin/status/upgrade/progress', $this->send('GET', '/admin/status/upgrade')->getHeaderLine('Location'));
 
         // As upgrade.js does it, with the server switching to the new code.
         $next = 'maintenance_on';
@@ -76,7 +76,7 @@ final class UpgradeHttpTest extends TestCase
             self::assertTrue($answer['ok']);
             if ($next === 'maintenance_on') {
                 self::assertSame(503, $this->send('GET', '/admin/forms')->getStatusCode());
-                self::assertStringContainsString('Done', $this->get('/admin/upgrade/progress'), 'A reload shows the truth.');
+                self::assertStringContainsString('Done', $this->get('/admin/status/upgrade/progress'), 'A reload shows the truth.');
             }
             if ($next === 'swap_code') {
                 self::assertTrue($this->step('migrate')['wait'], 'The old code must not go on.');
@@ -86,36 +86,37 @@ final class UpgradeHttpTest extends TestCase
         } while ($answer['status'] === 'running');
 
         self::assertSame('done', $answer['status']);
-        $done = $this->get('/admin/upgrade/progress');
+        $done = $this->get('/admin/status/upgrade/progress');
         self::assertStringContainsString('openSendForm is now 1.1.0', $done);
-        self::assertStringContainsString('href="/admin/status"', $done);
+        self::assertStringContainsString('href="/admin/status/environment"', $done);
         self::assertStringContainsString('Roll back to 1.0.0', $done);
         self::assertStringNotContainsString('data-upgrade=', $done);
-        self::assertStringContainsString('Roll back to 1.0.0', $this->get('/admin/upgrade'));
+        self::assertStringContainsString('Roll back to 1.0.0', $this->get('/admin/status/upgrade'));
 
-        $rollback = $this->get('/admin/upgrade/rollback');
+        $rollback = $this->get('/admin/status/upgrade/rollback');
         self::assertStringContainsString('will be lost', $rollback);
-        $response = $this->post('/admin/upgrade/rollback', ['current_password' => 'wrong'], '/admin/upgrade/rollback');
+        $response = $this->post('/admin/status/upgrade/rollback', ['current_password' => 'wrong'], '/admin/status/upgrade/rollback');
         self::assertSame(401, $response->getStatusCode());
         self::assertSame('1.1.0', $this->fixture->liveVersion());
 
-        $this->post('/admin/upgrade/rollback', ['current_password' => ReleaseFixture::PASSWORD], '/admin/upgrade/rollback');
+        $response = $this->post('/admin/status/upgrade/rollback', ['current_password' => ReleaseFixture::PASSWORD], '/admin/status/upgrade/rollback');
+        self::assertSame('/admin/upgrade/progress', $response->getHeaderLine('Location'), 'The address 0.4.x knows too.');
         $this->app = $this->app('1.0.0');
         self::assertSame('1.0.0', $this->fixture->liveVersion());
-        self::assertStringContainsString('openSendForm is back to 1.0.0', $this->get('/admin/upgrade/progress'));
+        self::assertStringContainsString('openSendForm is back to 1.0.0', $this->get('/admin/status/upgrade/progress'));
     }
 
     public function testAFailedUpgradeSaysWhatHappened(): void
     {
         $this->upload($this->fixture->zip('1.1.0', ['migrations/900_broken.sql' => 'THIS <b>IS</b> NOT SQL;']));
-        $this->post('/admin/upgrade/start', [], '/admin/upgrade/confirm');
+        $this->post('/admin/status/upgrade/start', [], '/admin/status/upgrade/confirm');
         foreach (['maintenance_on', 'backup_db', 'swap_code'] as $step) {
             $this->step($step);
         }
         $this->app = $this->app('1.1.0');
 
         self::assertSame('failed', $this->step('migrate')['status']);
-        $page = $this->get('/admin/upgrade/progress');
+        $page = $this->get('/admin/status/upgrade/progress');
         self::assertStringContainsString('The upgrade did not work', $page);
         self::assertStringContainsString('It stopped at &quot;Update the database&quot;', str_replace('"', '&quot;', $page));
         self::assertStringContainsString('Version 1.0.0 was put back automatically', $page);
@@ -131,10 +132,10 @@ final class UpgradeHttpTest extends TestCase
         $this->app = $this->app();
 
         foreach (['', '/confirm', '/progress', '/rollback'] as $path) {
-            self::assertSame('/admin/login', $this->send('GET', '/admin/upgrade' . $path)->getHeaderLine('Location'));
+            self::assertSame('/admin/login', $this->send('GET', '/admin/status/upgrade' . $path)->getHeaderLine('Location'));
         }
         foreach (['', '/start', '/step', '/rollback'] as $path) {
-            self::assertSame('/admin/login', $this->send('POST', '/admin/upgrade' . $path, [])->getHeaderLine('Location'));
+            self::assertSame('/admin/login', $this->send('POST', '/admin/status/upgrade' . $path, [])->getHeaderLine('Location'));
         }
     }
 
@@ -155,7 +156,7 @@ final class UpgradeHttpTest extends TestCase
             'UPDATE admins SET totp_secret = :s, totp_enabled = 1',
             ['s' => $secret]
         );
-        self::assertStringContainsString('name="code"', $this->get('/admin/upgrade'));
+        self::assertStringContainsString('name="code"', $this->get('/admin/status/upgrade'));
 
         $zip = $this->fixture->zip('1.1.0');
         self::assertSame(401, $this->upload($zip)->getStatusCode());
@@ -172,11 +173,11 @@ final class UpgradeHttpTest extends TestCase
         self::assertNull($this->fixture->upgrader()->staged());
 
         $this->upload($this->fixture->zip('1.1.0'));
-        $this->send('POST', '/admin/upgrade/start', ['_csrf' => 'wrong']);
+        $this->send('POST', '/admin/status/upgrade/start', ['_csrf' => 'wrong']);
         self::assertNull($this->fixture->upgrader()->state());
 
-        $this->post('/admin/upgrade/start', [], '/admin/upgrade/confirm');
-        self::assertSame(403, $this->send('POST', '/admin/upgrade/step', ['_csrf' => 'wrong'])->getStatusCode());
+        $this->post('/admin/status/upgrade/start', [], '/admin/status/upgrade/confirm');
+        self::assertSame(403, $this->send('POST', '/admin/status/upgrade/step', ['_csrf' => 'wrong'])->getStatusCode());
         self::assertSame('pending', $this->fixture->upgrader()->state()['steps']['maintenance_on'] ?? null);
     }
 
@@ -188,17 +189,17 @@ final class UpgradeHttpTest extends TestCase
         $this->session = new FakeSession();
         $this->app = $this->app();
         $this->post('/admin/login', ['email' => 'boss@example.com', 'password' => ReleaseFixture::PASSWORD], '/admin/login');
-        self::assertSame('/admin/upgrade', $this->send('GET', '/admin/upgrade/confirm')->getHeaderLine('Location'));
-        $this->post('/admin/upgrade/start', [], '/admin/upgrade');
+        self::assertSame('/admin/status/upgrade', $this->send('GET', '/admin/status/upgrade/confirm')->getHeaderLine('Location'));
+        $this->post('/admin/status/upgrade/start', [], '/admin/status/upgrade');
         self::assertNull($this->fixture->upgrader()->state());
 
         $this->session = $uploader;
         $this->app = $this->app();
-        self::assertSame(200, $this->send('GET', '/admin/upgrade/confirm')->getStatusCode());
+        self::assertSame(200, $this->send('GET', '/admin/status/upgrade/confirm')->getStatusCode());
         $this->fixture->clock->advance(1200);
-        self::assertSame(200, $this->send('GET', '/admin/upgrade/confirm')->getStatusCode());
+        self::assertSame(200, $this->send('GET', '/admin/status/upgrade/confirm')->getStatusCode());
         $this->fixture->clock->advance(700);
-        self::assertSame('/admin/upgrade', $this->send('GET', '/admin/upgrade/confirm')->getHeaderLine('Location'));
+        self::assertSame('/admin/status/upgrade', $this->send('GET', '/admin/status/upgrade/confirm')->getHeaderLine('Location'));
     }
 
     // --- What is refused --------------------------------------------------
@@ -206,10 +207,10 @@ final class UpgradeHttpTest extends TestCase
     public function testAPreflightBlockerDisablesTheUpload(): void
     {
         $zip = $this->fixture->zip('1.1.0');
-        self::assertStringNotContainsString('<fieldset disabled>', $this->get('/admin/upgrade'));
+        self::assertStringNotContainsString('<fieldset disabled>', $this->get('/admin/status/upgrade'));
 
         $this->setPreflight(['upload_max_filesize' => '1M'] + self::GOOD_INI);
-        $page = $this->get('/admin/upgrade');
+        $page = $this->get('/admin/status/upgrade');
         self::assertStringContainsString('<fieldset disabled>', $page);
         self::assertStringContainsString('MultiPHP INI Editor', $page);
         self::assertSame(409, $this->upload($zip)->getStatusCode());
@@ -233,38 +234,54 @@ final class UpgradeHttpTest extends TestCase
         $mysql = ['DB_DSN' => 'mysql:host=db;dbname=osf'];
         $this->app = $this->app(null, $mysql);
         $this->upload($this->fixture->zip('1.1.0'));
-        self::assertStringContainsString('not backed up automatically', $this->get('/admin/upgrade/confirm'));
+        self::assertStringContainsString('not backed up automatically', $this->get('/admin/status/upgrade/confirm'));
 
-        $response = $this->post('/admin/upgrade/start', [], '/admin/upgrade/confirm');
-        self::assertSame('/admin/upgrade/confirm', $response->getHeaderLine('Location'));
+        $response = $this->post('/admin/status/upgrade/start', [], '/admin/status/upgrade/confirm');
+        self::assertSame('/admin/status/upgrade/confirm', $response->getHeaderLine('Location'));
         self::assertNull($this->fixture->upgrader()->state());
 
-        $this->post('/admin/upgrade/start', ['backup_acknowledged' => '1'], '/admin/upgrade/confirm');
+        $this->post('/admin/status/upgrade/start', ['backup_acknowledged' => '1'], '/admin/status/upgrade/confirm');
         self::assertSame('mysql', $this->fixture->upgrader()->state()['database'] ?? null);
     }
 
     public function testTheDownloadStepNamesTheFile(): void
     {
         $sourceWarning = "Do not use the 'Source code' downloads on GitHub.";
-        $page = $this->get('/admin/upgrade');
-        self::assertStringContainsString('releases page</a>', $page);
+        $page = $this->get('/admin/status/upgrade');
+        $toReleases = '~<a href="https://github.com/joel-marks/openSendForm/releases" role="button" class="secondary"[^>]*><svg.*?</svg> Open the releases page</a>~';
+        self::assertMatchesRegularExpression($toReleases, $page);
         self::assertStringContainsString($sourceWarning, $page);
 
         $zipUrl = 'https://github.com/joel-marks/openSendForm/releases/download/v99.0.0/osf-php-v99.0.0.zip';
         $this->knownRelease(['latest_version' => '99.0.0', 'zip_url' => $zipUrl]);
-        $page = $this->get('/admin/upgrade');
+        $page = $this->get('/admin/status/upgrade');
         self::assertStringContainsString('<code>osf-php-v99.0.0.zip</code>', $page);
-        self::assertMatchesRegularExpression('~<a href="' . preg_quote($zipUrl, '~') . '" role="button"~', $page);
+        self::assertMatchesRegularExpression('~<a href="' . preg_quote($zipUrl, '~') . '" role="button" class="secondary"[^>]*><svg.*?</svg> Download osf-php-v99\.0\.0\.zip</a>~', $page);
         self::assertStringContainsString($sourceWarning, $page);
-        self::assertStringNotContainsString('releases page</a>', $page);
+        self::assertDoesNotMatchRegularExpression($toReleases, $page);
         self::assertStringNotContainsString('already have this version', $page);
 
         $this->knownRelease(['latest_version' => Version::STRING, 'zip_url' => $zipUrl]);
-        self::assertStringContainsString('already have this version', $this->get('/admin/upgrade'));
+        self::assertStringContainsString('already have this version', $this->get('/admin/status/upgrade'));
 
         // Left over from before an upgrade, so of no use.
         $this->knownRelease(['latest_version' => '0.0.1', 'zip_url' => $zipUrl]);
-        self::assertStringContainsString('releases page</a>', $this->get('/admin/upgrade'));
+        self::assertMatchesRegularExpression($toReleases, $this->get('/admin/status/upgrade'));
+
+        // A release without the zip: its own page is the best there is.
+        $release = 'https://github.com/joel-marks/openSendForm/releases/tag/v99.0.0';
+        $this->knownRelease(['latest_version' => '99.0.0', 'release_url' => $release]);
+        self::assertStringContainsString('<a href="' . $release . '" role="button" class="secondary"', $this->get('/admin/status/upgrade'));
+    }
+
+    public function testTheScriptUsesAddressesThatSurviveAChangeOfVersion(): void
+    {
+        $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/upgrade.js');
+
+        self::assertStringContainsString("fetch('/admin/status/upgrade/step'", $js);
+        self::assertStringContainsString("LANDING = '/admin/upgrade/progress'", $js);
+        self::assertSame(2, substr_count($js, 'window.location.assign(LANDING)'));
+        self::assertStringNotContainsString('location.reload', $js);
     }
 
     /**
@@ -277,7 +294,7 @@ final class UpgradeHttpTest extends TestCase
 
     public function testStatusLinksHere(): void
     {
-        self::assertStringContainsString('href="/admin/upgrade"', $this->get('/admin/status'));
+        self::assertStringContainsString('href="/admin/status/upgrade"', $this->get('/admin/status/updates'));
     }
 
     // --- Helpers ----------------------------------------------------------
@@ -340,11 +357,11 @@ final class UpgradeHttpTest extends TestCase
             $error
         );
         $fields += [
-            '_csrf'            => $this->csrf('/admin/upgrade'),
+            '_csrf'            => $this->csrf('/admin/status/upgrade'),
             'current_password' => ReleaseFixture::PASSWORD,
         ];
         $request = (new ServerRequestFactory())
-            ->createServerRequest('POST', '/admin/upgrade', ['REMOTE_ADDR' => '203.0.113.5'])
+            ->createServerRequest('POST', '/admin/status/upgrade', ['REMOTE_ADDR' => '203.0.113.5'])
             ->withParsedBody($fields)
             ->withUploadedFiles(['release' => $file]);
 
@@ -356,8 +373,8 @@ final class UpgradeHttpTest extends TestCase
      */
     private function step(string $step): array
     {
-        self::assertSame(1, preg_match('/data-csrf="([a-f0-9]+)"/', $this->get('/admin/upgrade/progress'), $m));
-        $response = $this->send('POST', '/admin/upgrade/step', ['_csrf' => $m[1], 'step' => $step]);
+        self::assertSame(1, preg_match('/data-csrf="([a-f0-9]+)"/', $this->get('/admin/status/upgrade/progress'), $m));
+        $response = $this->send('POST', '/admin/status/upgrade/step', ['_csrf' => $m[1], 'step' => $step]);
         self::assertSame(200, $response->getStatusCode(), (string) $response->getBody());
 
         return json_decode((string) $response->getBody(), true);

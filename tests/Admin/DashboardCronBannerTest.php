@@ -47,7 +47,7 @@ final class DashboardCronBannerTest extends TestCase
     {
         $body = (string) $this->dashboard('later')->getBody();
         self::assertStringContainsString(self::MARKER, $body);
-        self::assertStringContainsString('/admin/mail#cron', $body);
+        self::assertStringContainsString('/admin/email/settings#cron', $body);
     }
 
     public function testBannerClearedOnceAMonitorCheckExists(): void

@@ -41,7 +41,7 @@ use function OpenSendForm\Admin\icon;
         ?>
         recent submissions did not reach you for
         <?= count($names) === 1 ? 'form' : 'forms' ?> <?= implode(', ', $names) ?>.
-        See the <a href="/admin/status">Status</a> tab, or
+        See the <a href="/admin/status/monitoring">Monitoring</a> page, or
         <code>bin/osf monitor:status</code>, for detail.</span>
     </div>
 <?php endif; ?>
@@ -57,7 +57,7 @@ use function OpenSendForm\Admin\icon;
             <?php if ($updateNotice['security']): ?>
                 This update fixes a security problem - please install it soon.
             <?php endif; ?>
-            <a href="/admin/upgrade" role="button" class="osf-btn-sm">Upgrade</a>
+            <a href="/admin/status/upgrade" role="button" class="osf-btn-sm">Upgrade</a>
             <?php if ($updateNotice['zip_url'] !== null): ?>
                 <a href="<?= h($updateNotice['zip_url']) ?>" rel="noopener noreferrer">Download</a>
             <?php endif; ?>
@@ -107,7 +107,7 @@ use function OpenSendForm\Admin\icon;
             <?= icon('info') ?>
             <strong>Email sending is not set up yet.</strong>
             Submissions are being saved but not emailed to you.
-            <a href="/admin/mail">Set up email now</a>.
+            <a href="/admin/email/settings">Set up email now</a>.
         </span>
         <form method="post" action="/admin/nudge/mail/dismiss" class="osf-inline-form">
             <input type="hidden" name="_csrf" value="<?= h($csrf ?? '') ?>">
@@ -121,14 +121,14 @@ use function OpenSendForm\Admin\icon;
 <?php if (($showCronBanner ?? false) === true): ?>
     <?php /* Scheduled-tasks reminder: shown while the installer choice is still
              "later" and no monitor run has been observed. Not session-dismissible
-             — it clears by marking the tasks set up in the Email tab (where the
+             — it clears by marking the tasks set up on the Email settings page (where the
              commands live) or automatically once the monitor cron has run. */ ?>
     <div class="osf-flash osf-flash--info osf-nudge" role="note">
         <span>
             <?= icon('clock') ?>
             <strong>Scheduled tasks aren’t set up yet.</strong>
             openSendForm needs two hourly cron jobs to monitor your forms and
-            retry failed emails. <a href="/admin/mail#cron">Set them up now</a>.
+            retry failed emails. <a href="/admin/email/settings#cron">Set them up now</a>.
         </span>
     </div>
 <?php endif; ?>

@@ -24,6 +24,24 @@ namespace OpenSendForm\Admin;
  *                 surface + hairline. The installer passes a step label for row 2.
  */
 
+if (!function_exists('OpenSendForm\\Admin\\updateDot')) {
+    /**
+     * The "update available" marker, or nothing.
+     *
+     * @param string|null $tone 'warning' | 'danger' when an update is available
+     */
+    function updateDot(?string $tone): string
+    {
+        if (!in_array($tone, ['warning', 'danger'], true)) {
+            return '';
+        }
+
+        return ' <span class="osf-update-dot osf-update-dot--' . $tone . '" aria-hidden="true"></span>'
+            . '<span class="osf-visually-hidden">'
+            . ($tone === 'danger' ? 'Security update available' : 'Update available') . '</span>';
+    }
+}
+
 if (!function_exists('OpenSendForm\\Admin\\appbar')) {
     /**
      * Render the two-row .osf-appbar.
@@ -62,11 +80,7 @@ if (!function_exists('OpenSendForm\\Admin\\appbar')) {
             . icon('monitor', 'osf-icon-monitor') . '</button>';
 
         // Beside the name as well as the menu item, so it shows with the menu closed.
-        $tone = $o['updateTone'] ?? null;
-        $updateDot = !in_array($tone, ['warning', 'danger'], true) ? ''
-            : ' <span class="osf-update-dot osf-update-dot--' . $tone . '" aria-hidden="true"></span>'
-                . '<span class="osf-visually-hidden">'
-                . ($tone === 'danger' ? 'Security update available' : 'Update available') . '</span>';
+        $updateDot = updateDot($o['updateTone'] ?? null);
 
         // The account menu appears only where a session exists (full variant).
         $account = '';
@@ -77,7 +91,7 @@ if (!function_exists('OpenSendForm\\Admin\\appbar')) {
                 . '</summary>'
                 . '<div class="osf-account-panel">'
                 . '<a class="osf-account-item" href="/admin/account">Your account</a>'
-                . '<a class="osf-account-item" href="/admin/upgrade">' . icon('download') . ' Upgrade' . $updateDot . '</a>'
+                . '<a class="osf-account-item" href="/admin/status/upgrade">' . icon('download') . ' Upgrade' . $updateDot . '</a>'
                 . '<form method="post" action="/admin/logout" class="osf-inline-form">'
                 . '<input type="hidden" name="_csrf" value="' . h($csrf) . '">'
                 . '<button type="submit" class="osf-account-item osf-account-item--danger">'
@@ -96,10 +110,9 @@ if (!function_exists('OpenSendForm\\Admin\\appbar')) {
             $row2 = $tab('dashboard', '/admin', 'Dashboard', 'layout-dashboard')
                 . $tab('forms', '/admin/forms', 'Forms', 'file-text')
                 . $tab('submissions', '/admin/submissions', 'Submissions', 'inbox')
-                . $tab('mail', '/admin/mail', 'Email', 'mail')
-                . $tab('deliverability', '/admin/deliverability', 'Deliverability', 'shield-check')
+                . $tab('email', '/admin/email/settings', 'Email', 'mail')
                 . $tab('admins', '/admin/admins', 'Admins', 'users')
-                . $tab('status', '/admin/status', 'Status', 'activity');
+                . $tab('status', '/admin/status/environment', 'Status', 'activity');
         } else {
             $row2 = $stepLabel !== ''
                 ? '<span class="osf-appbar-step">' . h($stepLabel) . '</span>'

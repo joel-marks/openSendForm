@@ -24,7 +24,7 @@ use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * HTTP-level coverage for the Status tab: the live environment re-probe, the
+ * HTTP-level coverage for the Status pages: the live environment re-probe, the
  * security section (2FA + world-writable dirs), the shared mail deliverability
  * component and the operational readout (monitor last-run / stale-cron). Driven
  * through the app factory against an in-memory DB, an array-backed session and
@@ -105,9 +105,9 @@ final class StatusHttpTest extends TestCase
     {
         $this->login();
         $body = (string) $this->get('/admin')->getBody();
-        self::assertStringContainsString('href="/admin/status"', $body);
+        self::assertStringContainsString('href="/admin/status/environment"', $body);
         // The Status tab is the last tab in the strip.
-        $statusPos = strpos($body, 'href="/admin/status"');
+        $statusPos = strpos($body, 'href="/admin/status/environment"');
         $adminsPos = strpos($body, 'href="/admin/admins"');
         self::assertIsInt($statusPos);
         self::assertIsInt($adminsPos);
@@ -117,7 +117,7 @@ final class StatusHttpTest extends TestCase
     public function testEnvironmentProbeRowsRender(): void
     {
         $this->login();
-        $body = (string) $this->get('/admin/status')->getBody();
+        $body = (string) $this->get('/admin/status/environment')->getBody();
         // The reused Requirements matrix and the extra DB-reachability row.
         self::assertStringContainsString('need 8.1.0 or newer', $body);
         self::assertStringContainsString('Database reachable (sqlite)', $body);
@@ -127,7 +127,7 @@ final class StatusHttpTest extends TestCase
     public function testTwoFactorOffShowsRedWarningWithSetupLink(): void
     {
         $this->login();
-        $body = (string) $this->get('/admin/status')->getBody();
+        $body = (string) $this->get('/admin/status/security')->getBody();
         self::assertStringContainsString('osf-flash--error', $body);
         self::assertStringContainsString('Two-factor authentication is OFF', $body);
         self::assertStringContainsString('href="/admin/totp/setup"', $body);
@@ -139,7 +139,7 @@ final class StatusHttpTest extends TestCase
         // live re-probe sees an enrolled account on the next view.
         $this->login();
         $this->db->execute('UPDATE admins SET totp_enabled = 1 WHERE email = :e', ['e' => self::ADMIN_EMAIL]);
-        $body = (string) $this->get('/admin/status')->getBody();
+        $body = (string) $this->get('/admin/status/security')->getBody();
         self::assertStringContainsString('Two-factor authentication is on', $body);
         self::assertStringNotContainsString('Two-factor authentication is OFF', $body);
     }
@@ -149,7 +149,7 @@ final class StatusHttpTest extends TestCase
         // Make a probed app directory world-writable; the probe must flag it red.
         chmod($this->base . '/var', 0o777);
         $this->login();
-        $body = (string) $this->get('/admin/status')->getBody();
+        $body = (string) $this->get('/admin/status/security')->getBody();
         self::assertStringContainsString('World-writable application directories found', $body);
         self::assertStringContainsString($this->base . '/var', $body);
     }
@@ -161,7 +161,7 @@ final class StatusHttpTest extends TestCase
         (new MonitorRepository($this->db))->record(1, $old, true, 'ok');
         $this->login();
 
-        $body = (string) $this->get('/admin/status')->getBody();
+        $body = (string) $this->get('/admin/status/monitoring')->getBody();
         self::assertStringContainsString('Monitoring has not run recently', $body);
         self::assertStringContainsString($old, $body);
     }
@@ -172,7 +172,7 @@ final class StatusHttpTest extends TestCase
         (new MonitorRepository($this->db))->record(1, $fresh, true, 'ok');
         $this->login();
 
-        $body = (string) $this->get('/admin/status')->getBody();
+        $body = (string) $this->get('/admin/status/monitoring')->getBody();
         self::assertStringNotContainsString('Monitoring has not run recently', $body);
         self::assertStringContainsString('Passed', $body);
     }
@@ -181,8 +181,8 @@ final class StatusHttpTest extends TestCase
     {
         $this->dns->setTxt('acme.co', ['v=spf1 include:_spf.acme.co ~all']);
         $this->login();
-        $body = (string) $this->get('/admin/status')->getBody();
-        // The same deliverability readout the Deliverability tab renders.
+        $body = (string) $this->get('/admin/status/mail')->getBody();
+        // The same deliverability readout the Deliverability page renders.
         self::assertStringContainsString('Source: live DNS lookup of the', $body);
         self::assertStringContainsString('v=DMARC1; p=none; rua=mailto:postmaster@acme.co', $body);
         // Mail configured / sending summary.
@@ -196,15 +196,15 @@ final class StatusHttpTest extends TestCase
         $dir = dirname(__DIR__, 2) . '/templates/admin';
         $partial = (string) file_get_contents($dir . '/_deliverability.php');
         $tab = (string) file_get_contents($dir . '/deliverability.php');
-        $status = (string) file_get_contents($dir . '/status.php');
+        $status = (string) file_get_contents($dir . '/status_mail.php');
 
         $marker = 'Source: live DNS lookup of the';
         self::assertStringContainsString($marker, $partial, 'The partial owns the results markup.');
         self::assertStringNotContainsString($marker, $tab, 'The tab must not duplicate the markup.');
-        self::assertStringNotContainsString($marker, $status, 'The Status page must not duplicate the markup.');
+        self::assertStringNotContainsString($marker, $status, 'The Status Mail page must not duplicate the markup.');
 
         self::assertStringContainsString("_deliverability.php", $tab, 'The tab includes the shared partial.');
-        self::assertStringContainsString("_deliverability.php", $status, 'The Status page includes the shared partial.');
+        self::assertStringContainsString("_deliverability.php", $status, 'The Status Mail page includes the shared partial.');
     }
 
     // --- Harness ----------------------------------------------------------

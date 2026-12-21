@@ -21,6 +21,19 @@ use Slim\Routing\RouteCollectorProxy;
  */
 final class AdminRoutes
 {
+    /** Addresses under /admin that answer GET with a permanent redirect. */
+    public const MOVED = [
+        '/email'            => '/admin/email/settings',
+        '/mail'             => '/admin/email/settings',
+        '/deliverability'   => '/admin/email/deliverability',
+        '/status'           => '/admin/status/environment',
+        '/upgrade'          => '/admin/status/upgrade',
+        '/upgrade/confirm'  => '/admin/status/upgrade/confirm',
+        // UpgradeController::LANDING_URL relies on this one.
+        '/upgrade/progress' => '/admin/status/upgrade/progress',
+        '/upgrade/rollback' => '/admin/status/upgrade/rollback',
+    ];
+
     public static function register(App $app): void
     {
         $container = $app->getContainer();
@@ -79,49 +92,59 @@ final class AdminRoutes
             $group->post('/admins/{id}/delete', self::handlerWithArgs($container, [AdminsController::class, 'delete']))
                 ->add($auth);
 
-            // Email (mail-setup wizard: SMTP + deliverability).
-            $group->get('/mail', self::handler($container, [MailController::class, 'index']))
+            // Email: settings (the mail-setup wizard) and the DNS record checker.
+            $group->get('/email/settings', self::handler($container, [MailController::class, 'index']))
                 ->add($auth);
-            $group->post('/mail', self::handler($container, [MailController::class, 'save']))
+            $group->post('/email/settings', self::handler($container, [MailController::class, 'save']))
                 ->add($auth);
-            $group->post('/mail/test', self::handler($container, [MailController::class, 'test']))
+            $group->post('/email/settings/test', self::handler($container, [MailController::class, 'test']))
                 ->add($auth);
-            $group->post('/mail/check', self::handler($container, [MailController::class, 'checkMailbox']))
+            $group->post('/email/settings/check', self::handler($container, [MailController::class, 'checkMailbox']))
                 ->add($auth);
-            $group->post('/mail/enable', self::handler($container, [MailController::class, 'enable']))
+            $group->post('/email/settings/enable', self::handler($container, [MailController::class, 'enable']))
                 ->add($auth);
-            $group->post('/mail/cron-done', self::handler($container, [MailController::class, 'markCronDone']))
+            $group->post('/email/settings/cron-done', self::handler($container, [MailController::class, 'markCronDone']))
                 ->add($auth);
-
-            // Deliverability (SPF/DKIM/DMARC checker for the sending domain).
-            $group->get('/deliverability', self::handler($container, [DeliverabilityController::class, 'index']))
+            $group->get('/email/deliverability', self::handler($container, [DeliverabilityController::class, 'index']))
                 ->add($auth);
 
-            // Status (live environment re-probe + operational health).
-            $group->get('/status', self::handler($container, [StatusController::class, 'index']))
-                ->add($auth);
-            $group->post('/status/update-check', self::handler($container, [StatusController::class, 'checkForUpdate']))
+            // Status: one page per section. Upgrade has its own controller.
+            foreach (array_keys(SubNav::SECTIONS['status']['pages']) as $slug) {
+                if ($slug !== 'upgrade') {
+                    $group->get('/status/' . $slug, self::handler(
+                        $container,
+                        static fn (ContainerInterface $c, ServerRequestInterface $request, ResponseInterface $response)
+                            => StatusController::show($c, $request, $response, $slug)
+                    ))->add($auth);
+                }
+            }
+            $group->post('/status/updates/check', self::handler($container, [StatusController::class, 'checkForUpdate']))
                 ->add($auth);
             $group->post('/update/dismiss', self::handler($container, [AdminController::class, 'dismissUpdate']))
                 ->add($auth);
 
             // Upgrade (upload a signed release, install it, roll back).
-            $group->get('/upgrade', self::handler($container, [UpgradeController::class, 'index']))
+            $group->get('/status/upgrade', self::handler($container, [UpgradeController::class, 'index']))
                 ->add($auth);
-            $group->post('/upgrade', self::handler($container, [UpgradeController::class, 'upload']))
+            $group->post('/status/upgrade', self::handler($container, [UpgradeController::class, 'upload']))
                 ->add($auth);
-            $group->get('/upgrade/confirm', self::handler($container, [UpgradeController::class, 'confirm']))
+            $group->get('/status/upgrade/confirm', self::handler($container, [UpgradeController::class, 'confirm']))
                 ->add($auth);
-            $group->post('/upgrade/start', self::handler($container, [UpgradeController::class, 'start']))
+            $group->post('/status/upgrade/start', self::handler($container, [UpgradeController::class, 'start']))
                 ->add($auth);
-            $group->get('/upgrade/progress', self::handler($container, [UpgradeController::class, 'progress']))
+            $group->get('/status/upgrade/progress', self::handler($container, [UpgradeController::class, 'progress']))
                 ->add($auth);
-            $group->post('/upgrade/step', self::handler($container, [UpgradeController::class, 'step']))
+            $group->post('/status/upgrade/step', self::handler($container, [UpgradeController::class, 'step']))
                 ->add($auth);
-            $group->get('/upgrade/rollback', self::handler($container, [UpgradeController::class, 'rollbackConfirm']))
+            $group->get('/status/upgrade/rollback', self::handler($container, [UpgradeController::class, 'rollbackConfirm']))
                 ->add($auth);
-            $group->post('/upgrade/rollback', self::handler($container, [UpgradeController::class, 'rollback']))
+            $group->post('/status/upgrade/rollback', self::handler($container, [UpgradeController::class, 'rollback']))
                 ->add($auth);
+
+            // Section roots, and where pages lived before 0.5.0.
+            foreach (self::MOVED as $from => $to) {
+                $group->get($from, self::movedTo($to))->add($auth);
+            }
 
             // Forms CRUD.
             $group->get('/forms', self::handler($container, [FormsController::class, 'index']))
@@ -171,6 +194,23 @@ final class AdminRoutes
             $group->get('', self::handler($container, [AdminController::class, 'dashboard']))
                 ->add($auth);
         })->add(new SecurityHeadersMiddleware());
+    }
+
+    /**
+     * A permanent redirect that keeps the query string. The group's no-store
+     * header applies to it too, so browsers do not go on redirecting after a
+     * rollback to a version that still uses the old address.
+     */
+    private static function movedTo(string $url): \Closure
+    {
+        return function (
+            ServerRequestInterface $request,
+            ResponseInterface $response
+        ) use ($url): ResponseInterface {
+            $query = $request->getUri()->getQuery();
+
+            return $response->withHeader('Location', $url . ($query === '' ? '' : '?' . $query))->withStatus(301);
+        };
     }
 
     /**

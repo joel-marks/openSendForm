@@ -991,6 +991,23 @@ input[type="checkbox"].osf-switch:focus-visible {
     flex: none;
 }
 
+/* Upgrade progress: one row per step, its state on the right. */
+.osf-checklist {
+    list-style-position: inside;
+    margin: 0 0 var(--osf-space-4);
+    padding: 0;
+    border: 1px solid var(--osf-border-muted);
+    border-radius: var(--osf-radius);
+}
+
+.osf-checklist li {
+    padding: var(--osf-space-3) var(--osf-space-4);
+    border-bottom: 1px solid var(--osf-border-muted);
+}
+
+.osf-checklist li:last-child { border-bottom: 0; }
+.osf-checklist .osf-badge { float: right; }
+
 /* Separated destructive-action block (e.g. disabling two-factor auth). */
 .osf-danger-zone {
     margin-top: var(--osf-space-6);

@@ -103,6 +103,24 @@ final class AdminRoutes
             $group->post('/update/dismiss', self::handler($container, [AdminController::class, 'dismissUpdate']))
                 ->add($auth);
 
+            // Upgrade (upload a signed release, install it, roll back).
+            $group->get('/upgrade', self::handler($container, [UpgradeController::class, 'index']))
+                ->add($auth);
+            $group->post('/upgrade', self::handler($container, [UpgradeController::class, 'upload']))
+                ->add($auth);
+            $group->get('/upgrade/confirm', self::handler($container, [UpgradeController::class, 'confirm']))
+                ->add($auth);
+            $group->post('/upgrade/start', self::handler($container, [UpgradeController::class, 'start']))
+                ->add($auth);
+            $group->get('/upgrade/progress', self::handler($container, [UpgradeController::class, 'progress']))
+                ->add($auth);
+            $group->post('/upgrade/step', self::handler($container, [UpgradeController::class, 'step']))
+                ->add($auth);
+            $group->get('/upgrade/rollback', self::handler($container, [UpgradeController::class, 'rollbackConfirm']))
+                ->add($auth);
+            $group->post('/upgrade/rollback', self::handler($container, [UpgradeController::class, 'rollback']))
+                ->add($auth);
+
             // Forms CRUD.
             $group->get('/forms', self::handler($container, [FormsController::class, 'index']))
                 ->add($auth);

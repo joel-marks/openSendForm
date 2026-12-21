@@ -22,8 +22,15 @@ use OpenSendForm\Monitor\MonitorService;
 use OpenSendForm\Monitor\RealSleeper;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
+use OpenSendForm\Install\Requirements;
+use OpenSendForm\Install\SystemProbe;
 use OpenSendForm\Submission\SubmissionRepository;
+use OpenSendForm\Update\Maintenance;
 use OpenSendForm\Update\UpdateChecker;
+use OpenSendForm\Update\UpgradeException;
+use OpenSendForm\Update\UpgradePreflight;
+use OpenSendForm\Update\Upgrader;
+use OpenSendForm\Update\UpgradeState;
 use OpenSendForm\Version;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -48,6 +55,23 @@ if ($command === null) {
 // or create a database, so it runs before the connect/migrate boot below.
 if ($command === 'install:status') {
     exit(cmdInstallStatus());
+}
+
+// The upgrade commands run before the auto-migrate boot: the upgrade itself
+// decides when the database changes, after backing it up.
+if (in_array($command, ['upgrade', 'upgrade:rollback', 'upgrade:status'], true)) {
+    exit(cmdUpgradeFamily($command, $args));
+}
+
+// While an upgrade is running nothing else may touch the database: a change now
+// could be lost in a rollback, and the canary would report a false alarm. The
+// two cron jobs simply sit this run out.
+if ($command !== 'version' && maintenanceActive()) {
+    $isCronJob = in_array($command, ['monitor:run', 'mail:retry'], true);
+    if (!$isCronJob || !in_array('--quiet', $args, true)) {
+        fwrite(STDERR, "openSendForm is being upgraded. Try again in a minute.\n");
+    }
+    exit($isCronJob ? 0 : 1);
 }
 
 // migrate is the explicit, human-run counterpart to the silent auto-migrate
@@ -1066,6 +1090,213 @@ function cmdUpdateCheck(Config $config, Paths $paths): int
     return 0;
 }
 
+function maintenanceActive(): bool
+{
+    return (new Maintenance(Paths::production()->maintenancePath(), new SystemClock()))->active();
+}
+
+/**
+ * upgrade [ZIP] [--yes], upgrade:rollback [--yes] and upgrade:status - the
+ * Upgrade page's engine on the command line.
+ */
+function cmdUpgradeFamily(string $command, array $args): int
+{
+    $yes = in_array('--yes', $args, true);
+    $args = array_values(array_diff($args, ['--yes']));
+    foreach ($args as $arg) {
+        if (str_starts_with($arg, '--')) {
+            fwrite(STDERR, "Unknown option: {$arg}\n\n" . usage());
+            return 1;
+        }
+    }
+
+    $root = dirname(__DIR__);
+    $paths = Paths::production();
+    if (!$paths->isInstalled()) {
+        fwrite(STDERR, "openSendForm is not installed yet - run the browser installer first.\n");
+        return 1;
+    }
+    // Files created by root would be unusable for the website afterwards.
+    if ($command !== 'upgrade:status' && function_exists('posix_geteuid')
+        && posix_geteuid() === 0 && fileowner($root) !== 0) {
+        fwrite(STDERR, "Run this as the user that owns the files, not as root.\n");
+        return 1;
+    }
+
+    try {
+        $config = Config::load($paths->configPath);
+        $db = Database::connect($config->dbDsn(), $config->dbUser(), $config->dbPass());
+        $upgrader = new Upgrader($paths, $config, $db, new SystemClock(), $root);
+
+        return match ($command) {
+            'upgrade'          => cmdUpgrade($upgrader, $config, $paths, $root, $args[0] ?? null, $yes),
+            'upgrade:rollback' => cmdUpgradeRollback($upgrader, $yes),
+            default            => cmdUpgradeStatus($upgrader),
+        };
+    } catch (Throwable $e) {
+        fwrite(STDERR, 'Error: ' . $e->getMessage() . "\n");
+        return 1;
+    }
+}
+
+/**
+ * Without a zip it carries on with an upgrade that was interrupted. That is also
+ * how the new version takes over from the old one after the files are swapped.
+ */
+function cmdUpgrade(Upgrader $upgrader, Config $config, Paths $paths, string $root, ?string $zip, bool $yes): int
+{
+    if ($zip === null) {
+        if (!$upgrader->inProgress()) {
+            fwrite(STDERR, "upgrade requires the path of a release zip (no upgrade is in progress)\n");
+            return 1;
+        }
+
+        return runUpgradeSteps($upgrader, $root);
+    }
+
+    $preflight = UpgradePreflight::forThisHost(new SystemProbe(), $root, $paths, $config->dbDsn(), (int) @filesize($zip));
+    if ($preflight->blocked(false)) {
+        foreach ($preflight->checks(false) as $check) {
+            if ($check['status'] === Requirements::FAIL) {
+                fwrite(STDERR, "{$check['label']}: {$check['remedy']}\n");
+            }
+        }
+        return 1;
+    }
+
+    $staged = $upgrader->stage($zip);
+    fwrite(STDOUT, "Signature valid. Upgrade {$staged['from']} -> {$staged['version']}, "
+        . "{$staged['pending_migrations']} pending migration(s).\n");
+    fwrite(STDOUT, $upgrader->backsUpDatabase()
+        ? "The database is backed up first.\n"
+        : "Your MySQL database is NOT backed up automatically and cannot be rolled back. Back it up before you continue.\n");
+    if (!$yes && !confirmed('Upgrade now?')) {
+        fwrite(STDOUT, "Cancelled. Nothing was changed.\n");
+        return 1;
+    }
+
+    $upgrader->start(true);
+
+    return runUpgradeSteps($upgrader, $root);
+}
+
+function runUpgradeSteps(Upgrader $upgrader, string $root): int
+{
+    $isChild = getenv('OSF_UPGRADE_CHILD') === '1';
+
+    while ($upgrader->inProgress()) {
+        $step = (string) Upgrader::nextStep((array) $upgrader->state());
+        $state = $upgrader->step();
+
+        if ($upgrader->waiting()) {
+            if ($isChild) {
+                sleep(1);
+                continue;
+            }
+            // The rest is the new version's job, so hand over to it.
+            if (!function_exists('passthru') || PHP_BINARY === '') {
+                fwrite(STDOUT, "The new files are in place. To finish, run now: php bin/osf upgrade\n");
+                return 1;
+            }
+            putenv('OSF_UPGRADE_CHILD=1');
+            passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/bin/osf') . ' upgrade', $code);
+
+            return $code;
+        }
+
+        $label = UpgradeState::LABELS[$step] ?? $step;
+        fwrite(STDOUT, sprintf("  [%s] %s\n", ($state['steps'][$step] ?? '') === 'done' ? 'done' : 'FAILED', $label));
+    }
+
+    return printUpgradeResult((array) $upgrader->state());
+}
+
+function printUpgradeResult(array $state): int
+{
+    if ($state['status'] === 'done') {
+        fwrite(STDOUT, "openSendForm is now {$state['to_version']}. To go back: php bin/osf upgrade:rollback\n");
+        return 0;
+    }
+    if ($state['status'] === 'rolled_back') {
+        fwrite(STDOUT, "openSendForm is back to {$state['from_version']}.\n");
+        return 0;
+    }
+
+    $error = $state['error'] ?? [];
+    fwrite(STDERR, 'The upgrade did not work: ' . ($error['message'] ?? 'unknown problem') . "\n");
+    if (($error['detail'] ?? null) !== null) {
+        fwrite(STDERR, "Detail: {$error['detail']}\n");
+    }
+    if (($error['rollback_problem'] ?? null) !== null) {
+        fwrite(STDERR, "The previous version could NOT be put back completely: {$error['rollback_problem']}\n"
+            . "Move everything from .osf-previous/ back into the folder above it, leaving var/ alone.\n");
+    } elseif ($state['rolled_back'] === true) {
+        fwrite(STDERR, "Version {$state['from_version']} was put back.\n");
+    } else {
+        fwrite(STDERR, "Nothing was changed.\n");
+    }
+
+    return 1;
+}
+
+function cmdUpgradeRollback(Upgrader $upgrader, bool $yes): int
+{
+    $version = $upgrader->rollbackVersion();
+    if ($version === null && !$upgrader->inProgress()) {
+        fwrite(STDERR, "There is no previous version to go back to.\n");
+        return 1;
+    }
+    if ($version !== null) {
+        fwrite(STDOUT, "This puts version {$version} back.\n");
+        if ($upgrader->rollbackRestoresDatabase()) {
+            fwrite(STDOUT, "The database backup is restored too: submissions and changes made since the upgrade\n"
+                . "will be lost (a copy of the current database is kept in var/backups).\n");
+        }
+        if (!$yes && !confirmed('Roll back now?')) {
+            fwrite(STDOUT, "Cancelled. Nothing was changed.\n");
+            return 1;
+        }
+    }
+
+    return printUpgradeResult($upgrader->rollBack());
+}
+
+function cmdUpgradeStatus(Upgrader $upgrader): int
+{
+    fwrite(STDOUT, 'Installed:   ' . Version::STRING . "\n");
+    fwrite(STDOUT, 'Maintenance: ' . (maintenanceActive() ? 'ON' : 'off') . "\n");
+
+    $state = $upgrader->state();
+    if ($state === null) {
+        fwrite(STDOUT, "No upgrade has been run.\n");
+        return 0;
+    }
+
+    fwrite(STDOUT, "Last upgrade: {$state['from_version']} -> {$state['to_version']}, {$state['status']}\n");
+    foreach (UpgradeState::LABELS as $step => $label) {
+        fwrite(STDOUT, sprintf("  [%s] %s\n", $state['steps'][$step] ?? 'pending', $label));
+    }
+    if ($state['error'] !== null) {
+        fwrite(STDOUT, "Problem: {$state['error']['message']}\n");
+    }
+    if ($upgrader->inProgress()) {
+        fwrite(STDOUT, "To carry on: php bin/osf upgrade\n");
+    }
+    $version = $upgrader->rollbackVersion();
+    if ($version !== null) {
+        fwrite(STDOUT, "Can roll back to {$version}: php bin/osf upgrade:rollback\n");
+    }
+
+    return 0;
+}
+
+function confirmed(string $question): bool
+{
+    fwrite(STDOUT, $question . ' [y/N] ');
+
+    return in_array(strtolower(trim((string) fgets(STDIN))), ['y', 'yes'], true);
+}
+
 function buildUpdateChecker(Config $config, Paths $paths): UpdateChecker
 {
     return new UpdateChecker(
@@ -1139,6 +1370,9 @@ function usage(): string
       bin/osf monitor:run [--quiet]
       bin/osf monitor:status
       bin/osf update:check
+      bin/osf upgrade ZIP [--yes]
+      bin/osf upgrade:rollback [--yes]
+      bin/osf upgrade:status
       bin/osf install:status
       bin/osf migrate
       bin/osf version
@@ -1201,6 +1435,13 @@ function usage(): string
       update:check asks GitHub for the latest release now and prints it. The
         monitor:run cron already does this silently once a day; nothing is ever
         installed. UPDATE_CHECK_ENABLED=false turns both off.
+      upgrade checks a signed release zip and installs it, printing each step;
+        the same as the Upgrade page in the admin panel. It asks first unless
+        --yes is given. SQLite is backed up to var/backups; MySQL is not, and
+        --yes accepts that. A failed upgrade puts the old version back. Without
+        a ZIP it carries on with an upgrade that was interrupted.
+      upgrade:rollback puts the version before the last upgrade back.
+      upgrade:status shows the last upgrade and whether it can be rolled back.
       install:status reports whether the browser installer has run (config +
         lock files); it never connects to or creates a database.
       migrate applies any pending schema migrations and reports what it did;

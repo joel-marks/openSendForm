@@ -20,12 +20,14 @@ use OpenSendForm\Clock\Clock;
 use OpenSendForm\Clock\SystemClock;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Http\ClientIpResolver;
+use OpenSendForm\Http\MaintenanceMiddleware;
 use OpenSendForm\Install\ConfigWriter;
 use OpenSendForm\Install\InstallerService;
 use OpenSendForm\Install\InstallRoutes;
 use OpenSendForm\Install\InstallStateMiddleware;
 use OpenSendForm\Install\Paths;
 use OpenSendForm\Install\PdoDbConnector;
+use OpenSendForm\Install\SystemProbe;
 use OpenSendForm\Mail\DeliverabilityChecker;
 use OpenSendForm\Mail\DeliveryService;
 use OpenSendForm\Mail\DnsResolver;
@@ -44,7 +46,10 @@ use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Submit\SubmitPipeline;
 use OpenSendForm\Turnstile\CurlTurnstileVerifier;
 use OpenSendForm\Turnstile\TurnstileVerifierInterface;
+use OpenSendForm\Update\Maintenance;
 use OpenSendForm\Update\UpdateChecker;
+use OpenSendForm\Update\Upgrader;
+use OpenSendForm\Update\UpgradePreflight;
 use OpenSendForm\Validation\BoundedDnsChecker;
 use OpenSendForm\Validation\DnsChecker;
 use Slim\App;
@@ -98,6 +103,9 @@ final class AppFactory
      * @param HttpClient|null $updateHttp Optional client for the "Check now"
      *                                update check; defaults to curl. Tests inject
      *                                a fake so GitHub is never contacted.
+     * @param Upgrader|null $upgrader Optional upgrade engine; defaults to one
+     *                                for this installation. Tests inject one
+     *                                bound to a throwaway folder and key.
      */
     public static function create(
         ?Config $config = null,
@@ -110,7 +118,8 @@ final class AppFactory
         ?Paths $installPaths = null,
         ?DnsResolver $mailDns = null,
         ?MailerFactory $mailerFactory = null,
-        ?HttpClient $updateHttp = null
+        ?HttpClient $updateHttp = null,
+        ?Upgrader $upgrader = null
     ): App {
         $config ??= Config::fromEnvironment();
         $db ??= Database::connect($config->dbDsn(), $config->dbUser(), $config->dbPass());
@@ -126,7 +135,9 @@ final class AppFactory
         $gateInstall = $installPaths !== null;
         $installPaths ??= Paths::production();
 
-        $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory, $updateHttp);
+        $upgrader ??= new Upgrader($installPaths, $config, $db, $clock, dirname(__DIR__));
+
+        $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory, $updateHttp, $upgrader);
 
         SlimAppFactory::setContainer($container);
         $app = SlimAppFactory::create();
@@ -146,6 +157,12 @@ final class AppFactory
         Routes::register($app);
         AdminRoutes::register($app);
         InstallRoutes::register($app);
+
+        // While an upgrade runs, forms get a 503 and the admin panel a notice.
+        $app->add(new MaintenanceMiddleware(
+            new Maintenance($installPaths->maintenancePath(), $clock),
+            $container->get(TemplateRenderer::class)
+        ));
 
         // Decide reachability from the installed state before any route runs.
         $app->add(new InstallStateMiddleware($installPaths, $gateInstall));
@@ -170,7 +187,8 @@ final class AppFactory
         Paths $installPaths,
         DnsResolver $mailDns,
         MailerFactory $mailerFactory,
-        HttpClient $updateHttp
+        HttpClient $updateHttp,
+        Upgrader $upgrader
     ): Container {
         $container = new Container();
 
@@ -283,6 +301,18 @@ final class AppFactory
         $container->set(
             UpdateChecker::class,
             new UpdateChecker($updateHttp, $config, $clock, $installPaths->updateCheckPath())
+        );
+        $container->set(Upgrader::class, $upgrader);
+        // A closure: probed only when the Upgrade page asks for it.
+        $container->set(
+            UpgradePreflight::class,
+            static fn (Container $c): UpgradePreflight => UpgradePreflight::forThisHost(
+                new SystemProbe(),
+                dirname(__DIR__),
+                $installPaths,
+                $config->dbDsn(),
+                $c->get(UpdateChecker::class)->state()['zip_size']
+            )
         );
         // The admin mail wizard writes changed settings back to the same config
         // file the installer produced, atomically (temp+rename, 0600).

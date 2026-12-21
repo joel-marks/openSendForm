@@ -60,12 +60,27 @@ saved and can be delivered once mail is set up.
 
 ### The release zip
 
+Download releases from the project's
+[GitHub releases page](https://github.com/joel-marks/openSendForm/releases).
 Each release is a single file, `osf-php-vX.Y.Z.zip`. It contains
 everything a shared-hosting install needs - the application code, its PHP
 dependencies already bundled in `vendor/`, the database migrations, `bin/`, the
 `.htaccess` files and a short `INSTALL.txt`. **You never run Composer** and there
 is no build step. Unzipping gives you one folder, `osf-php/`, whose
 contents you deploy.
+
+**Releases are signed.** Next to the zip you will find `osf-php-vX.Y.Z.zip.sig`,
+an ed25519 signature made by the project's release key, and `SHA256SUMS`. You
+don't need either to install. To check a download, compare its checksum
+(`sha256sum -c SHA256SUMS`), or verify the signature from a source checkout with
+the PHP `sodium` extension, keeping the `.sig` beside the zip. The checkout must
+be of the same version as the zip:
+
+```
+php bin/verify-release.php osf-php-vX.Y.Z.zip --require-signature
+```
+
+The trusted public keys are in `src/Update/ReleaseKeys.php`.
 
 ### Installing (cPanel walk-through)
 
@@ -146,9 +161,27 @@ migrations, `bin/`, the `.htaccess` files) is replaced by the new release. This
 is why the upgrade step is safe: your data never lives in the files you
 overwrite.
 
-> Releases are attached to the project's GitHub releases page; automated
-> publishing is planned. To build a zip yourself from a checkout, run
+> To build an (unsigned) zip yourself from a checkout, run
 > `php bin/build-release.php` in the dev container (see *Development*).
+
+### Update notice
+
+When a newer release is out, the admin dashboard shows a banner with *Download*
+and *Release notes* links. You can dismiss it, and it stays away until the next
+version. Security releases are shown in red and can't be dismissed. Nothing is
+downloaded or installed for you, and no email is ever sent about updates.
+
+- **When it checks.** At most once a day, as part of the `monitor:run` cron job
+  you already have. Without that cron job, use *Check now* on the *Status* tab
+  or run `php bin/osf update:check`.
+- **What it sends.** One request to GitHub's public API (`api.github.com`).
+  GitHub sees your server's IP address and the installed openSendForm version,
+  nothing about your forms, submissions or administrators.
+- **If it fails.** The error appears on the *Status* tab only, and it tries
+  again the next day.
+- **Turning it off.** Set `UPDATE_CHECK_ENABLED` to `false`: add
+  `'UPDATE_CHECK_ENABLED' => 'false',` to the list in `var/config.php`, or set
+  it as an environment variable. Nothing is fetched and no banner is shown.
 
 ## Development
 This repo is developed AI-assisted (Claude Code in a devcontainer)
@@ -537,6 +570,13 @@ behind a reverse proxy or CDN you control, list that proxy's address(es) here
 list is `X-Forwarded-For` consulted, and the client IP is then the *rightmost*
 forwarded entry that is not itself a trusted proxy. This value feeds both the
 rate limiter and the IP stored with each submission.
+
+**Update check.** See *Update notice* above.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `UPDATE_CHECK_ENABLED` | `true` | Check GitHub daily for a newer release. `false` means nothing is fetched. |
+| `UPDATE_REPO` | `joel-marks/openSendForm` | The GitHub repository (`owner/name`) to check. |
 
 ### TLS / HTTPS
 

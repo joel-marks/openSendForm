@@ -68,6 +68,15 @@ final class NoEmDashTest extends TestCase
         self::assertStringNotContainsString(self::EM_DASH, $readme, 'README.md uses an em dash; use a plain hyphen "-" instead');
     }
 
+    public function testInstallNoteCarriesNoEmDash(): void
+    {
+        ob_start(); // the script's shebang line
+        require_once self::root() . '/bin/build-release.php';
+        ob_end_clean();
+
+        self::assertStringNotContainsString(self::EM_DASH, osf_build_install_txt('1.2.3'));
+    }
+
     private function assertPhpFileHasNoEmDashOutsideComments(string $file): void
     {
         $source = (string) file_get_contents($file);

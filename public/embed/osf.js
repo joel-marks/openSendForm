@@ -142,6 +142,8 @@
             if (data.turnstile && data.turnstile.sitekey && !state.widget) {
               setupTurnstile(data.turnstile.sitekey);
             }
+          } else if (data && data.error && data.error.code === 'maintenance') {
+            setTimeout(fetchToken, 15000);
           }
         })
         .catch(function () { /* token stays null; the server decides */ });
@@ -188,7 +190,11 @@
     }
 
     function send(isRetry) {
+      // The server takes a token used at once for a bot's; let it age.
+      var wait = state.token ? 0 : 4000;
       fetchToken(false).then(function () {
+        return state.token && wait && new Promise(function (go) { setTimeout(go, wait); });
+      }).then(function () {
         return fetch(submitUrl, {
           method: 'POST',
           headers: { 'Accept': 'application/json' },
@@ -235,7 +241,7 @@
       // token_expired is handled INVISIBLY: refresh + one retry first.
       if (code === 'token_expired' && !isRetry) {
         state.token = null;
-        fetchToken(true).then(function () { send(true); });
+        send(true);
         return;
       }
 

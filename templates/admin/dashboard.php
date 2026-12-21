@@ -55,8 +55,9 @@ use function OpenSendForm\Admin\icon;
             <strong>openSendForm <?= h($updateNotice['version']) ?> is available</strong>
             (you have <?= h($updateNotice['installed']) ?>).
             <?php if ($updateNotice['security']): ?>
-                This release fixes a security problem - please update soon.
+                This update fixes a security problem - please install it soon.
             <?php endif; ?>
+            <a href="/admin/upgrade" role="button" class="osf-btn-sm">Upgrade</a>
             <?php if ($updateNotice['zip_url'] !== null): ?>
                 <a href="<?= h($updateNotice['zip_url']) ?>" rel="noopener noreferrer">Download</a>
             <?php endif; ?>

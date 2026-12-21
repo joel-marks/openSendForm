@@ -87,6 +87,7 @@ final class UpdateNoticeHttpTest extends TestCase
         self::assertStringContainsString('(you have ' . Version::STRING . ')', $dashboard);
         self::assertStringContainsString('/download/v99.0.0/osf-php-v99.0.0.zip"', $dashboard);
         self::assertStringContainsString('/releases/tag/v99.0.0"', $dashboard);
+        self::assertStringContainsString('<a href="/admin/upgrade" role="button"', $dashboard);
 
         $this->post('/admin/update/dismiss', ['version' => '99.0.0'], '/admin');
         self::assertStringNotContainsString('99.0.0', $this->get('/admin'));
@@ -123,6 +124,19 @@ final class UpdateNoticeHttpTest extends TestCase
         self::assertMatchesRegularExpression('/osf-flash--error osf-nudge" role="alert">.*?99\.0\.0/s', $dashboard);
         self::assertStringNotContainsString('/admin/update/dismiss', $dashboard);
         self::assertStringContainsString('Security update available', $this->get('/admin/status'));
+    }
+
+    public function testASecurityReleaseBehindANewerOneIsStillUrgent(): void
+    {
+        $this->http->answer = FakeHttpClient::releases([
+            FakeHttpClient::entry('99.1.0'),
+            FakeHttpClient::entry('99.0.0', ['name' => 'v99.0.0 - Security release']),
+        ]);
+        $this->post('/admin/status/update-check', [], '/admin/status');
+
+        $dashboard = $this->get('/admin');
+        self::assertMatchesRegularExpression('/osf-flash--error osf-nudge" role="alert">.*?99\.1\.0/s', $dashboard);
+        self::assertStringNotContainsString('/admin/update/dismiss', $dashboard);
     }
 
     public function testAFailureShowsOnTheStatusTabOnly(): void

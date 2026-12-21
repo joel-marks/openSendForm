@@ -43,15 +43,33 @@ final class FakeHttpClient implements HttpClient
     }
 
     /**
-     * A GitHub "latest release" answer.
+     * A GitHub release list with one release in it.
      *
      * @param array<string, mixed> $overrides
      */
     public static function release(string $version, array $overrides = []): HttpResponse
     {
+        return self::releases([self::entry($version, $overrides)]);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $entries
+     */
+    public static function releases(array $entries): HttpResponse
+    {
+        return new HttpResponse(200, (string) json_encode($entries));
+    }
+
+    /**
+     * @param array<string, mixed> $overrides
+     *
+     * @return array<string, mixed>
+     */
+    public static function entry(string $version, array $overrides = []): array
+    {
         $base = 'https://github.com/joel-marks/openSendForm/releases';
 
-        return new HttpResponse(200, (string) json_encode($overrides + [
+        return $overrides + [
             'tag_name'   => 'v' . $version,
             'name'       => 'v' . $version,
             'html_url'   => $base . '/tag/v' . $version,
@@ -62,8 +80,9 @@ final class FakeHttpClient implements HttpClient
                 [
                     'name'                 => 'osf-php-v' . $version . '.zip',
                     'browser_download_url' => $base . '/download/v' . $version . '/osf-php-v' . $version . '.zip',
+                    'size'                 => 900_000,
                 ],
             ],
-        ]));
+        ];
     }
 }

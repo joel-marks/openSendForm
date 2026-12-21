@@ -79,6 +79,22 @@ final class Paths
     }
 
     /**
+     * The flag that puts the site in maintenance mode during an upgrade.
+     */
+    public function maintenancePath(): string
+    {
+        return $this->varDir . '/maintenance';
+    }
+
+    /**
+     * Where an upgrade keeps its database backups.
+     */
+    public function backupsDir(): string
+    {
+        return $this->varDir . '/backups';
+    }
+
+    /**
      * Installed iff BOTH the config file and the lock file are present.
      * Deleting either (via the host's file manager) reopens the installer.
      */

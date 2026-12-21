@@ -14,7 +14,10 @@ declare(strict_types=1);
  *   3. Prunes the exclusion list (tests, CI/dev config, state files, …).
  *   4. Writes INSTALL.txt and vendor/.htaccess (vendor/ is not tracked, so its
  *      deny rule can't be committed and is written here instead).
- *   5. Zips everything under a single top-level osf-php/ folder to
+ *   5. Writes MANIFEST.json (version + SHA-256 of every file) and, when the
+ *      environment variable OSF_RELEASE_SIGNING_KEY is set, its signature
+ *      MANIFEST.json.sig. The Upgrade page refuses a zip without a signature.
+ *   6. Zips everything under a single top-level osf-php/ folder to
  *      dist/osf-php-v{VERSION}.zip, where VERSION is read from
  *      src/Version.php — the one place the version is defined.
  *
@@ -24,6 +27,10 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/release_lib.php';
+// Loaded directly: a fresh CI checkout has no vendor/ autoloader.
+require_once dirname(__DIR__) . '/src/Update/ReleaseManifest.php';
+
+use OpenSendForm\Update\ReleaseManifest;
 
 /**
  * Paths (relative to the export root) pruned from the release. git archive only
@@ -163,18 +170,42 @@ function osf_build_install_txt(string $version): string
 
         'UPDATE_CHECK_ENABLED' => 'false',
 
-    UPGRADE (already installed)
-    ---------------------------
-    1. Download the new zip (see NEW VERSIONS above) and extract it.
-    2. Replace ALL of your installation's files with the new ones EXCEPT the
-       "var/" folder. Your config, database and install lock live in var/ and
-       must be kept. (Re-apply the permission commands from step 3 if your host
-       reset them on upload.)
-    3. Run "php bin/osf migrate" (or open the admin dashboard and follow the
-       "update required" banner) to apply any new database migrations.
+    UPGRADE (from version 0.4.0 or newer)
+    -------------------------------------
+    1. Download the new zip (see NEW VERSIONS above). Do not unzip it.
+    2. Sign in to the admin panel and open Status -> Upgrade openSendForm.
+    3. Fix anything marked "Action needed", choose the zip, enter your password
+       and press "Upload and check". Then press "Upgrade now".
 
-    What survives an upgrade: everything in var/ (var/config.php, the SQLite
-    database under var/data/, var/install.lock). Everything else is replaced.
+    The page checks the signature, pauses your forms for a moment, backs up the
+    database to var/backups/, puts the new files in place, updates the database
+    and checks the result. If a step fails, the old version is put back for you.
+    Everything in var/ (settings, database) is kept.
+
+    You can go back to the version before from the same page until you upgrade
+    again. If the upgrade changed the database, going back also restores the
+    backup made just before it, so submissions received since then are lost.
+
+    MySQL: the database is NOT backed up for you. Make a backup in cPanel first.
+    Rolling back restores the app but not the database.
+
+    Command line, doing the same thing:
+        php bin/osf upgrade osf-php-vX.Y.Z.zip
+        php bin/osf upgrade:rollback
+        php bin/osf upgrade:status
+
+    While an upgrade runs, forms answer "Temporarily unavailable, please try
+    again in a minute." (HTTP 503, error code "maintenance"). This switches
+    itself off after 15 minutes even if an upgrade is interrupted; open the
+    Upgrade page again to carry on where it stopped.
+
+    UPGRADE BY HAND (from 0.3.0 or older, or if the page can't be used)
+    -------------------------------------------------------------------
+    1. Back up your site, then extract the new zip somewhere else.
+    2. Replace ALL of your installation's files with the new ones EXCEPT the
+       "var/" folder. (Re-apply the permission commands from step 3 if your host
+       reset them on upload.)
+    3. Run "php bin/osf migrate" to apply any new database migrations.
 
     Full documentation: see README.md, or https://github.com/joel-marks/OpenSendForm
 
@@ -210,8 +241,34 @@ function osf_build_vendor_htaccess(): string
     TXT;
 }
 
+/**
+ * Write MANIFEST.json into the finished tree and sign it when there is a key.
+ *
+ * @return bool Whether it was signed.
+ */
+function osf_build_manifest(string $root, string $version, string $secretBase64): bool
+{
+    $manifest = ReleaseManifest::describe($root, $version);
+    if (file_put_contents($root . '/' . ReleaseManifest::FILE, $manifest) === false) {
+        throw new RuntimeException('Cannot write ' . ReleaseManifest::FILE);
+    }
+    if ($secretBase64 === '') {
+        return false;
+    }
+    $signature = osf_sign_bytes($manifest, $secretBase64);
+    if (file_put_contents($root . '/' . ReleaseManifest::SIGNATURE_FILE, $signature . "\n") === false) {
+        throw new RuntimeException('Cannot write ' . ReleaseManifest::SIGNATURE_FILE);
+    }
+
+    return true;
+}
+
 function osf_build_main(): int
 {
+    // Taken out of the environment so git and composer never see it.
+    $secret = (string) getenv('OSF_RELEASE_SIGNING_KEY');
+    putenv('OSF_RELEASE_SIGNING_KEY');
+
     $projectRoot = dirname(__DIR__);
     $version = osf_release_version($projectRoot . '/src/Version.php');
     $folder = 'osf-php';
@@ -262,7 +319,11 @@ function osf_build_main(): int
         file_put_contents($exportRoot . '/INSTALL.txt', osf_build_install_txt($version));
         file_put_contents($exportRoot . '/vendor/.htaccess', osf_build_vendor_htaccess());
 
-        // 5. Zip it up under dist/.
+        // 5. The manifest comes last: it must cover every file above.
+        $signed = osf_build_manifest($exportRoot, $version, $secret);
+        fwrite(STDOUT, '  - writing MANIFEST.json (' . ($signed ? 'signed' : 'UNSIGNED: OSF_RELEASE_SIGNING_KEY is not set') . ")\n");
+
+        // 6. Zip it up under dist/.
         if (!is_dir($distDir) && !mkdir($distDir, 0775, true) && !is_dir($distDir)) {
             throw new RuntimeException("Cannot create dist dir: {$distDir}");
         }

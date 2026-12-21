@@ -80,7 +80,9 @@ be of the same version as the zip:
 php bin/verify-release.php osf-php-vX.Y.Z.zip --require-signature
 ```
 
-The trusted public keys are in `src/Update/ReleaseKeys.php`.
+The trusted public keys are in `src/Update/ReleaseKeys.php`. The zip also holds a
+signed list of its own files (`MANIFEST.json` and `MANIFEST.json.sig`), which is
+what the Upgrade page checks.
 
 ### Installing (cPanel walk-through)
 
@@ -134,41 +136,103 @@ know or type an absolute path; you *discover* where things landed.
 
 ### Upgrading
 
-Upgrading is a file replace plus a migration:
+From version 0.4.0 on, you upgrade from the admin panel. Coming from 0.3.0 or
+older? Do it once by hand (see *Upgrading by hand*); after that the page is there.
 
-1. **Download and extract** the new `osf-php-vX.Y.Z.zip`.
+1. **Download** the new `osf-php-vX.Y.Z.zip` from the releases page. Do not unzip
+   it. (Safari unzips downloads by itself: turn that off, or use another browser.)
+2. **Open *Status* → *Upgrade openSendForm***, or press *Upgrade* in the
+   dashboard banner. The page first checks that your hosting is ready and tells
+   you how to fix anything that isn't.
+3. **Upload the zip** with your current password, plus a two-factor code if you
+   use one. The file is only checked at this point; nothing changes yet.
+4. **Press *Upgrade now*.** You see each step as it happens. You can reload the
+   page, or close it and come back later: it carries on where it stopped.
+
+**What it does.** It accepts only a zip signed by the openSendForm release key,
+with every file unchanged, that is newer than what you have. Then it:
+
+1. pauses your forms (visitors are asked to try again in a minute),
+2. copies the SQLite database to `var/backups/`,
+3. moves the old files into `.osf-previous/` and the new ones into place,
+4. updates the database,
+5. checks that the new version works, and
+6. turns your forms back on.
+
+If putting the files in place, updating the database or the final check fails,
+the old version is put back for you, and the database too if it had been changed.
+The page then says which step failed.
+
+Your settings, database and everything else in `var/` are kept. Files of yours in
+`public/`, such as `.user.ini`, `.well-known/` or a site verification file, move
+along, and so does the PHP version block cPanel writes in `public/.htaccess`.
+Other edits to openSendForm's own files are replaced. Other folders beside
+openSendForm are not touched.
+
+**Rolling back.** Until your next upgrade, the Upgrade page has a *Roll back*
+button that puts the previous version back. If the upgrade changed the database,
+rolling back also restores the backup, so submissions and changes made since the
+upgrade are lost; the page tells you when that applies. A copy of the database as
+it was is kept in `var/backups/`.
+
+**Backups are not deleted for you.** They contain your submissions, so delete old
+ones from `var/backups/` when you no longer need them.
+
+**If you use MySQL,** the database is not backed up for you. Make a backup in
+cPanel first; the page asks you to confirm that you have. Rolling back restores
+the app's files but not a MySQL database.
+
+**From the command line.** The same upgrade, run as the user that owns the files:
+
+```
+php bin/osf upgrade osf-php-vX.Y.Z.zip    # add --yes to skip the question
+php bin/osf upgrade                       # carry on with an interrupted upgrade
+php bin/osf upgrade:status
+php bin/osf upgrade:rollback
+```
+
+With MySQL, `--yes` also confirms that you have made a backup.
+
+#### If an upgrade gets stuck
+
+Your forms start working again by themselves after 15 minutes, even if nobody
+does anything. Open the Upgrade page again (or run `php bin/osf upgrade`) to carry
+on.
+
+If the site doesn't load at all, open cPanel's File Manager and turn on *Show
+Hidden Files*. For each item in `.osf-previous/`, **except its `.htaccess`**,
+delete the item with the same name in the folder above and move the old one there.
+Leave `var/` alone, apart from deleting `var/maintenance` and `var/upgrade/`.
+
+#### Upgrading by hand
+
+Use this from 0.3.0 or older, or when the page says your hosting can't do it.
+
+1. **Make a backup,** then extract the new `osf-php-vX.Y.Z.zip` somewhere else.
 2. **Copy the new files over your existing installation, replacing everything
-   *except* the `var/` folder.** Do not delete or overwrite `var/` - that is
-   where your settings, database and install lock live. If your host resets file
-   permissions on upload, re-run the three `chmod` commands from *Installing*
-   step 3.
+   *except* the `var/` folder.** `var/` is where your settings, database and
+   install lock live. If your host resets file permissions on upload, re-run the
+   three `chmod` commands from *Installing* step 3.
 3. **Apply any new database migrations** by running
 
    ```
    php bin/osf migrate
    ```
 
-   or, if you don't have shell access, open the admin dashboard: when the
-   schema is behind, a red *update required* banner appears and links to the
-   same step. `bin/osf version` prints the app version, the current schema
-   version and how many migrations are pending, so you can confirm before and
-   after.
-
-**What is preserved vs replaced.** Everything under `var/` survives an upgrade -
-that is `var/config.php` (your settings), the SQLite database under `var/data/`,
-and `var/install.lock`. Everything else (the application code, `vendor/`, the
-migrations, `bin/`, the `.htaccess` files) is replaced by the new release. This
-is why the upgrade step is safe: your data never lives in the files you
-overwrite.
+   When the schema is behind, the dashboard shows a red *update required* banner.
+   `bin/osf version` prints the app version, the schema version and how many
+   migrations are pending.
 
 > To build an (unsigned) zip yourself from a checkout, run
-> `php bin/build-release.php` in the dev container (see *Development*).
+> `php bin/build-release.php` in the dev container (see *Development*). The
+> Upgrade page refuses an unsigned zip.
 
 ### Update notice
 
-When a newer release is out, the admin dashboard shows a banner with *Download*
-and *Release notes* links. You can dismiss it, and it stays away until the next
-version. Security releases are shown in red and can't be dismissed. Nothing is
+When a newer release is out, the admin dashboard shows a banner with *Upgrade*,
+*Download* and *Release notes* links. You can dismiss it, and it stays away until
+the next version. It is red and can't be dismissed if any release newer than yours
+is a security release, even when the newest one isn't. Nothing is
 downloaded or installed for you, and no email is ever sent about updates.
 
 - **When it checks.** At most once a day, as part of the `monitor:run` cron job
@@ -375,6 +439,8 @@ top header bar (no sidebar); on narrow screens the links simply wrap.
   *Retry all due now* runs the whole due queue. The fields a visitor typed
   are never displayed (that content is the in-flight delivery payload; see
   the storage note above).
+- **Upgrade** (`/admin/upgrade`, linked from *Status*) - upload a new release and
+  install it, or go back to the previous version. See *Upgrading* above.
 - **Email** (`/admin/mail`) - the mail-setup wizard: SMTP settings, a test
   send, and an SPF/DKIM/DMARC deliverability checker (see *Setting up email*
   below). While sending is off, the dashboard shows a dismissible nudge here.
@@ -673,7 +739,19 @@ The public API is JSON-only and CORS-aware. All responses share one shape:
 
 Error `code` values are stable and machine-readable; `message` is for
 humans and may change. HTTP status is `200` on success, and `400` / `403`
-/ `405` / `413` / `429` for the various failures.
+/ `405` / `413` / `429` / `503` for the various failures.
+
+**While openSendForm is being upgraded** both endpoints answer `503` with the code
+`maintenance` and a `Retry-After` header. The submission is **not** stored, so send
+it again a little later. This normally lasts less than a minute and never longer
+than 15:
+
+```json
+{"ok":false,"error":{"code":"maintenance","message":"Temporarily unavailable, please try again in a minute."}}
+```
+
+`osf.js` shows that message and keeps what the visitor typed. A form posted without
+JavaScript gets the same message as a page.
 
 ### `GET /v1/form/{form_key}/token`
 Issues a short-lived submit token for a form. The request's `Origin` must

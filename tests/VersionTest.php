@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.3.0 is the signed releases + update notice release. This guards against
+        // 0.4.0 is the upgrade page release. This guards against
         // an accidental revert of the version bump.
-        self::assertSame('0.3.0', Version::STRING);
+        self::assertSame('0.4.0', Version::STRING);
     }
 }

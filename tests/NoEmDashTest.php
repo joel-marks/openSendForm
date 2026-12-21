@@ -55,6 +55,13 @@ final class NoEmDashTest extends TestCase
             'src/Admin/StatusController.php',
             'src/Update/UpdateChecker.php',
             'src/Update/SignatureVerifier.php',
+            'src/Update/Maintenance.php',
+            'src/Update/ReleaseManifest.php',
+            'src/Update/ReleasePackage.php',
+            'src/Update/UpgradePreflight.php',
+            'src/Update/UpgradeState.php',
+            'src/Update/Upgrader.php',
+            'src/Admin/UpgradeController.php',
         ];
 
         foreach ($files as $relative) {

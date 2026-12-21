@@ -15,6 +15,9 @@ declare(strict_types=1);
  *     test run against the extracted vendor/),
  *   - the version embedded in the artefact matches src/Version.php and the zip
  *     file name.
+ *   - MANIFEST.json lists exactly the files in the zip, with the right SHA-256
+ *     and version, and MANIFEST.json.sig is a valid signature over it. An
+ *     unsigned manifest is a failure with --require-signature.
  *   - when a <zip>.sig exists, that it is a valid signature by a key in
  *     src/Update/ReleaseKeys.php. With --require-signature a missing .sig is a
  *     failure too.
@@ -29,6 +32,7 @@ require_once __DIR__ . '/release_lib.php';
 // Loaded directly: a fresh CI checkout has no vendor/ autoloader.
 require_once dirname(__DIR__) . '/src/Update/ReleaseKeys.php';
 require_once dirname(__DIR__) . '/src/Update/SignatureVerifier.php';
+require_once dirname(__DIR__) . '/src/Update/ReleaseManifest.php';
 
 /**
  * Paths (relative to the osf-php/ root) that must NOT appear in a release.
@@ -82,6 +86,7 @@ function osf_verify_required(): array
         'INSTALL.txt',
         'src/Version.php',
         'src/Update/ReleaseKeys.php',
+        'MANIFEST.json',
         // The fallback-layout deny .htaccess set.
         'src/.htaccess',
         'templates/.htaccess',
@@ -157,6 +162,45 @@ function osf_verify_signature(
     return $verifier->verifyFile($zipPath, $sigPath)
         ? null
         : basename($sigPath) . ' is not a valid signature by any key in src/Update/ReleaseKeys.php';
+}
+
+/**
+ * Check the manifest inside an extracted release, and its signature when present
+ * or required.
+ *
+ * @return array<int, string> Problems, empty when all is well.
+ */
+function osf_verify_manifest(
+    string $root,
+    string $version,
+    bool $required,
+    \OpenSendForm\Update\SignatureVerifier $verifier
+): array {
+    $json = @file_get_contents($root . '/MANIFEST.json');
+    if ($json === false) {
+        return ['MANIFEST.json is missing'];
+    }
+
+    $problems = [];
+    $signature = @file_get_contents($root . '/MANIFEST.json.sig');
+    if ($signature === false) {
+        if ($required) {
+            $problems[] = 'signature required but not found: MANIFEST.json.sig inside the zip';
+        }
+    } elseif (!$verifier->verify($json, $signature)) {
+        $problems[] = 'MANIFEST.json.sig is not a valid signature by any key in src/Update/ReleaseKeys.php';
+    }
+
+    try {
+        $manifest = \OpenSendForm\Update\ReleaseManifest::parse($json);
+    } catch (RuntimeException $e) {
+        return array_merge($problems, [$e->getMessage()]);
+    }
+    if ($manifest->version !== $version) {
+        $problems[] = "MANIFEST.json version {$manifest->version} != source version {$version}";
+    }
+
+    return array_merge($problems, $manifest->differences($root));
 }
 
 function osf_verify_main(array $argv): int
@@ -242,12 +286,19 @@ function osf_verify_main(array $argv): int
 
         // 5. The signature over the zip itself.
         $signed = is_file($zipPath . '.sig');
-        $problem = osf_verify_signature($zipPath, $requireSignature, new \OpenSendForm\Update\SignatureVerifier());
+        $verifier = new \OpenSendForm\Update\SignatureVerifier();
+        $problem = osf_verify_signature($zipPath, $requireSignature, $verifier);
         if ($problem !== null) {
             $failures[] = $problem;
         }
 
-        // 6. File modes stored inside the zip: dirs 755, files 644, bin/osf 755.
+        // 6. The manifest inside the zip, which the Upgrade page relies on.
+        $manifestSigned = is_file($root . '/MANIFEST.json.sig');
+        foreach (osf_verify_manifest($root, $version, $requireSignature, $verifier) as $problem) {
+            $failures[] = $problem;
+        }
+
+        // 7. File modes stored inside the zip: dirs 755, files 644, bin/osf 755.
         //    Read from the archive's own external attributes (not the extracted
         //    tree), so the guarantee is about what shipped, not the local umask.
         foreach (osf_verify_modes($zipPath, $folder) as $problem) {
@@ -269,7 +320,8 @@ function osf_verify_main(array $argv): int
         return 1;
     }
 
-    fwrite(STDOUT, "OK: " . basename($zipPath) . " passed all release checks (v{$version}, " . ($signed ? 'signature valid' : 'unsigned') . ").\n");
+    fwrite(STDOUT, "OK: " . basename($zipPath) . " passed all release checks (v{$version}, " . ($signed ? 'signature valid' : 'unsigned')
+        . ', manifest ' . ($manifestSigned ? 'signature valid' : 'unsigned') . ").\n");
 
     return 0;
 }

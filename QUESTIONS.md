@@ -558,3 +558,28 @@ would have called differently.
 
 5. **Resolved from the email sprint, item 3:** the em dashes in INSTALL.txt are
    gone.
+
+## Sprint U2: upgrade page (2026-12-21)
+
+1. **MySQL does not work at all (needs a decision).** Tested on MariaDB 11 with PHP
+   8.1. Migration 003 is refused (`1071 Specified key was too long`) because it
+   indexes a TEXT column. Before that, every migration throws "There is no active
+   transaction", because MySQL commits by itself at CREATE/ALTER and
+   `MigrationRunner` then commits again. `INTEGER PRIMARY KEY` also does not number
+   rows by itself on MySQL. All of this is older than U2, so it was left alone.
+   Options: a MySQL set of migrations, or stop offering MySQL in the installer and
+   docs. The upgrade page has its MySQL path as specified, tested with a stand-in.
+
+2. **What the swap moves.** The task said everything except `var/`. Built: only
+   openSendForm's own entries (a known list plus both manifests), because the
+   supported shared public_html layout can hold other sites. Flag if unwanted.
+
+3. **When the database is restored.** Built: only when the upgrade changed the
+   schema, both for automatic and manual rollback. Otherwise a rollback would throw
+   away submissions for no gain. Flag if it should always be restored.
+
+4. **Backups are never pruned.** `var/backups/` keeps a copy per upgrade, including
+   submissions that retention has since removed from the live database. The README
+   says to delete old ones. Should upgrades keep only the last few?
+
+5. **Resolved from U1, item 2:** the check now looks at every newer release.

@@ -188,3 +188,21 @@ function osf_unzip(string $zipPath, string $destDir): void
 
     osf_run(['unzip', '-q', '-o', $zipPath, '-d', $destDir]);
 }
+
+/**
+ * A base64 ed25519 signature over some bytes. The key is never printed.
+ *
+ * @throws RuntimeException when the key is unusable.
+ */
+function osf_sign_bytes(string $contents, string $secretBase64): string
+{
+    $secret = base64_decode(trim($secretBase64), true);
+    if ($secret === false || strlen($secret) !== SODIUM_CRYPTO_SIGN_SECRETKEYBYTES) {
+        throw new RuntimeException('OSF_RELEASE_SIGNING_KEY is missing or is not a base64 ed25519 secret key.');
+    }
+
+    $signature = base64_encode(sodium_crypto_sign_detached($contents, $secret));
+    sodium_memzero($secret);
+
+    return $signature;
+}

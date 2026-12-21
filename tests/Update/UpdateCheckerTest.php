@@ -63,7 +63,7 @@ final class UpdateCheckerTest extends TestCase
         $this->checker(['UPDATE_REPO' => 'someone/fork'])->check();
 
         self::assertSame(
-            'https://api.github.com/repos/joel-marks/openSendForm/releases/latest',
+            'https://api.github.com/repos/joel-marks/openSendForm/releases?per_page=100',
             $this->http->requests[0]['url']
         );
         self::assertSame('openSendForm/' . self::INSTALLED, $this->http->requests[0]['headers']['User-Agent']);
@@ -202,12 +202,68 @@ final class UpdateCheckerTest extends TestCase
     public static function badAnswers(): array
     {
         return [
-            'no releases yet' => [new HttpResponse(404, '{"message":"Not Found"}')],
+            'no such repo'    => [new HttpResponse(404, '{"message":"Not Found"}')],
             'rate limited'    => [new HttpResponse(403, '{}')],
             'not json'        => [new HttpResponse(200, '<html>')],
-            'no tag'          => [new HttpResponse(200, '{"tag_name":["x"]}')],
-            'odd tag'         => [new HttpResponse(200, '{"tag_name":"latest"}')],
+            'not a list'      => [new HttpResponse(200, '{"tag_name":"v2.0.0"}')],
         ];
+    }
+
+    public function testUnusableEntriesAreSkippedAndTheHighestVersionWins(): void
+    {
+        $this->http->answer = FakeHttpClient::releases([
+            ['tag_name' => ['x']],
+            ['tag_name' => 'nightly'],
+            FakeHttpClient::entry('1.9.1'),
+            FakeHttpClient::entry('1.10.0'),
+            FakeHttpClient::entry('3.0.0', ['draft' => true]),
+        ]);
+        $checker = $this->checker();
+        $checker->check();
+
+        self::assertNull($checker->state()['last_error']);
+        self::assertSame('1.10.0', $checker->state()['latest_version']);
+        self::assertSame(900_000, $checker->state()['zip_size']);
+    }
+
+    public function testNothingReleasedYetIsNotAnError(): void
+    {
+        $this->http->answer = FakeHttpClient::releases([]);
+        $checker = $this->checker();
+        $checker->check();
+
+        self::assertNull($checker->state()['last_error']);
+        self::assertNull($checker->notice());
+    }
+
+    public function testAnOrdinaryReleaseDoesNotHideAnEarlierSecurityRelease(): void
+    {
+        $this->http->answer = FakeHttpClient::releases([
+            FakeHttpClient::entry('1.11.0'),
+            FakeHttpClient::entry('1.10.0', ['name' => 'v1.10.0 - Security release']),
+        ]);
+        $checker = $this->checker();
+        $checker->check();
+
+        self::assertSame('1.11.0', $checker->notice()['version'] ?? null);
+        self::assertTrue($checker->notice()['security'] ?? null);
+        $checker->dismiss('1.11.0');
+        self::assertNotNull($checker->notice());
+    }
+
+    public function testASecurityReleaseThatIsAlreadyInstalledDoesNotCount(): void
+    {
+        $this->http->answer = FakeHttpClient::releases([
+            FakeHttpClient::entry('1.10.0'),
+            FakeHttpClient::entry('1.9.0', ['name' => 'Security release']),
+            FakeHttpClient::entry('2.0.0-rc1', ['name' => 'Security preview', 'prerelease' => true]),
+        ]);
+        $checker = $this->checker();
+        $checker->check();
+
+        self::assertFalse($checker->notice()['security'] ?? null);
+        $checker->dismiss('1.10.0');
+        self::assertNull($checker->notice());
     }
 
     public function testLinksThatAreNotGithubsAreDropped(): void

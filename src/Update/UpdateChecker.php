@@ -31,6 +31,8 @@ final class UpdateChecker
         'latest_version'    => null,
         'release_url'       => null,
         'zip_url'           => null,
+        'zip_size'          => null,
+        'security_versions' => [],
         'security'          => false,
         'checked_at'        => null,
         'last_error'        => null,
@@ -101,10 +103,11 @@ final class UpdateChecker
     }
 
     /**
-     * Everything known so far.
+     * Everything known so far. "security" means that at least one release newer
+     * than the installed one, not necessarily the latest, is a security release.
      *
-     * @return array{latest_version:?string, release_url:?string, zip_url:?string, security:bool,
-     *               checked_at:?string, last_error:?string, dismissed_version:?string}
+     * @return array{latest_version:?string, release_url:?string, zip_url:?string, zip_size:?int,
+     *               security_versions:list<string>, security:bool, checked_at:?string, last_error:?string, dismissed_version:?string}
      */
     public function state(): array
     {
@@ -113,11 +116,16 @@ final class UpdateChecker
 
         $state = self::EMPTY_STATE;
         foreach (is_array($data) ? $data : [] as $key => $value) {
-            if ($key === 'security') {
-                $state['security'] = $value === true;
+            if ($key === 'security_versions') {
+                $state[$key] = array_values(array_filter(is_array($value) ? $value : [], 'is_string'));
+            } elseif ($key === 'zip_size') {
+                $state[$key] = is_int($value) && $value > 0 ? $value : null;
             } elseif (array_key_exists($key, $state) && is_string($value)) {
                 $state[$key] = $value;
             }
+        }
+        foreach ($state['security_versions'] as $version) {
+            $state['security'] = $state['security'] || version_compare($version, $this->installed, '>');
         }
 
         return $state;
@@ -172,7 +180,7 @@ final class UpdateChecker
     /**
      * @throws Throwable on any transport or format problem.
      *
-     * @return array<string, mixed> State changes; empty for a pre-release.
+     * @return array<string, mixed> State changes; empty when nothing is released.
      */
     private function fetch(): array
     {
@@ -181,7 +189,9 @@ final class UpdateChecker
             throw new RuntimeException('UPDATE_REPO must look like owner/name.');
         }
 
-        $response = $this->http->get('https://api.github.com/repos/' . $repo . '/releases/latest', [
+        // The whole list, not just the latest: an ordinary release must not hide
+        // a security release published before it.
+        $response = $this->http->get('https://api.github.com/repos/' . $repo . '/releases?per_page=100', [
             'User-Agent' => 'openSendForm/' . $this->installed,
             'Accept'     => 'application/vnd.github+json',
         ]);
@@ -189,32 +199,47 @@ final class UpdateChecker
             throw new RuntimeException('GitHub answered with HTTP status ' . $response->status . '.');
         }
 
-        $release = $response->json();
-        $tag = $release['tag_name'] ?? null;
-        if (!is_string($tag)) {
-            throw new RuntimeException('GitHub sent an answer that is not a release.');
+        $releases = $response->json();
+        if ($releases === null || !array_is_list($releases)) {
+            throw new RuntimeException('GitHub sent an answer that is not a list of releases.');
         }
-        // GitHub already leaves these out of "latest"; do not depend on it.
-        if (($release['prerelease'] ?? false) === true || ($release['draft'] ?? false) === true
-            || str_contains($tag, '-')) {
+
+        $latest = null;
+        $latestVersion = null;
+        $security = [];
+        foreach ($releases as $release) {
+            // Pre-releases, drafts and tags that are not a version do not count.
+            if (!is_array($release) || ($release['prerelease'] ?? false) === true || ($release['draft'] ?? false) === true
+                || !is_string($release['tag_name'] ?? null)
+                || preg_match('/^v?(\d+\.\d+\.\d+)$/D', $release['tag_name'], $m) !== 1) {
+                continue;
+            }
+            if ($latestVersion === null || version_compare($m[1], $latestVersion, '>')) {
+                [$latest, $latestVersion] = [$release, $m[1]];
+            }
+            if (is_string($release['name'] ?? null) && stripos($release['name'], 'security') !== false) {
+                $security[] = $m[1];
+            }
+        }
+        if ($latest === null) {
             return [];
-        }
-        if (preg_match('/^v?(\d+\.\d+\.\d+)$/D', $tag, $m) !== 1) {
-            throw new RuntimeException('The latest release has an unrecognised version tag.');
         }
 
         $zipUrl = null;
-        foreach (is_array($release['assets'] ?? null) ? $release['assets'] : [] as $asset) {
-            if (is_array($asset) && ($asset['name'] ?? null) === 'osf-php-v' . $m[1] . '.zip') {
+        $zipSize = null;
+        foreach (is_array($latest['assets'] ?? null) ? $latest['assets'] : [] as $asset) {
+            if (is_array($asset) && ($asset['name'] ?? null) === 'osf-php-v' . $latestVersion . '.zip') {
                 $zipUrl = $this->githubUrl($asset['browser_download_url'] ?? null);
+                $zipSize = $asset['size'] ?? null;
             }
         }
 
         return [
-            'latest_version' => $m[1],
-            'release_url'    => $this->githubUrl($release['html_url'] ?? null),
-            'zip_url'        => $zipUrl,
-            'security'       => is_string($release['name'] ?? null) && stripos($release['name'], 'security') !== false,
+            'latest_version'    => $latestVersion,
+            'release_url'       => $this->githubUrl($latest['html_url'] ?? null),
+            'zip_url'           => $zipUrl,
+            'zip_size'          => $zipSize,
+            'security_versions' => $security,
         ];
     }
 

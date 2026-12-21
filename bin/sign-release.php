@@ -21,18 +21,12 @@ require_once __DIR__ . '/release_lib.php';
  */
 function osf_sign_file(string $zipPath, string $secretBase64): string
 {
-    $secret = base64_decode(trim($secretBase64), true);
-    if ($secret === false || strlen($secret) !== SODIUM_CRYPTO_SIGN_SECRETKEYBYTES) {
-        throw new RuntimeException('OSF_RELEASE_SIGNING_KEY is missing or is not a base64 ed25519 secret key.');
-    }
-
     $contents = is_file($zipPath) ? @file_get_contents($zipPath) : false;
     if ($contents === false) {
         throw new RuntimeException("Cannot read zip: {$zipPath}");
     }
 
-    $signature = base64_encode(sodium_crypto_sign_detached($contents, $secret));
-    sodium_memzero($secret);
+    $signature = osf_sign_bytes($contents, $secretBase64);
     if (@file_put_contents($zipPath . '.sig', $signature . "\n") === false) {
         throw new RuntimeException("Cannot write {$zipPath}.sig");
     }

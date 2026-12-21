@@ -151,6 +151,7 @@ $yesNo = static fn (bool $v): string => $v ? 'Yes' : 'No';
             <br><strong>Last error:</strong> <?= h((string) $updates['last_error']) ?>
         <?php endif; ?>
     </p>
+    <p><a href="/admin/upgrade" role="button" class="<?= $updates['available'] ? '' : 'secondary' ?>">Upgrade openSendForm</a></p>
     <?php if ($updates['enabled']): ?>
         <form method="post" action="/admin/status/update-check">
             <input type="hidden" name="_csrf" value="<?= h($csrf ?? '') ?>">

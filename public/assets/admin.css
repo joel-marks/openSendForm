@@ -35,7 +35,7 @@ body {
     background: var(--osf-bg);
     color: var(--osf-text);
     font-family: var(--osf-font-body);
-    font-size: 16px;
+    font-size: 1rem;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
 }
@@ -113,9 +113,10 @@ pre code {
 
 .container {
     width: 100%;
-    max-width: 60rem;
+    /* The gutters come on top of the maximum, as in Primer's PageLayout. */
+    max-width: calc(var(--osf-layout-max) + 2 * var(--osf-layout-gutter));
     margin: 0 auto;
-    padding: 0 var(--osf-space-5);
+    padding: 0 var(--osf-layout-gutter);
 }
 
 main.container {
@@ -356,13 +357,13 @@ main.container {
 }
 
 /* --- Sub-navigation: a left column of pages within one section (Status and
-   Email only; templates/admin/_subnav.php). Below the breakpoint it becomes a
-   full-width list above the content. ------------------------------------- */
+   Email only; templates/admin/_subnav.php). It is a full-width list above the
+   content until Primer's "medium" breakpoint puts it beside it. ---------- */
 
 .osf-subnav-layout {
     display: grid;
-    grid-template-columns: 16rem minmax(0, 1fr);
-    gap: var(--osf-space-5);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--osf-layout-gap);
     align-items: start;
 }
 
@@ -392,7 +393,7 @@ main.container {
 
 .osf-subnav-link[aria-current="page"] {
     background: var(--osf-bg-raised);
-    border-left-color: var(--osf-tab-active);
+    border-left-color: var(--osf-accent-emphasis);
     color: var(--osf-text);
     font-weight: 600;
 }
@@ -402,8 +403,8 @@ main.container {
     outline-offset: 0;
 }
 
-@media (max-width: 56rem) {
-    .osf-subnav-layout { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 48rem) {
+    .osf-subnav-layout { grid-template-columns: var(--osf-subnav-width) minmax(0, 1fr); }
 }
 
 /* Icon-only theme toggle: the visible glyph is driven by data-theme-mode

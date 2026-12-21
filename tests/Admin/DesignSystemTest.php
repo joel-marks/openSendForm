@@ -321,6 +321,36 @@ final class DesignSystemTest extends TestCase
         self::assertStringContainsString('osf-tabnav-inner container', $nav);
     }
 
+    /**
+     * The layout values are Primer's (sources in HISTORY.md, 0.5.1).
+     */
+    public function testTheColumnUsesPrimersLayoutValues(): void
+    {
+        $tokens = self::read('public/assets/tokens.css');
+        $large = '@media (min-width: 63.25rem)';
+        self::assertSame(1, substr_count($tokens, $large));
+        [$base, $wide] = explode($large, $tokens);
+
+        foreach ([
+            ['--osf-layout-max', '80rem', null],
+            ['--osf-layout-gutter', '1rem', '1.5rem'],
+            ['--osf-layout-gap', '1rem', '1.5rem'],
+            ['--osf-subnav-width', '16rem', '18.5rem'],
+        ] as [$token, $small, $big]) {
+            self::assertMatchesRegularExpression('/' . $token . ':\s+' . preg_quote($small) . ';/', $base);
+            $big === null
+                ? self::assertStringNotContainsString($token, $wide)
+                : self::assertMatchesRegularExpression('/' . $token . ':\s+' . preg_quote($big) . ';/', $wide);
+        }
+
+        // One rule sizes the header rows and the page body alike.
+        $css = self::read('public/assets/admin.css');
+        self::assertSame(1, preg_match_all('/^\.container \{([^}]*)\}/m', $css, $m));
+        self::assertStringContainsString('max-width: calc(var(--osf-layout-max) + 2 * var(--osf-layout-gutter));', $m[1][0]);
+        self::assertStringContainsString('padding: 0 var(--osf-layout-gutter);', $m[1][0]);
+        self::assertDoesNotMatchRegularExpression('/font-size:\s*[\d.]+px/', $css);
+    }
+
     // --- Tab bar: architect-supplied active-tab orange ---------------------
 
     public function testTabBarUsesTheArchitectSuppliedActiveTabToken(): void
@@ -429,7 +459,7 @@ final class DesignSystemTest extends TestCase
     /**
      * Root cause: a page tall enough to need a vertical scrollbar narrows the
      * viewport by the scrollbar's width, while a short page does not — so the
-     * SAME `.container { width: 100%; max-width: 60rem }` rule resolved to a
+     * SAME `.container { width: 100% }` rule resolved to a
      * different pixel width purely as a function of page height (observed on
      * Email/Admins/Status, 1-2px narrower than shorter tabs). Reserving the
      * gutter on `html` at all times, in exactly one place, makes every page's

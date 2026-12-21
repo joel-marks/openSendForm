@@ -585,7 +585,7 @@ final class Config
     /**
      * The scheduled-tasks (cron) setup state: '' (unknown), 'done' (confirmed
      * set up) or 'later' (deferred). Recorded by the installer's Scheduled
-     * tasks step and updated from the admin Email tab.
+     * tasks step and updated from the admin Email settings page.
      */
     public function cronSetup(): string
     {

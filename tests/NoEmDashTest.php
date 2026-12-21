@@ -49,6 +49,7 @@ final class NoEmDashTest extends TestCase
             'src/Install/InstallerService.php',
             'src/Install/Requirements.php',
             'src/Admin/appbar.php',
+            'src/Admin/SubNav.php',
             'src/Mail/DeliverabilityChecker.php',
             'src/Mail/DeliveryError.php',
             'src/Mail/MailboxCheck.php',

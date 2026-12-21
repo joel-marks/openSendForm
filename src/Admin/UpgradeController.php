@@ -22,7 +22,7 @@ use Psr\Http\Message\UploadedFileInterface;
 use Throwable;
 
 /**
- * The Upgrade page (/admin/upgrade): upload a release, confirm, watch it being
+ * The Upgrade page (/admin/status/upgrade): upload a release, confirm, watch it being
  * installed, and roll back. The work itself is done by Update\Upgrader.
  *
  * Uploading and rolling back ask for the current password, and a code when 2FA
@@ -35,9 +35,16 @@ final class UpgradeController
     private const SESSION_STAGED_AT = 'upgrade.staged_at';
     private const START_WITHIN_SECONDS = 1800;
 
+    /**
+     * Where to go when the version may just have changed. The old address, on
+     * purpose: before 0.5.0 it is the page itself, since then it redirects there,
+     * so it works whichever version answers.
+     */
+    private const LANDING_URL = '/admin/upgrade/progress';
+
     private const SESSION_EXPIRED = 'Your session expired. Please try again.';
 
-    /** GET /admin/upgrade */
+    /** GET /admin/status/upgrade */
     public static function index(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -45,7 +52,7 @@ final class UpgradeController
     ): ResponseInterface {
         try {
             if (self::upgrader($c)->inProgress()) {
-                return self::redirect($response, '/admin/upgrade/progress');
+                return self::redirect($response, '/admin/status/upgrade/progress');
             }
         } catch (UpgradeException $e) {
             return self::uploadPage($c, $response, $e->getMessage(), 500);
@@ -54,7 +61,7 @@ final class UpgradeController
         return self::uploadPage($c, $response);
     }
 
-    /** POST /admin/upgrade - check and unpack an uploaded release. */
+    /** POST /admin/status/upgrade - check and unpack an uploaded release. */
     public static function upload(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -107,10 +114,10 @@ final class UpgradeController
         $session->set(self::SESSION_STAGED_ID, $staged['id']);
         $session->set(self::SESSION_STAGED_AT, self::now($c));
 
-        return self::redirect($response, '/admin/upgrade/confirm');
+        return self::redirect($response, '/admin/status/upgrade/confirm');
     }
 
-    /** GET /admin/upgrade/confirm */
+    /** GET /admin/status/upgrade/confirm */
     public static function confirm(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -118,7 +125,7 @@ final class UpgradeController
     ): ResponseInterface {
         $staged = self::ownStaged($c);
         if ($staged === null) {
-            return self::redirect($response, '/admin/upgrade');
+            return self::redirect($response, '/admin/status/upgrade');
         }
 
         return AdminView::renderPage($c, $response, 'upgrade_confirm', [
@@ -126,10 +133,10 @@ final class UpgradeController
             'staged'           => $staged,
             'notesUrl'         => self::notesUrl($c, $staged['version']),
             'automaticBackup'  => self::upgrader($c)->backsUpDatabase(),
-        ], 'status');
+        ], 'status/upgrade');
     }
 
-    /** POST /admin/upgrade/start */
+    /** POST /admin/status/upgrade/start */
     public static function start(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -139,12 +146,12 @@ final class UpgradeController
         if (!self::csrfOk($c, $data)) {
             self::flash($c)->error(self::SESSION_EXPIRED);
 
-            return self::redirect($response, '/admin/upgrade/confirm');
+            return self::redirect($response, '/admin/status/upgrade/confirm');
         }
         if (self::ownStaged($c) === null) {
             self::flash($c)->error('Please upload the release again.');
 
-            return self::redirect($response, '/admin/upgrade');
+            return self::redirect($response, '/admin/status/upgrade');
         }
 
         try {
@@ -152,14 +159,14 @@ final class UpgradeController
         } catch (UpgradeException $e) {
             self::flash($c)->error($e->getMessage());
 
-            return self::redirect($response, '/admin/upgrade/confirm');
+            return self::redirect($response, '/admin/status/upgrade/confirm');
         }
         self::session($c)->remove(self::SESSION_STAGED_ID);
 
-        return self::redirect($response, '/admin/upgrade/progress');
+        return self::redirect($response, '/admin/status/upgrade/progress');
     }
 
-    /** GET /admin/upgrade/progress - the checklist, then the result. */
+    /** GET /admin/status/upgrade/progress - the checklist, then the result. */
     public static function progress(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -172,7 +179,7 @@ final class UpgradeController
             $state = null;
         }
         if ($state === null) {
-            return self::redirect($response, '/admin/upgrade');
+            return self::redirect($response, '/admin/status/upgrade');
         }
 
         return AdminView::renderPage($c, $response, 'upgrade_progress', [
@@ -181,11 +188,11 @@ final class UpgradeController
             'labels'          => UpgradeState::LABELS,
             'nextStep'        => Upgrader::nextStep($state),
             'rollbackVersion' => $rollbackVersion,
-        ], 'status', 200, ['/assets/upgrade.js']);
+        ], 'status/upgrade', 200, ['/assets/upgrade.js']);
     }
 
     /**
-     * POST /admin/upgrade/step - run one step. Answers JSON for upgrade.js, or
+     * POST /admin/status/upgrade/step - run one step. Answers JSON for upgrade.js, or
      * returns to the checklist for the button shown when JavaScript is off.
      */
     public static function step(
@@ -197,7 +204,7 @@ final class UpgradeController
         $asPage = isset($data['page']);
         if (!self::csrfOk($c, $data)) {
             return $asPage
-                ? self::redirect($response, '/admin/upgrade/progress')
+                ? self::redirect($response, '/admin/status/upgrade/progress')
                 : self::json($response, ['ok' => false, 'message' => self::SESSION_EXPIRED], 403);
         }
 
@@ -208,7 +215,7 @@ final class UpgradeController
         } catch (UpgradeException $e) {
             if ($e->getCode() !== Upgrader::BUSY) {
                 return $asPage
-                    ? self::redirect($response, '/admin/upgrade')
+                    ? self::redirect($response, '/admin/status/upgrade')
                     : self::json($response, ['ok' => false, 'message' => $e->getMessage()], 409);
             }
             $state = $upgrader->state();
@@ -216,7 +223,7 @@ final class UpgradeController
         }
 
         return $asPage
-            ? self::redirect($response, '/admin/upgrade/progress')
+            ? self::redirect($response, self::LANDING_URL)
             : self::json($response, $answer + [
                 'status' => $state['status'] ?? null,
                 'steps'  => $state['steps'] ?? [],
@@ -224,7 +231,7 @@ final class UpgradeController
             ]);
     }
 
-    /** GET /admin/upgrade/rollback */
+    /** GET /admin/status/upgrade/rollback */
     public static function rollbackConfirm(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -233,7 +240,7 @@ final class UpgradeController
         return self::rollbackPage($c, $response);
     }
 
-    /** POST /admin/upgrade/rollback */
+    /** POST /admin/status/upgrade/rollback */
     public static function rollback(
         ContainerInterface $c,
         ServerRequestInterface $request,
@@ -253,10 +260,10 @@ final class UpgradeController
         } catch (UpgradeException $e) {
             self::flash($c)->error($e->getMessage());
 
-            return self::redirect($response, '/admin/upgrade');
+            return self::redirect($response, '/admin/status/upgrade');
         }
 
-        return self::redirect($response, '/admin/upgrade/progress');
+        return self::redirect($response, self::LANDING_URL);
     }
 
     // --- Pages ------------------------------------------------------------
@@ -284,7 +291,7 @@ final class UpgradeController
             'updates'         => $c->get(\OpenSendForm\Update\UpdateChecker::class)->state(),
             'releasesUrl'     => 'https://github.com/' . self::config($c)->updateRepo() . '/releases',
             'rollbackVersion' => $rollbackVersion,
-        ], 'status', $status);
+        ], 'status/upgrade', $status);
     }
 
     private static function rollbackPage(
@@ -299,7 +306,7 @@ final class UpgradeController
             $version = null;
         }
         if ($version === null) {
-            return self::redirect($response, '/admin/upgrade');
+            return self::redirect($response, '/admin/status/upgrade');
         }
 
         return AdminView::renderPage($c, $response, 'upgrade_rollback', [
@@ -311,7 +318,7 @@ final class UpgradeController
             'upgradedAt'       => gmdate('Y-m-d H:i', (int) (self::upgrader($c)->state()['created_at'] ?? 0)),
             'automaticBackup'  => self::upgrader($c)->backsUpDatabase(),
             'totpEnabled'      => self::totpEnabled($c),
-        ], 'status', $status);
+        ], 'status/upgrade', $status);
     }
 
     // --- Helpers ----------------------------------------------------------

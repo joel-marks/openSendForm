@@ -120,7 +120,7 @@ final class MailWizardHttpTest extends TestCase
     {
         $this->login();
         $body = (string) $this->get('/admin')->getBody();
-        self::assertStringContainsString('href="/admin/mail"', $body);
+        self::assertStringContainsString('href="/admin/email/settings"', $body);
         self::assertStringContainsString('Email', $body);
     }
 
@@ -131,8 +131,8 @@ final class MailWizardHttpTest extends TestCase
         $this->smtp = new FakeSmtpSession(550, 'No <such> user');
         $this->buildApp(['SMTP_PORT' => '2525']);
         $this->login();
-        $this->post('/admin/mail', [
-            '_csrf'             => $this->csrfFrom($this->get('/admin/mail')),
+        $this->post('/admin/email/settings', [
+            '_csrf'             => $this->csrfFrom($this->get('/admin/email/settings')),
             'smtp_host'         => 'smtp.example.com',
             'smtp_port'         => '587',
             'smtp_encryption'   => 'starttls',
@@ -147,7 +147,7 @@ final class MailWizardHttpTest extends TestCase
         self::assertSame('hunter2hunter2', $this->smtp->config?->smtpPass());
         self::assertSame(2525, $this->smtp->config?->smtpPort(), 'the environment still wins');
 
-        $page = (string) $this->get('/admin/mail')->getBody();
+        $page = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('Email settings saved.', $page);
         self::assertStringContainsString('must be a real mailbox that accepts mail', $page);
         self::assertStringContainsString('No &lt;such&gt; user', $page);
@@ -156,26 +156,26 @@ final class MailWizardHttpTest extends TestCase
     public function testTheCheckButtonUsesTheSavedSettings(): void
     {
         $this->login();
-        $page = $this->get('/admin/mail');
-        self::assertStringContainsString('action="/admin/mail/check"', (string) $page->getBody());
+        $page = $this->get('/admin/email/settings');
+        self::assertStringContainsString('action="/admin/email/settings/check"', (string) $page->getBody());
 
-        $this->post('/admin/mail/check', ['_csrf' => 'wrong']);
+        $this->post('/admin/email/settings/check', ['_csrf' => 'wrong']);
         self::assertSame([], $this->smtp->commands);
 
-        $page = $this->get('/admin/mail');
-        $response = $this->post('/admin/mail/check', ['_csrf' => $this->csrfFrom($page)]);
-        self::assertSame('/admin/mail', $response->getHeaderLine('Location'));
+        $page = $this->get('/admin/email/settings');
+        $response = $this->post('/admin/email/settings/check', ['_csrf' => $this->csrfFrom($page)]);
+        self::assertSame('/admin/email/settings', $response->getHeaderLine('Location'));
         self::assertSame(['open', 'MAIL hello@example.com', 'RCPT hello@example.com', 'close'], $this->smtp->commands);
         self::assertSame(0, $this->mailer->callCount());
         self::assertMatchesRegularExpression(
             '~osf-flash--success" role="status">.*?accepts mail for hello@example\.com~s',
-            (string) $this->get('/admin/mail')->getBody()
+            (string) $this->get('/admin/email/settings')->getBody()
         );
     }
 
     public function testTheCheckNeedsASignedInAdmin(): void
     {
-        self::assertSame('/admin/login', $this->post('/admin/mail/check', [])->getHeaderLine('Location'));
+        self::assertSame('/admin/login', $this->post('/admin/email/settings/check', [])->getHeaderLine('Location'));
         self::assertSame([], $this->smtp->commands);
     }
 
@@ -184,9 +184,9 @@ final class MailWizardHttpTest extends TestCase
     public function testSaveRoundTripPersistsSettings(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail', [
+        $response = $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => 'smtp.example.com',
             'smtp_port'         => '587',
@@ -222,9 +222,9 @@ final class MailWizardHttpTest extends TestCase
         ]);
         $this->buildApp();
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $this->post('/admin/mail', [
+        $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => 'smtp.example.com',
             'smtp_port'         => '587',
@@ -243,9 +243,9 @@ final class MailWizardHttpTest extends TestCase
         $this->writeConfig(['APP_SECRET' => 'x', 'SMTP_PASS' => 'old', 'MAIL_FROM_ADDRESS' => 'hello@example.com', 'MAIL_FROM_NAME' => 'E']);
         $this->buildApp();
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $this->post('/admin/mail', [
+        $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => 'h',
             'smtp_port'         => '587',
@@ -264,9 +264,9 @@ final class MailWizardHttpTest extends TestCase
         // Anonymous SMTP (localhost relays / Mailpit): both username and
         // password blank is legitimate and must save, with no auth stored.
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail', [
+        $response = $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => 'mailpit',
             'smtp_port'         => '1025',
@@ -286,9 +286,9 @@ final class MailWizardHttpTest extends TestCase
     public function testSaveRejectsPasswordWithoutUsername(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail', [
+        $response = $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => 'smtp.example.com',
             'smtp_port'         => '587',
@@ -306,7 +306,7 @@ final class MailWizardHttpTest extends TestCase
     public function testMailpitPrefillLinkShownInDev(): void
     {
         $this->login();
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('data-mailpit-prefill', $body);
         self::assertStringContainsString('Use test settings', $body);
         self::assertStringContainsString('https://opensendform.com/guides/local-testing', $body);
@@ -342,7 +342,7 @@ final class MailWizardHttpTest extends TestCase
         $this->buildApp();
         $this->login();
 
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringNotContainsString('data-mailpit-prefill', $body);
         self::assertStringNotContainsString('Use test settings', $body);
     }
@@ -350,9 +350,9 @@ final class MailWizardHttpTest extends TestCase
     public function testSaveRejectsInvalidFromAddress(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail', [
+        $response = $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => 'h',
             'smtp_port'         => '587',
@@ -370,9 +370,9 @@ final class MailWizardHttpTest extends TestCase
     public function testSaveRejectsBadPort(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail', [
+        $response = $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => 'h',
             'smtp_port'         => 'abc',
@@ -388,9 +388,9 @@ final class MailWizardHttpTest extends TestCase
     public function testSaveRejectsEnableWithoutHost(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail', [
+        $response = $this->post('/admin/email/settings', [
             '_csrf'             => $csrf,
             'smtp_host'         => '',
             'smtp_port'         => '587',
@@ -410,7 +410,7 @@ final class MailWizardHttpTest extends TestCase
         $this->buildApp();
         $this->login();
 
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringNotContainsString('topsecretvalue', $body);
         self::assertStringContainsString('A password is saved', $body);
     }
@@ -428,7 +428,7 @@ final class MailWizardHttpTest extends TestCase
         $this->buildApp(['SMTP_HOST' => 'env-host.example.com']);
         $this->login();
 
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('overrides what you save', $body);
         self::assertStringContainsString('SMTP host', $body);
     }
@@ -438,9 +438,9 @@ final class MailWizardHttpTest extends TestCase
     public function testTestSendSuccessFlashesAndOffersEnable(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail/test', [
+        $response = $this->post('/admin/email/settings/test', [
             '_csrf'          => $csrf,
             'test_recipient' => 'me@example.com',
         ]);
@@ -448,7 +448,7 @@ final class MailWizardHttpTest extends TestCase
         self::assertSame(1, $this->mailer->callCount());
         self::assertSame('me@example.com', $this->mailer->lastCall()['to']);
 
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('Test email sent to me@example.com', $body);
         // Sending is off, so the one-click enable offer appears.
         self::assertStringContainsString('Enable sending now', $body);
@@ -457,9 +457,9 @@ final class MailWizardHttpTest extends TestCase
     public function testTestSendDefaultsToLoggedInAdminEmail(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $this->post('/admin/mail/test', ['_csrf' => $csrf, 'test_recipient' => '']);
+        $this->post('/admin/email/settings/test', ['_csrf' => $csrf, 'test_recipient' => '']);
 
         self::assertSame(1, $this->mailer->callCount());
         self::assertSame(self::ADMIN_EMAIL, $this->mailer->lastCall()['to']);
@@ -469,11 +469,11 @@ final class MailWizardHttpTest extends TestCase
     {
         $this->mailer->alwaysFail("connection refused\nsecond line");
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $this->post('/admin/mail/test', ['_csrf' => $csrf, 'test_recipient' => 'me@example.com']);
+        $this->post('/admin/email/settings/test', ['_csrf' => $csrf, 'test_recipient' => 'me@example.com']);
 
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('could not be sent', $body);
         // Control characters collapsed to a space (no raw newline break-through).
         self::assertStringContainsString('connection refused second line', $body);
@@ -484,12 +484,12 @@ final class MailWizardHttpTest extends TestCase
     public function testTestSendRejectsInvalidRecipient(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $this->post('/admin/mail/test', ['_csrf' => $csrf, 'test_recipient' => 'nope']);
+        $this->post('/admin/email/settings/test', ['_csrf' => $csrf, 'test_recipient' => 'nope']);
 
         self::assertSame(0, $this->mailer->callCount());
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('valid email address', $body);
     }
 
@@ -498,13 +498,13 @@ final class MailWizardHttpTest extends TestCase
     public function testEnableNowWritesMailEnabled(): void
     {
         $this->login();
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
 
-        $response = $this->post('/admin/mail/enable', ['_csrf' => $csrf]);
+        $response = $this->post('/admin/email/settings/enable', ['_csrf' => $csrf]);
         self::assertSame(302, $response->getStatusCode());
         self::assertStringContainsString("'MAIL_ENABLED' => '1'", $this->configFileText());
 
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('Email sending is now on', $body);
     }
 
@@ -513,24 +513,24 @@ final class MailWizardHttpTest extends TestCase
     public function testMailPageShowsCronBlockAndMarkDoneClearsTheReminder(): void
     {
         $this->login();
-        $body = (string) $this->get('/admin/mail')->getBody();
+        $body = (string) $this->get('/admin/email/settings')->getBody();
         // The findable cron block: anchor + both commands + the mark-done control.
         self::assertStringContainsString('id="cron"', $body);
         self::assertStringContainsString('monitor:run --quiet', $body);
         self::assertStringContainsString('mail:retry --quiet', $body);
-        self::assertStringContainsString('action="/admin/mail/cron-done"', $body);
+        self::assertStringContainsString('action="/admin/email/settings/cron-done"', $body);
 
         // Mark them set up: persists CRON_SETUP=done.
-        $csrf = $this->csrfFrom($this->get('/admin/mail'));
-        $response = $this->post('/admin/mail/cron-done', ['_csrf' => $csrf]);
+        $csrf = $this->csrfFrom($this->get('/admin/email/settings'));
+        $response = $this->post('/admin/email/settings/cron-done', ['_csrf' => $csrf]);
         self::assertSame(302, $response->getStatusCode());
         self::assertStringContainsString("'CRON_SETUP' => 'done'", $this->configFileText());
 
         // After a rebuild the page reflects the done state — no mark-done control.
         $this->buildApp();
-        $done = (string) $this->get('/admin/mail')->getBody();
+        $done = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('marked your scheduled tasks as set up', $done);
-        self::assertStringNotContainsString('action="/admin/mail/cron-done"', $done);
+        self::assertStringNotContainsString('action="/admin/email/settings/cron-done"', $done);
     }
 
     // --- Dashboard banner -------------------------------------------------
@@ -540,7 +540,7 @@ final class MailWizardHttpTest extends TestCase
         $this->login();
         $body = (string) $this->get('/admin')->getBody();
         self::assertStringContainsString('Email sending is not set up yet', $body);
-        self::assertStringContainsString('href="/admin/mail"', $body);
+        self::assertStringContainsString('href="/admin/email/settings"', $body);
     }
 
     public function testDashboardMailBannerDismissible(): void

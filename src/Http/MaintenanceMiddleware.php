@@ -29,6 +29,14 @@ final class MaintenanceMiddleware implements MiddlewareInterface
 
     private const ADMIN_ALLOWED = ['/admin/login', '/admin/totp', '/admin/logout'];
 
+    /**
+     * Upgrading from 0.4.x, the page in the browser is still the old version's
+     * when the new code takes over, and goes on posting here. It does nothing
+     * any more, but sending the page on to the new address lets the upgrade
+     * finish; otherwise it would stall with the forms paused.
+     */
+    private const OLD_STEP_PATH = '/admin/upgrade/step';
+
     public function __construct(private Maintenance $maintenance, private TemplateRenderer $renderer)
     {
     }
@@ -38,7 +46,14 @@ final class MaintenanceMiddleware implements MiddlewareInterface
         $path = $request->getUri()->getPath();
         $isForm = str_starts_with($path, '/v1/');
         $isAdmin = $path === '/admin' || str_starts_with($path, '/admin/');
-        $isUpgrade = $path === '/admin/upgrade' || str_starts_with($path, '/admin/upgrade/');
+        // Both the current address and the one from before 0.5.0, which redirects.
+        $isUpgrade = preg_match('~\A/admin/(status/)?upgrade(/|\z)~', $path) === 1;
+
+        if ($path === self::OLD_STEP_PATH && $request->getMethod() === 'POST' && $this->maintenance->active()) {
+            return (new Response(303))
+                ->withHeader('Location', '/admin/status/upgrade/progress')
+                ->withHeader('Cache-Control', 'no-store');
+        }
 
         if ((!$isForm && !$isAdmin) || $isUpgrade || in_array($path, self::ADMIN_ALLOWED, true)
             || !$this->maintenance->active()) {

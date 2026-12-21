@@ -865,7 +865,7 @@ final class AdminUiTest extends TestCase
             'form create'   => '/admin/forms/new',
             'form edit'     => '/admin/forms/' . $form['id'] . '/edit',
             'submissions'   => '/admin/submissions',
-            'mail'          => '/admin/mail',
+            'mail'          => '/admin/email/settings',
             'account'       => '/admin/account',
             'admins'        => '/admin/admins',
         ];

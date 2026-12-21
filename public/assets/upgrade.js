@@ -14,6 +14,9 @@
     var WORDS = { pending: 'Waiting', running: 'Working', done: 'Done', failed: 'Failed' };
     var TONES = { pending: 'muted', running: 'info', done: 'ok', failed: 'danger' };
     var MAX_TRIES = 90;
+    // The address from before 0.5.0. Newer versions redirect it, so it works
+    // whichever version answers after an upgrade or a rollback.
+    var LANDING = '/admin/upgrade/progress';
 
     var problem = document.querySelector('[data-upgrade-problem]');
     var next = list.getAttribute('data-next');
@@ -50,15 +53,16 @@
         body.set('_csrf', list.getAttribute('data-csrf'));
         if (!rollingBack && next) { body.set('step', next); }
 
-        fetch('/admin/upgrade/step', {
+        fetch('/admin/status/upgrade/step', {
             method: 'POST',
             headers: { 'Accept': 'application/json' },
             body: body,
             credentials: 'same-origin'
         }).then(function (response) {
-            // Signed out, or a stale CSRF token: the page itself sorts it out.
-            if (response.redirected || response.status === 403) {
-                window.location.reload();
+            // Signed out, a stale CSRF token, or an older version that does not
+            // know this address: the page itself sorts it out.
+            if (response.redirected || response.status === 403 || response.status === 404) {
+                window.location.assign(LANDING);
                 return;
             }
             return response.json().then(function (data) {
@@ -73,7 +77,7 @@
                 tries = 0;
                 Object.keys(data.steps).forEach(function (step) { show(step, data.steps[step]); });
                 if (data.status !== 'running') {
-                    window.location.reload();
+                    window.location.assign(LANDING);
                     return;
                 }
                 next = data.next;

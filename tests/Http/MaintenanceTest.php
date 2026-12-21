@@ -72,7 +72,7 @@ final class MaintenanceTest extends TestCase
 
     public function testAdminPagesShowANoticeWithTheAdminHeaders(): void
     {
-        foreach (['/admin', '/admin/forms', '/admin/upgrades'] as $path) {
+        foreach (['/admin', '/admin/forms', '/admin/upgrades', '/admin/status', '/admin/status/updates'] as $path) {
             $response = $this->send('GET', $path);
 
             self::assertSame(503, $response->getStatusCode(), $path);
@@ -84,9 +84,29 @@ final class MaintenanceTest extends TestCase
     public function testSigningInAndTheUpgradeItselfStayReachable(): void
     {
         self::assertSame(200, $this->send('GET', '/admin/login')->getStatusCode());
-        self::assertSame('/admin/login', $this->send('GET', '/admin/upgrade')->getHeaderLine('Location'));
-        self::assertSame('/admin/login', $this->send('POST', '/admin/upgrade/step')->getHeaderLine('Location'));
+        foreach (['/admin/upgrade', '/admin/status/upgrade', '/admin/status/upgrade/progress'] as $path) {
+            self::assertSame('/admin/login', $this->send('GET', $path)->getHeaderLine('Location'));
+        }
+        self::assertSame('/admin/login', $this->send('POST', '/admin/status/upgrade/step')->getHeaderLine('Location'));
         self::assertSame(200, $this->send('GET', '/health')->getStatusCode());
+    }
+
+    /**
+     * Upgrading from 0.4.x, the open page is the old version's: its upgrade.js
+     * reloads when an answer was redirected, which leads it to the new page.
+     */
+    public function testTheOldUpgradePageIsSentToTheNewOne(): void
+    {
+        $response = $this->send('POST', '/admin/upgrade/step');
+        self::assertSame(303, $response->getStatusCode());
+        self::assertSame('/admin/status/upgrade/progress', $response->getHeaderLine('Location'));
+
+        foreach (['/admin/upgrade', '/admin/upgrade/start', '/admin/upgrade/rollback'] as $path) {
+            self::assertContains($this->send('POST', $path)->getStatusCode(), [404, 405], $path);
+        }
+
+        (new Maintenance($this->fixture->paths->maintenancePath(), $this->fixture->clock))->off();
+        self::assertSame(404, $this->send('POST', '/admin/upgrade/step')->getStatusCode());
     }
 
     public function testEverythingReturnsByItselfAfterFifteenMinutes(): void

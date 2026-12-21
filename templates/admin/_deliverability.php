@@ -5,8 +5,9 @@ use function OpenSendForm\Admin\icon;
 /**
  * Shared deliverability results — the SPF / DKIM / DMARC readout for the sending
  * domain. This is the SINGLE source of that markup: it is required both by the
- * Deliverability tab (templates/admin/deliverability.php) and by the Status
- * page's Mail section (templates/admin/status.php), so the two can never drift
+ * Email section's Deliverability page (templates/admin/deliverability.php) and by
+ * the Status section's Mail page (templates/admin/status_mail.php), so the two can
+ * never drift
  * or fork. The caller provides $report (from DeliverabilityChecker::check())
  * and $selector in scope and owns its own page/section heading.
  *
@@ -65,7 +66,7 @@ $renderCheck = static function (array $check) use ($domain): void {
     These three DNS records tell the world your emails are genuine, so they
     reach the inbox instead of the spam folder. We check the domain of your
     <strong>From address</strong>:
-    <strong><?= h($domain) ?: '(set a valid From address on the Email tab first)' ?></strong>.
+    <strong><?= h($domain) ?: '(set a valid From address in Email settings first)' ?></strong>.
 </p>
 
 <p class="osf-flash osf-flash--info" role="status">
@@ -76,8 +77,8 @@ $renderCheck = static function (array $check) use ($domain): void {
 
 <?php if ($domain === ''): ?>
     <p class="osf-flash osf-flash--info" role="status">
-        Set a valid From address at your own domain on the
-        <a href="/admin/mail">Email</a> tab and save, then the records to add
+        Set a valid From address at your own domain in
+        <a href="/admin/email/settings">Email settings</a> and save, then the records to add
         will appear here.
     </p>
 <?php elseif (($report['placeholder'] ?? false) === true): ?>
@@ -85,14 +86,14 @@ $renderCheck = static function (array $check) use ($domain): void {
         <strong><?= h($domain) ?></strong> looks like a placeholder or local
         testing domain, so it has no public DNS records to publish. Deliverability
         checks apply to a <strong>real domain you own</strong> - set your From
-        address to an address at that domain on the <a href="/admin/mail">Email</a>
-        tab and save, then the records to add will appear here.
+        address to an address at that domain in <a href="/admin/email/settings">Email settings</a>
+        and save, then the records to add will appear here.
     </p>
 <?php else: ?>
     <?php $renderCheck($report['spf']); ?>
 
     <?php $renderCheck($report['dkim']); ?>
-    <form method="get" action="/admin/deliverability">
+    <form method="get" action="/admin/email/deliverability">
         <div class="osf-field">
             <label for="dkim_selector">DKIM selector to check</label>
             <div class="grid">

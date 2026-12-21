@@ -294,7 +294,7 @@ main.container {
 
 .osf-account-item--danger { color: var(--osf-danger); }
 
-/* "Update available" marker on the account menu and its Upgrade item. */
+/* "Update available" marker on the account menu and the Upgrade menu items. */
 .osf-update-dot {
     flex: none;
     width: var(--osf-space-2);
@@ -353,6 +353,57 @@ main.container {
     font-weight: 600;
     border-bottom-color: var(--osf-tab-active);
     background: transparent;
+}
+
+/* --- Sub-navigation: a left column of pages within one section (Status and
+   Email only; templates/admin/_subnav.php). Below the breakpoint it becomes a
+   full-width list above the content. ------------------------------------- */
+
+.osf-subnav-layout {
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 1fr);
+    gap: var(--osf-space-5);
+    align-items: start;
+}
+
+.osf-subnav-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.osf-subnav-link {
+    display: flex;
+    align-items: center;
+    gap: var(--osf-space-2);
+    padding: var(--osf-space-2) var(--osf-space-3);
+    border-left: 0.125rem solid transparent;
+    border-radius: 0 var(--osf-radius) var(--osf-radius) 0;
+    color: var(--osf-text-muted);
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+.osf-subnav-link:hover {
+    background: var(--osf-bg-inset);
+    color: var(--osf-text);
+    text-decoration: none;
+}
+
+.osf-subnav-link[aria-current="page"] {
+    background: var(--osf-bg-raised);
+    border-left-color: var(--osf-tab-active);
+    color: var(--osf-text);
+    font-weight: 600;
+}
+
+.osf-subnav-link:focus-visible {
+    outline: 0.125rem solid var(--osf-focus-ring);
+    outline-offset: 0;
+}
+
+@media (max-width: 56rem) {
+    .osf-subnav-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Icon-only theme toggle: the visible glyph is driven by data-theme-mode

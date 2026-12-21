@@ -20,7 +20,7 @@ use Throwable;
  * the User-Agent (name and version) and, inevitably, the server's IP address.
  *
  * Failures never surface as errors: they are recorded as last_error, shown on
- * the Status tab only, and leave the last known release in place.
+ * the Updates page only, and leave the last known release in place.
  */
 final class UpdateChecker
 {

@@ -37,7 +37,7 @@ $pending = (int) $staged['pending_migrations'];
             open "Backup" or "phpMyAdmin" and download your database.</span></p>
     <?php endif; ?>
 
-    <form method="post" action="/admin/upgrade/start">
+    <form method="post" action="/admin/status/upgrade/start">
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
         <?php if (!$automaticBackup): ?>
             <div class="osf-field">
@@ -47,7 +47,7 @@ $pending = (int) $staged['pending_migrations'];
         <?php endif; ?>
         <div class="osf-actions">
             <button type="submit">Upgrade now</button>
-            <a href="/admin/upgrade" role="button" class="secondary">Cancel</a>
+            <a href="/admin/status/upgrade" role="button" class="secondary">Cancel</a>
         </div>
     </form>
 </section>

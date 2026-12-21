@@ -8,7 +8,7 @@ namespace OpenSendForm\Install;
  * The two scheduled-task (cron) commands, built with real absolute paths
  * derived at runtime from this install's own location — the single source for
  * the copy-paste command block shown both by the installer's Scheduled tasks
- * step and by the admin Email tab post-install.
+ * step and by the admin Email settings page post-install.
  *
  * The PHP CLI binary is PHP_BINARY when the SAPI gives us one, else the common
  * cPanel CLI path; callers note the fallback in case the baked value is a web

@@ -53,9 +53,9 @@ const TOLERANCE = 0.5; // px; absorbs sub-pixel layout rounding, not real drift
 // reported as drifting (tall enough to scroll).
 const PAGES = [
   { label: 'Dashboard', url: '/admin' },
-  { label: 'Email', url: '/admin/mail' },
+  { label: 'Email', url: '/admin/email/settings' },
   { label: 'Admins', url: '/admin/admins' },
-  { label: 'Status', url: '/admin/status' },
+  { label: 'Status', url: '/admin/status/environment' },
 ];
 
 async function containerWidth(page) {

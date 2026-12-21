@@ -6,7 +6,7 @@ namespace OpenSendForm\Mail;
 
 /**
  * Small shared helpers for the SMTP settings form, which appears in two places
- * that must behave identically: the admin Email page (/admin/mail) and the
+ * that must behave identically: the admin Email page (/admin/email/settings) and the
  * browser installer's "Email sending" step. Keeping the encryption vocabulary
  * and the encryption→default-port mapping here means the two screens can never
  * drift apart.

@@ -93,7 +93,7 @@ $tones = ['pending' => 'muted', 'running' => 'info', 'done' => 'ok', 'failed' =>
 <?php if ($active): ?>
     <p class="osf-flash osf-flash--error" role="alert" data-upgrade-problem hidden></p>
     <noscript>
-        <form method="post" action="/admin/upgrade/step">
+        <form method="post" action="/admin/status/upgrade/step">
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
             <input type="hidden" name="page" value="1">
             <p>JavaScript is off, so press this button once for each step.</p>
@@ -102,11 +102,11 @@ $tones = ['pending' => 'muted', 'running' => 'info', 'done' => 'ok', 'failed' =>
     </noscript>
 <?php else: ?>
     <div class="osf-actions">
-        <a href="/admin/status" role="button">Go to Status</a>
+        <a href="/admin/status/environment" role="button">Go to Status</a>
         <?php if ($status === 'failed'): ?>
-            <a href="/admin/upgrade" role="button" class="secondary">Try again</a>
+            <a href="/admin/status/upgrade" role="button" class="secondary">Try again</a>
         <?php elseif ($rollbackVersion !== null): ?>
-            <a href="/admin/upgrade/rollback" role="button" class="secondary">Roll back to <?= h($rollbackVersion) ?></a>
+            <a href="/admin/status/upgrade/rollback" role="button" class="secondary">Roll back to <?= h($rollbackVersion) ?></a>
         <?php endif; ?>
     </div>
 <?php endif; ?>

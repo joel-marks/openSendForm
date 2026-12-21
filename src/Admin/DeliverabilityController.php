@@ -12,10 +12,10 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * The Deliverability tab (/admin/deliverability): a live SPF / DKIM / DMARC
+ * The Deliverability page (/admin/email/deliverability): a live SPF / DKIM / DMARC
  * check of the SENDING domain — the domain of the configured From address.
  *
- * Split out of the Email page so the two concerns read separately: Email is
+ * Split out of the Email settings page so the two concerns read separately: Email is
  * "how do I send", Deliverability is "how do I stop my mail landing in spam".
  * Every result names its source (a live DNS lookup of a specific record for a
  * specific domain) and the page states plainly that these records concern the
@@ -50,7 +50,7 @@ final class DeliverabilityController
             'title'    => 'Deliverability',
             'report'   => $report,
             'selector' => $report['selector'],
-        ], 'deliverability');
+        ], 'email/deliverability');
     }
 
     /**

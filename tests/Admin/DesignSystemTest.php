@@ -12,7 +12,7 @@ use function OpenSendForm\Admin\icon;
  * Contract tests for the increment 5d design system. These are file-level
  * assertions (no HTTP harness needed): the single-source-of-colour rule, the
  * blocking theme bootstrap ordering, the vendored icon helper, the top-nav /
- * no-sidebar shape and the responsive card-collapse hooks. The HTTP-rendered
+ * no-sidebar shape (a left sub-navigation is allowed on Status and Email only) and the responsive card-collapse hooks. The HTTP-rendered
  * behaviour (CSP, asset refs, live nav) is covered by AdminUiTest.
  */
 final class DesignSystemTest extends TestCase
@@ -183,9 +183,9 @@ final class DesignSystemTest extends TestCase
         self::assertStringContainsString('Lucide', $iconsFile);
     }
 
-    // --- Top nav in the header, no sidebar --------------------------------
+    // --- Top nav in the header; sub-navigation is the only side column -----
 
-    public function testNavIsATopHeaderWithDocsLinkAndNoSidebar(): void
+    public function testNavIsATopHeaderWithDocsLinkAndNoOtherSidebar(): void
     {
         // The header markup now lives in the single shared component
         // (src/Admin/appbar.php), not a per-area nav partial.
@@ -195,11 +195,10 @@ final class DesignSystemTest extends TestCase
         self::assertStringContainsString('osf-header', $nav);
         self::assertStringContainsString('osf-tabnav', $nav);
 
-        // The five primary destinations live in the tab bar (labels are
-        // passed as string args to the tab builder in the template).
-        foreach (['Dashboard', 'Forms', 'Submissions', 'Email', 'Admins'] as $label) {
-            self::assertStringContainsString("'{$label}'", $nav, "Nav is missing the {$label} tab");
-        }
+        // The primary destinations, in order (labels are passed as string args
+        // to the tab builder). Deliverability is a page under Email, not a tab.
+        preg_match_all("/\\\$tab\('[^']*', '[^']*', '([^']*)'/", $nav, $tabs);
+        self::assertSame(['Dashboard', 'Forms', 'Submissions', 'Email', 'Admins', 'Status'], $tabs[1]);
 
         // Account is NOT a tab — it lives on the admin-name link in the header.
         self::assertStringNotContainsString("'Account'", $nav);
@@ -217,13 +216,14 @@ final class DesignSystemTest extends TestCase
         self::assertStringContainsString("icon('moon'", $nav);
         self::assertStringContainsString("icon('monitor'", $nav);
 
-        // Each of the five tabs is built with its own Lucide icon argument.
+        // Each tab is built with its own Lucide icon argument.
         foreach ([
             'dashboard'   => 'layout-dashboard',
             'forms'       => 'file-text',
             'submissions' => 'inbox',
-            'mail'        => 'mail',
+            'email'       => 'mail',
             'admins'      => 'users',
+            'status'      => 'activity',
         ] as $key => $iconName) {
             self::assertMatchesRegularExpression(
                 "/\\\$tab\\('{$key}', '[^']*', '[^']*', '{$iconName}'\\)/",
@@ -232,7 +232,8 @@ final class DesignSystemTest extends TestCase
             );
         }
 
-        // No docs-style furniture anywhere in the admin templates.
+        // No docs-style furniture anywhere in the admin templates. The one side
+        // column allowed is .osf-subnav, on Status and Email (SubNavTest).
         foreach (array_merge(
             glob(self::root() . '/templates/admin/*.php'),
             [self::root() . '/templates/install/layout.php']

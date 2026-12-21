@@ -4,7 +4,7 @@ use function OpenSendForm\Admin\icon;
 
 /**
  * The mail-setup page: SMTP settings, the enable switch and a test send. The
- * SPF/DKIM/DMARC checker now lives on its own "Deliverability" tab. Non-technical
+ * SPF/DKIM/DMARC checker now lives on its own Deliverability page. Non-technical
  * audience — plain language, copy-paste values. No inline scripts/handlers
  * (strict CSP); the enhancements (password show/hide, port auto-fill, From
  * suggestion) reuse admin.js.
@@ -29,13 +29,13 @@ use function OpenSendForm\Admin\icon;
  * @var bool   $cronDone
  */
 ?>
-<h1>Email</h1>
+<h1>Email settings</h1>
 
 <p>
     Set up how openSendForm sends the emails your forms produce. Enter your
     mailbox’s SMTP details, turn sending on, then send yourself a test - the
     email arriving is the proof it all works. The DNS records that keep your
-    messages out of spam live on the <a href="/admin/deliverability">Deliverability</a> tab.
+    messages out of spam live on the <a href="/admin/email/deliverability">Deliverability</a> page.
 </p>
 
 <?php if (($error ?? '') !== ''): ?>
@@ -58,7 +58,7 @@ use function OpenSendForm\Admin\icon;
     <p><small>Your host or mailbox provider gives you these details. They are the
         same settings an email program uses to send mail.</small></p>
 
-    <form method="post" action="/admin/mail">
+    <form method="post" action="/admin/email/settings">
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
 
         <?php
@@ -92,7 +92,7 @@ use function OpenSendForm\Admin\icon;
         (save first if you just changed them). The email arriving is the proof
         it all works.</small></p>
 
-    <form method="post" action="/admin/mail/test">
+    <form method="post" action="/admin/email/settings/test">
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
         <div class="osf-field">
             <label for="test_recipient">Send test to</label>
@@ -106,7 +106,7 @@ use function OpenSendForm\Admin\icon;
         <div class="osf-flash osf-flash--info" role="status">
             <p>Your test worked, but email sending is still <strong>off</strong>.
                 Turn it on so real submissions get emailed.</p>
-            <form method="post" action="/admin/mail/enable" class="osf-inline-form">
+            <form method="post" action="/admin/email/settings/enable" class="osf-inline-form">
                 <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
                 <button type="submit">Enable sending now</button>
             </form>
@@ -121,7 +121,7 @@ use function OpenSendForm\Admin\icon;
         <strong><?= h($serviceAddress) ?></strong>, so it must be a real mailbox that
         accepts mail. This asks your mail server whether it does; no message is
         sent. It also runs each time you save the settings above.</small></p>
-    <form method="post" action="/admin/mail/check">
+    <form method="post" action="/admin/email/settings/check">
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
         <button type="submit" class="secondary">Check</button>
     </form>
@@ -165,7 +165,7 @@ use function OpenSendForm\Admin\icon;
     <?php else: ?>
         <p><small>Once you’ve added both cron jobs, mark them as set up to clear the
             dashboard reminder.</small></p>
-        <form method="post" action="/admin/mail/cron-done">
+        <form method="post" action="/admin/email/settings/cron-done">
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
             <div class="osf-actions">
                 <button type="submit" class="secondary"><?= icon('check') ?> I’ve set these up</button>

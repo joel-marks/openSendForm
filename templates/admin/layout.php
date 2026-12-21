@@ -1,6 +1,13 @@
 <?php use function OpenSendForm\Admin\h; ?>
 <?php use function OpenSendForm\Admin\asset; ?>
 <?php use function OpenSendForm\Admin\appbar; ?>
+<?php
+use OpenSendForm\Admin\SubNav;
+
+// "status/upgrade" is the Upgrade page of the Status section.
+[$section, $activeSub] = explode('/', (string) ($activeNav ?? ''), 2) + ['', ''];
+$hasSubNav = ($showNav ?? false) === true && isset(SubNav::SECTIONS[$section]);
+?>
 <!DOCTYPE html>
 <html lang="en" data-palette="github">
 <head>
@@ -22,7 +29,7 @@
 <?php if (($showNav ?? false) === true): ?>
     <?= appbar([
         'variant'    => 'full',
-        'active'     => $activeNav ?? '',
+        'active'     => $section,
         'adminName'  => $adminName ?? '',
         'csrf'       => $csrf ?? '',
         'updateTone' => $updateTone ?? null,
@@ -32,7 +39,16 @@
 <?php endif; ?>
 <main class="container">
     <?php require __DIR__ . '/_flash.php'; ?>
-    <?= $content /* already-escaped view output */ ?>
+    <?php if ($hasSubNav): ?>
+        <div class="osf-subnav-layout">
+            <?php require __DIR__ . '/_subnav.php'; ?>
+            <div class="osf-subnav-content">
+                <?= $content /* already-escaped view output */ ?>
+            </div>
+        </div>
+    <?php else: ?>
+        <?= $content /* already-escaped view output */ ?>
+    <?php endif; ?>
 </main>
 <?php foreach (($extraScripts ?? []) as $src): ?>
     <script src="<?= h(asset($src)) ?>" defer></script>

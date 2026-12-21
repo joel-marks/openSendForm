@@ -44,6 +44,9 @@ final class ReleaseSizeTest extends TestCase
             'a/lib/src/tests/Used.php',
             'a/lib/src/Thing.php',
             'phpmailer/phpmailer/src/PHPMailer.php',
+            'paragonie/sodium_compat/src/Compat.php',
+            'paragonie/sodium_compat/src/Core/Ed25519.php',
+            'paragonie/sodium_compat/lib/pqcrypto.php',
         ];
         $drop = [
             'a/lib/README.md',
@@ -51,6 +54,9 @@ final class ReleaseSizeTest extends TestCase
             'a/lib/docs/Usage.md',
             'a/lib/tests/ThingTest.php',
             'phpmailer/phpmailer/language/phpmailer.lang-sv.php',
+            'paragonie/sodium_compat/namespaced/Compat.php',
+            'paragonie/sodium_compat/src/Core/MLDSA/Ring.php',
+            'paragonie/sodium_compat/src/Core/MLKEM768.php',
         ];
         ReleaseFixture::write($this->dir, array_fill_keys([...$keep, ...$drop], 'x'));
 
@@ -69,7 +75,9 @@ final class ReleaseSizeTest extends TestCase
         $zip = $this->dir . '/a.zip';
         file_put_contents($zip, str_repeat('x', OSF_MAX_ZIP_BYTES));
         self::assertNull(osf_verify_size($zip));
-        self::assertLessThanOrEqual(UpgradePreflight::bytes('2M'), OSF_MAX_ZIP_BYTES + 1024 * 1024);
+        self::assertSame(1536 * 1024, OSF_MAX_ZIP_BYTES);
+        // The largest zip the build allows must pass the Upgrade page's own check.
+        self::assertLessThanOrEqual(UpgradePreflight::bytes('2M'), OSF_MAX_ZIP_BYTES + UpgradePreflight::HEADROOM_BYTES);
 
         clearstatcache();
         file_put_contents($zip, 'x', FILE_APPEND);

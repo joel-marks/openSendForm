@@ -19,7 +19,11 @@ final class UpgradePreflight
     /** Used until the update check has reported the real size of the latest zip. */
     public const DEFAULT_ZIP_BYTES = 1_000_000;
 
-    private const HEADROOM_BYTES = 1024 * 1024;
+    /**
+     * Room for the rest of the form. Together with the largest zip that
+     * bin/verify-release.php allows, this is PHP's default 2M upload limit.
+     */
+    public const HEADROOM_BYTES = 512 * 1024;
 
     /** Unpacked files, the old version beside the new, and room to work. */
     private const DISK_PER_ZIP_BYTE = 15;

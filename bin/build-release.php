@@ -152,6 +152,15 @@ function osf_build_install_txt(string $version): string
     it can look fine even when delivery to the outside world is not. For a true
     test, send to an EXTERNAL mailbox (e.g. a Gmail/Outlook address).
 
+    THE ADMIN PANEL
+    ---------------
+    Tabs: Dashboard, Forms, Submissions, Email, Admins, Status. Two of them have a
+    menu on the left:
+        Email:  Settings (/admin/email/settings), Deliverability
+        Status: Environment, Security, Mail, Database, Updates,
+                Upgrade (/admin/status/upgrade), Monitoring, Scheduled tasks
+    Addresses from before 0.5.0 redirect to the new ones.
+
     NOTIFICATION EMAIL
     ------------------
     Each submission arrives as a tidy HTML email with a plain-text version:
@@ -162,7 +171,8 @@ function osf_build_install_txt(string $version): string
     -------------------
     The hourly self-check sends a small message to your From address, so that
     address must be a real mailbox that accepts mail. openSendForm checks this
-    when you save the email settings, and when you press "Check" on the Email tab.
+    when you save the email settings, and when you press "Check" under
+    Email -> Settings.
 
     To keep the mailbox empty, in cPanel:
     1. Email Accounts: create the address if it does not exist.
@@ -181,7 +191,7 @@ function osf_build_install_txt(string $version): string
     lists checksums. README.md explains how to check them.
 
     The admin dashboard tells you when a newer version is out, and a dot appears
-    beside your name (red for a security update). To know that, the
+    beside your name and beside Upgrade (red for a security update). To know that, the
     monitoring cron job asks GitHub once a day. GitHub sees your server's IP
     address and your openSendForm version, nothing else, and nothing is
     installed automatically. To turn it off, add this line to the list in
@@ -191,9 +201,9 @@ function osf_build_install_txt(string $version): string
 
     UPGRADE (from version 0.4.0 or newer)
     -------------------------------------
-    1. Sign in to the admin panel, open the menu under your name and choose
-       Upgrade. Fix anything marked "Action needed".
-    2. Download the file the page names. Do not unzip it.
+    1. Sign in to the admin panel and open Status -> Upgrade (it is also in the
+       menu under your name). Fix anything marked "Action needed".
+    2. Download the file with the page's download button. Do not unzip it.
     3. Choose the zip, enter your password
        and press "Upload and check". Then press "Upgrade now".
 

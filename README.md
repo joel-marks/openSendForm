@@ -132,16 +132,16 @@ know or type an absolute path; you *discover* where things landed.
 > same server** can bypass the SPF/DKIM/DMARC checks that real recipients apply,
 > so it may look fine even when outside delivery is broken. For a true test,
 > send to an **external** mailbox (e.g. a Gmail/Outlook address). See the
-> *Deliverability* tab in the admin panel for the DNS records to publish.
+> *Email > Deliverability* page in the admin panel for the DNS records to publish.
 
 ### Upgrading
 
 From version 0.4.0 on, you upgrade from the admin panel. Coming from 0.3.0 or
 older? Do it once by hand (see *Upgrading by hand*); after that the page is there.
 
-1. **Open *Upgrade*** from the account menu (your name, top right). A dot beside
-   your name means that an update is waiting: amber for an ordinary one, red for a
-   security update. The page first checks that your hosting is ready and tells you
+1. **Open *Status > Upgrade*,** or choose *Upgrade* in the account menu (your
+   name, top right). A dot beside your name and beside *Upgrade* means that an
+   update is waiting: amber for an ordinary one, red for a security update. The page first checks that your hosting is ready and tells you
    how to fix anything that isn't.
 2. **Download the file the page names,** `osf-php-vX.Y.Z.zip`, with its download
    button. Do not use the "Source code" downloads on GitHub: they are not
@@ -361,7 +361,7 @@ it signs its submission with your server's `MONITOR_SECRET`. That signature work
 once, for that form, for 2 minutes, and skips only the Turnstile check; every
 other check still applies.
 
-When the canary's message can't be sent, the alert, the *Status* tab,
+When the canary's message can't be sent, the alert, *Status > Monitoring*,
 `monitor:run` and `monitor:status` all say why, for example that the service
 address was rejected.
 
@@ -370,8 +370,8 @@ traffic, with no synthetic submissions sent on its behalf. A real submission
 that fails to deliver already enters `failed`/`dead` via the normal retry
 machinery; the monitor alerts once on a form's first entry into `failed` since
 its last healthy delivery, once if it reaches `dead`, and sends a recovery
-notice when a later delivery for that form succeeds. The dashboard and the
-Status tab show each form's last real delivery outcome. No repeat alerts.
+notice when a later delivery for that form succeeds. The dashboard and
+*Status > Monitoring* show each form's last real delivery outcome. No repeat alerts.
 
 Wire it to cron on cPanel, hourly, alongside `mail:retry`:
 
@@ -388,8 +388,8 @@ scheduling to tune.
 With `--quiet` the job prints only when something changed since the last run: the
 canary started failing or recovered, or a form's delivery state changed. cPanel
 emails any cron output, so a lasting problem gets you one email, not one every
-hour. To see the current state at any time, run `monitor:status` or open the
-Status tab.
+hour. To see the current state at any time, run `monitor:status` or open
+*Status > Monitoring*.
 
 `php bin/osf monitor:status` prints the canary's last run/result and each active
 form's last real delivery outcome. The base URL, secret, retention, canary
@@ -461,8 +461,11 @@ The admin panel is served from `/admin` - server-rendered plain PHP with a
 bespoke stylesheet built on the openSendForm design tokens (see *Theming*
 below), no JavaScript framework and no build step. Every screen works with
 JavaScript disabled; JS only adds progressive enhancements (theme toggle,
-click-to-copy, QR code, segmented 2FA inputs). Navigation lives in a single
-top header bar (no sidebar); on narrow screens the links simply wrap.
+click-to-copy, QR code, segmented 2FA inputs). The main tabs are
+Dashboard, Forms, Submissions, Email, Admins and Status; on narrow screens they
+simply wrap. *Email* and *Status* have several pages each, listed in a menu on
+the left (above the content on narrow screens). Bookmarks from before version
+0.5.0 still work: the old addresses redirect to the new ones.
 
 ### Screens
 
@@ -480,11 +483,21 @@ top header bar (no sidebar); on narrow screens the links simply wrap.
   *Retry all due now* runs the whole due queue. The fields a visitor typed
   are never displayed (that content is the in-flight delivery payload; see
   the storage note above).
-- **Upgrade** (`/admin/upgrade`, in the account menu) - upload a new release and
-  install it, or go back to the previous version. See *Upgrading* above.
-- **Email** (`/admin/mail`) - the mail-setup wizard: SMTP settings, a test
-  send, and an SPF/DKIM/DMARC deliverability checker (see *Setting up email*
-  below). While sending is off, the dashboard shows a dismissible nudge here.
+- **Email** - *Settings* (`/admin/email/settings`) is the mail-setup wizard: SMTP
+  settings, a test send, the From address check and the cron commands.
+  *Deliverability* (`/admin/email/deliverability`) checks your SPF, DKIM and DMARC
+  records. See *Setting up email* below. While sending is off, the dashboard shows
+  a dismissible nudge here.
+- **Status** - a live health check, one page per subject:
+  - *Environment* (`/admin/status/environment`) - PHP, extensions, folders, database
+  - *Security* (`/admin/status/security`) - your two-factor state, folder permissions
+  - *Mail* (`/admin/status/mail`) - whether sending is set up, and the DNS records
+  - *Database* (`/admin/status/database`) - schema version and pending migrations
+  - *Updates* (`/admin/status/updates`) - the latest release, and *Check now*
+  - *Upgrade* (`/admin/status/upgrade`) - upload a new release and install it, or go
+    back to the previous version. See *Upgrading* above.
+  - *Monitoring* (`/admin/status/monitoring`) - the canary and each form's last delivery
+  - *Scheduled tasks* (`/admin/status/scheduled-tasks`) - whether cron is set up
 - **Account** (`/admin/account`) - your own account: change your display
   name, your email (requires your current password) and your password (current
   password plus a new one, at least 12 characters, twice; your session id is
@@ -617,9 +630,9 @@ already outranks the admin panel).
 
 ## Setting up email
 
-Open **Email** in the admin nav (`/admin/mail`) to turn a fresh install from
-"saving submissions" into "emailing them to you". The page has these parts and
-you can come back to it any time.
+Open **Email** in the admin nav to turn a fresh install from "saving submissions"
+into "emailing them to you". Steps 1 and 2 are on its *Settings* page, step 3 on
+its *Deliverability* page. You can come back to them any time.
 
 1. **Sending account (SMTP).** Enter the host, port, encryption, username and
    password your mailbox or hosting provider gives you - the same details an

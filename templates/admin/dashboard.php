@@ -60,6 +60,7 @@ use function OpenSendForm\Admin\icon;
             <?php if ($updateNotice['zip_url'] !== null): ?>
                 <a href="<?= h($updateNotice['zip_url']) ?>" rel="noopener noreferrer">Download</a>
             <?php endif; ?>
+            <?= $updateNotice['zip_url'] !== null && $updateNotice['release_url'] !== null ? '-' : '' ?>
             <?php if ($updateNotice['release_url'] !== null): ?>
                 <a href="<?= h($updateNotice['release_url']) ?>" target="_blank" rel="noopener noreferrer">Release notes</a>
             <?php endif; ?>

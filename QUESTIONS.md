@@ -533,3 +533,28 @@ would have called differently.
 3. **Existing em dashes in INSTALL.txt.** `bin/build-release.php` already had
    em dashes in the generated INSTALL.txt (against the copy rule, and not
    covered by NoEmDashTest). Left untouched as out of scope.
+
+## Sprint U1: signed releases + update notice (2026-12-21) - non-blocking
+
+1. **Security flag needs a manual rename.** `--generate-notes` names a release
+   after its tag, so no release is ever flagged as security until the maintainer
+   renames it. An install that checks before the rename shows the ordinary banner
+   until its next daily check. Should the workflow set the name itself, for
+   example from an annotated tag message?
+
+2. **A later ordinary release hides an earlier security one.** The check only sees
+   the latest release. If 0.3.1 is a security release and 0.3.2 is not, an install
+   still on 0.3.0 sees a normal, dismissible banner. Should U2 look at every
+   release newer than the installed one?
+
+3. **"Back to form" often leads to the site's front page.** Browsers' default
+   referrer policy sends only the origin across sites, so the link usually points
+   at `https://site/`, not the page with the form. Safe, and as specified. Flag if
+   the back-button text would be better when the Referer has no path.
+
+4. **Tests do not gate a release.** The tag workflow builds, signs, verifies and
+   publishes as specified, but does not run PHPUnit; it relies on CI having passed
+   on main. Flag if the release job should run the suite first.
+
+5. **Resolved from the email sprint, item 3:** the em dashes in INSTALL.txt are
+   gone.

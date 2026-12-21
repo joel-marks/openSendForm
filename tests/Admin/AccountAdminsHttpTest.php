@@ -95,6 +95,28 @@ final class AccountAdminsHttpTest extends TestCase
 
     // --- Account: email ---------------------------------------------------
 
+    public function testChangeEmailWrongPasswordSharesLoginsEmailRateLimit(): void
+    {
+        $admin = $this->createAndLogin('boss@example.com', 'The Boss'); // email bucket count=1
+        $this->rebuildApp(['RATE_LOGIN_PER_EMAIL' => '2']);
+
+        $csrf = $this->csrfFrom($this->get('/admin/account'));
+        $this->post('/admin/account/email', [
+            '_csrf' => $csrf, 'email' => 'new@example.com', 'current_password' => 'wrong-password',
+        ]); // count=2, still within the cap
+
+        $csrf = $this->csrfFrom($this->get('/admin/account'));
+        $this->post('/admin/account/email', [
+            '_csrf' => $csrf, 'email' => 'new@example.com', 'current_password' => self::PASSWORD,
+        ]); // count=3 > 2: the shared lockout refuses even the right password
+
+        self::assertSame('boss@example.com', $this->admins->findById($admin['id'])['email']);
+        self::assertStringContainsString(
+            'Too many attempts. Please try again later.',
+            (string) $this->get('/admin/account')->getBody()
+        );
+    }
+
     public function testChangeEmailRequiresCorrectCurrentPassword(): void
     {
         $admin = $this->createAndLogin('boss@example.com', 'The Boss');
@@ -163,6 +185,40 @@ final class AccountAdminsHttpTest extends TestCase
     }
 
     // --- Account: password ------------------------------------------------
+
+    public function testChangePasswordWrongPasswordSharesLoginsIpRateLimitAndBack(): void
+    {
+        $this->admins->createAdmin('other@example.com', 'Other', self::PASSWORD);
+        $admin = $this->createAndLogin('boss@example.com', 'The Boss'); // IP bucket count=1
+        $bossSession = $this->session;
+
+        $this->rebuildApp(['RATE_LOGIN_PER_IP' => '2']);
+        // A failed login for a DIFFERENT admin from the SAME IP spends the last slot.
+        $this->session = new FakeSession();
+        $this->rebuildApp(['RATE_LOGIN_PER_IP' => '2']);
+        $csrf = $this->csrfFrom($this->get('/admin/login'));
+        $login = $this->post('/admin/login', ['_csrf' => $csrf, 'email' => 'other@example.com', 'password' => 'wrong']);
+        self::assertSame(401, $login->getStatusCode());
+
+        // Back to the original admin's own session: the shared per-IP lockout
+        // now refuses changing the password, even with the right current one.
+        $this->session = $bossSession;
+        $this->rebuildApp(['RATE_LOGIN_PER_IP' => '2']);
+        $csrf = $this->csrfFrom($this->get('/admin/account'));
+        $this->post('/admin/account/password', [
+            '_csrf'            => $csrf,
+            'current_password' => self::PASSWORD,
+            'new_password'     => 'a-brand-new-strong-password',
+            'confirm_password' => 'a-brand-new-strong-password',
+        ]);
+
+        $hasher = new PasswordHasher(PASSWORD_BCRYPT);
+        self::assertTrue($hasher->verify(self::PASSWORD, $this->admins->findById($admin['id'])['password_hash']), 'unchanged');
+        self::assertStringContainsString(
+            'Too many attempts. Please try again later.',
+            (string) $this->get('/admin/account')->getBody()
+        );
+    }
 
     public function testChangePasswordRequiresCorrectCurrentPassword(): void
     {
@@ -427,6 +483,30 @@ final class AccountAdminsHttpTest extends TestCase
         self::assertNull($this->admins->findById($second['id']));
     }
 
+    public function testDeleteAdminWrongPasswordSharesLoginsEmailRateLimit(): void
+    {
+        $second = $this->admins->createAdmin('second@example.com', 'Second', self::PASSWORD);
+        $this->createAndLogin('boss@example.com', 'The Boss'); // email bucket count=1
+        $this->rebuildApp(['RATE_LOGIN_PER_EMAIL' => '2']);
+
+        $csrf = $this->csrfFrom($this->get('/admin/admins/' . $second['id'] . '/delete'));
+        $response = $this->post('/admin/admins/' . $second['id'] . '/delete', [
+            '_csrf'            => $csrf,
+            'current_password' => 'wrong-password',
+        ]);
+        self::assertSame(401, $response->getStatusCode());
+
+        // The shared lockout now refuses deletion even with the right password.
+        $csrf = $this->csrfFrom($this->get('/admin/admins/' . $second['id'] . '/delete'));
+        $response = $this->post('/admin/admins/' . $second['id'] . '/delete', [
+            '_csrf'            => $csrf,
+            'current_password' => self::PASSWORD,
+        ]);
+        self::assertSame(429, $response->getStatusCode());
+        self::assertStringContainsString('Too many attempts. Please try again later.', (string) $response->getBody());
+        self::assertNotNull($this->admins->findById($second['id']));
+    }
+
     public function testDeleteRejectsWrongPassword(): void
     {
         $second = $this->admins->createAdmin('second@example.com', 'Second', self::PASSWORD);
@@ -540,6 +620,48 @@ final class AccountAdminsHttpTest extends TestCase
 
     // --- 2FA disable gating matrix ---------------------------------------
 
+    public function testDisableTotpWrongCodeSharesLoginsTotpRateLimitPerAdminAndBack(): void
+    {
+        // loginWithTotp()'s own second-factor step already spent the first of
+        // two shared per-admin slots.
+        [$admin, $secret] = $this->loginWithTotp();
+        $this->rebuildApp(['RATE_TOTP_PER_ADMIN' => '2']);
+
+        $csrf = $this->csrfFrom($this->get('/admin/totp/setup'));
+        $response = $this->post('/admin/totp/disable', [
+            '_csrf'            => $csrf,
+            'current_password' => self::PASSWORD,
+            'code'             => '000000',
+        ]);
+        self::assertSame(401, $response->getStatusCode());
+        self::assertStringContainsString('That code is incorrect.', (string) $response->getBody());
+
+        // The shared lockout now refuses disabling even with a fresh, correct code.
+        $csrf = $this->csrfFrom($this->get('/admin/totp/setup'));
+        $response = $this->post('/admin/totp/disable', [
+            '_csrf'            => $csrf,
+            'current_password' => self::PASSWORD,
+            'code'             => $this->totp->codeAt($secret, $this->clock->now()),
+        ]);
+        self::assertSame(429, $response->getStatusCode());
+        self::assertStringContainsString('Too many attempts. Please try again later.', (string) $response->getBody());
+        self::assertSame(1, $this->admins->findById($admin['id'])['totp_enabled'], 'still enabled');
+
+        // Vice versa: the same spent bucket also blocks a FRESH login's own
+        // TOTP step for this admin.
+        $this->session = new FakeSession();
+        $this->rebuildApp(['RATE_TOTP_PER_ADMIN' => '2']);
+        $csrf = $this->csrfFrom($this->get('/admin/login'));
+        $this->post('/admin/login', ['_csrf' => $csrf, 'email' => 'boss@example.com', 'password' => self::PASSWORD]);
+        $totpPage = $this->get('/admin/totp');
+        $loginTotp = $this->post('/admin/totp', [
+            '_csrf' => $this->csrfFrom($totpPage),
+            'code'  => $this->totp->codeAt($secret, $this->clock->now()),
+        ]);
+        self::assertSame(429, $loginTotp->getStatusCode());
+        self::assertStringContainsString('Too many attempts. Please try again later.', (string) $loginTotp->getBody());
+    }
+
     public function testDisableTotpRejectsWrongPassword(): void
     {
         [$admin, $secret] = $this->loginWithTotp();
@@ -614,6 +736,42 @@ final class AccountAdminsHttpTest extends TestCase
 
         self::assertSame(401, $response->getStatusCode());
         self::assertSame(1, $this->admins->findById($admin['id'])['totp_enabled'], 'still enabled — replay refused');
+    }
+
+    // --- Recovery-codes regeneration rate limiting -------------------------
+
+    public function testRegenerateRecoveryCodesWrongPasswordSharesLoginsEmailRateLimit(): void
+    {
+        // loginWithTotp()'s own password step already spent the first of two
+        // shared email-bucket slots.
+        [$admin, $secret] = $this->loginWithTotp();
+        $this->rebuildApp(['RATE_LOGIN_PER_EMAIL' => '2']);
+
+        $csrf = $this->csrfFrom($this->get('/admin/totp/setup'));
+        $response = $this->post('/admin/totp/recovery-codes/regenerate', [
+            '_csrf'             => $csrf,
+            'current_password'  => 'wrong',
+            'code'              => $this->totp->codeAt($secret, $this->clock->now()),
+        ]);
+        self::assertSame(401, $response->getStatusCode());
+        self::assertStringContainsString('That is not your current password.', (string) $response->getBody());
+
+        // The shared lockout now refuses even a correct password.
+        $csrf = $this->csrfFrom($this->get('/admin/totp/setup'));
+        $response = $this->post('/admin/totp/recovery-codes/regenerate', [
+            '_csrf'             => $csrf,
+            'current_password'  => self::PASSWORD,
+            'code'              => $this->totp->codeAt($secret, $this->clock->now()),
+        ]);
+        self::assertSame(429, $response->getStatusCode());
+        self::assertStringContainsString('Too many attempts. Please try again later.', (string) $response->getBody());
+
+        // A fresh login attempt for this admin is refused by the same lockout.
+        $this->session = new FakeSession();
+        $this->rebuildApp(['RATE_LOGIN_PER_EMAIL' => '2']);
+        $csrf = $this->csrfFrom($this->get('/admin/login'));
+        $login = $this->post('/admin/login', ['_csrf' => $csrf, 'email' => 'boss@example.com', 'password' => self::PASSWORD]);
+        self::assertSame(429, $login->getStatusCode());
     }
 
     // --- Recovery-screen copy --------------------------------------------
@@ -751,6 +909,19 @@ final class AccountAdminsHttpTest extends TestCase
         $this->clock->advance(30);
 
         return [$admin, $secret];
+    }
+
+    /**
+     * Rebuild the app against the SAME database, session and clock but with
+     * rate-limit config overrides, so a shared-lockout cap can be set low
+     * enough to trip within a test.
+     *
+     * @param array<string, string> $config
+     */
+    private function rebuildApp(array $config = []): void
+    {
+        $cfg = Config::fromValues(['APP_ENV' => 'dev', 'APP_SECRET' => 'account-admins-secret'] + $config);
+        $this->app = AppFactory::create($cfg, $this->db, null, $this->clock, null, null, $this->session);
     }
 
     private function get(string $path): ResponseInterface

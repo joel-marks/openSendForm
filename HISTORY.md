@@ -2802,3 +2802,46 @@ and operator-approved.
   - `data-submit-once` is also on the upgrade upload and rollback forms, which use the same
     re-authentication.
   - Two open points in QUESTIONS.md (rate limit, double click without JavaScript).
+
+## 2026-12-21 - Rate limit on re-authentication (0.5.3)
+- Branch: fix/reauth-rate-limit (off main). Crash recovery: a prior session's stash/branch
+  for this task was looked for first; none existed (clean `main`, no stashes, no other local
+  branches), so there was nothing to recover or discard.
+- **Task 1, audit.** `AuthService::reauthenticate()` (password + code) is called from four
+  places: `AdminController::regenerateRecoveryCodes`, `disableTotp`, and
+  `UpgradeController::upload`, `rollback`. Auditing every `current_password` field beyond
+  that list turned up two more, confirmed by the 0.5.2 audit's own table ("Email, password
+  and admin-delete changes ask for the password only; they are not 2FA actions"):
+  `AccountController::updateEmail`, `updatePassword`, and `AdminsController::delete`. All
+  six now share login's rate limit.
+- **Task 1, implementation.** `AuthService::reauthenticate()` now hits the SAME buckets as
+  login before verifying anything: `adminlogin:ip:`/`adminlogin:email:` for the password
+  (shared with `attemptLogin()`), then, only if 2FA is on, `admintotp:admin:`/`admintotp:ip:`
+  for the code (shared with `verifyTotp()`). A new `reauthenticatePassword()` factors out
+  just the password half for the three flows that never collected a code; `reauthenticate()`
+  now calls it for its own password step rather than duplicating the buckets. Both return
+  `AuthService::RATE_LIMITED_MESSAGE` ("Too many attempts. Please try again later."), word
+  for word what login and the login TOTP step already say. The four controllers that render
+  a page with a status code map that message to 429 (401 otherwise); the account email/
+  password screen is flash + redirect either way, unchanged. Every caller now threads the
+  resolved client IP (the same `ClientIpResolver` login uses) so the bucket key matches
+  regardless of which page a client hits. No reset was added anywhere a success did not
+  already clear something pre-0.5.3 - the fixed-window counter simply expires with its
+  window, matching login's own behaviour exactly.
+- **Task 1d.** The JS-off double-click edge case on regenerate was left exactly as it was.
+- **Task 2:** `AuthServiceTest` gained 18 tests covering `reauthenticate()` and
+  `reauthenticatePassword()` directly: wrong password/code triggers the shared lockout,
+  failures on login and on re-auth add up together in both directions, both per-admin-
+  email and per-IP buckets are enforced independently, the message matches login's
+  verbatim, and a success resets nothing a login success would not already have left
+  alone. HTTP-level coverage (`UpgradeHttpTest`, `AccountAdminsHttpTest`) adds 7 more,
+  proving each real route is wired to the shared buckets end to end, including upload/
+  rollback when no upgrade has even started yet (the message is swallowed by a redirect,
+  but the hit still counts).
+- **Task 3:** version 0.5.3 (+ `VersionTest`), README rate-limit table gained a note that
+  these six actions share login's counters, QUESTIONS.md 0.5.2 item 1 closed.
+- **Test results:** full PHPUnit suite green - 1035 tests (was 1013; +22 for this sprint).
+- **Deviations / notes:**
+  - The two password-only flows (account email/password, admin delete) were NOT changed
+    to also demand a TOTP code - the task asked to share the rate limit, not to add a new
+    authentication factor where none existed. Recorded in QUESTIONS.md for the architect.

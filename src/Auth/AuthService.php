@@ -36,6 +36,9 @@ final class AuthService
     /** Verified against for unknown emails, purely to equalise timing. */
     private const DUMMY_PASSWORD = 'osf-timing-equalisation-dummy';
 
+    /** Same wording as a login/TOTP lockout, for a shared-counter re-auth refusal. */
+    public const RATE_LIMITED_MESSAGE = 'Too many attempts. Please try again later.';
+
     private AdminRepository $admins;
     private PasswordHasher $hasher;
     private TotpVerifier $totp;
@@ -217,20 +220,56 @@ final class AuthService
     }
 
     /**
+     * Ask an admin again for their current password before a sensitive
+     * action that collects no code (changing the account email or password).
+     * Returns the reason to refuse, or null when proven.
+     *
+     * Rate-limited through the SAME per-email/per-IP buckets as login, so
+     * failures here and at login add up together against one shared lockout.
+     *
+     * @param array<string, mixed> $admin
+     */
+    public function reauthenticatePassword(array $admin, mixed $password, string $ip): ?string
+    {
+        $email = strtolower((string) $admin['email']);
+
+        $ipAllowed = $this->limiter->hit('adminlogin:ip:' . $ip, $this->maxPerIp, $this->rateWindowSeconds);
+        $emailAllowed = $this->limiter->hit('adminlogin:email:' . $email, $this->maxPerEmail, $this->rateWindowSeconds);
+        if (!$ipAllowed || !$emailAllowed) {
+            return self::RATE_LIMITED_MESSAGE;
+        }
+
+        return is_string($password) && $this->hasher->verify($password, (string) $admin['password_hash'])
+            ? null
+            : 'That is not your current password.';
+    }
+
+    /**
      * Ask an admin again who they are before a sensitive action: the current
      * password, plus an authenticator code when two-factor authentication is on.
      * Returns the reason to refuse, or null when proven. The password goes first,
      * so mistyping it does not use up the code.
      *
+     * Rate-limited through the SAME buckets as login and the login TOTP step
+     * (per-admin-email/IP for the password, per-admin-id/IP for the code), so
+     * failures here and at login add up together against one shared lockout.
+     *
      * @param array<string, mixed> $admin
      */
-    public function reauthenticate(array $admin, mixed $password, mixed $code): ?string
+    public function reauthenticate(array $admin, mixed $password, mixed $code, string $ip): ?string
     {
-        if (!is_string($password) || !$this->hasher->verify($password, (string) $admin['password_hash'])) {
-            return 'That is not your current password.';
+        $denied = $this->reauthenticatePassword($admin, $password, $ip);
+        if ($denied !== null) {
+            return $denied;
         }
         if ((int) $admin['totp_enabled'] !== 1) {
             return null;
+        }
+
+        $adminAllowed = $this->limiter->hit('admintotp:admin:' . $admin['id'], $this->maxTotpPerAdmin, $this->rateWindowSeconds);
+        $totpIpAllowed = $this->limiter->hit('admintotp:ip:' . $ip, $this->maxTotpPerIp, $this->rateWindowSeconds);
+        if (!$adminAllowed || !$totpIpAllowed) {
+            return self::RATE_LIMITED_MESSAGE;
         }
 
         $check = $this->totp->verify($admin, is_string($code) ? $code : '');

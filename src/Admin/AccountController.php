@@ -8,7 +8,6 @@ use InvalidArgumentException;
 use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
-use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\SessionInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -94,9 +93,9 @@ final class AccountController
             return self::redirect($response, '/admin/account');
         }
 
-        $currentPassword = (string) ($data['current_password'] ?? '');
-        if (!self::hasher($c)->verify($currentPassword, (string) $admin['password_hash'])) {
-            self::flash($c)->error('That is not your current password.');
+        $denied = self::auth($c)->reauthenticatePassword($admin, $data['current_password'] ?? null, self::remoteIp($c, $request));
+        if ($denied !== null) {
+            self::flash($c)->error($denied);
 
             return self::redirect($response, '/admin/account');
         }
@@ -144,9 +143,9 @@ final class AccountController
             return self::redirect($response, '/admin/account');
         }
 
-        $currentPassword = (string) ($data['current_password'] ?? '');
-        if (!self::hasher($c)->verify($currentPassword, (string) $admin['password_hash'])) {
-            self::flash($c)->error('That is not your current password.');
+        $denied = self::auth($c)->reauthenticatePassword($admin, $data['current_password'] ?? null, self::remoteIp($c, $request));
+        if ($denied !== null) {
+            self::flash($c)->error($denied);
 
             return self::redirect($response, '/admin/account');
         }
@@ -221,12 +220,16 @@ final class AccountController
         return $s;
     }
 
-    private static function hasher(ContainerInterface $c): PasswordHasher
+    private static function remoteIp(ContainerInterface $c, ServerRequestInterface $request): string
     {
-        /** @var PasswordHasher $s */
-        $s = $c->get(PasswordHasher::class);
+        /** @var \OpenSendForm\Http\ClientIpResolver $resolver */
+        $resolver = $c->get(\OpenSendForm\Http\ClientIpResolver::class);
+        $forwardedFor = $request->getHeaderLine('X-Forwarded-For');
 
-        return $s;
+        return $resolver->resolve(
+            (string) ($request->getServerParams()['REMOTE_ADDR'] ?? ''),
+            $forwardedFor === '' ? null : $forwardedFor
+        );
     }
 
     private static function session(ContainerInterface $c): SessionInterface

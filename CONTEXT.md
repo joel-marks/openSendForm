@@ -1,15 +1,15 @@
 # openSendForm — current state
 
-Last updated: 2026-12-21 (fix/2fa-audit, Claude Code)
+Last updated: 2026-12-21 (fix/reauth-rate-limit, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end and release-ready as **v0.5.2**: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end and release-ready as **v0.5.3**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **New in 0.5.2:** recovery
-codes can be regenerated again (and are no longer lost), one set of rules for every 2FA flow.
-Suite: **1013 tests**. CI runs tests + a package
+with rollback, and zero-noise monitoring. **New in 0.5.3:** every password/code
+re-entry for a sensitive admin action shares login's rate limit.
+Suite: **1035 tests**. CI runs tests + a package
 build/verify on every PR/push. **MySQL does not work, see Open items.**
 
 ## Decisions locked
@@ -141,8 +141,25 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   code boxes plus a click send the form twice, and the page with the new codes is lost.
   Checked by `tests/browser/2fa-double-submit.mjs` (not in CI).
 
+## Re-authentication rate limiting (0.5.3)
+- `AuthService::reauthenticate()` (password + optional code) and the new
+  `reauthenticatePassword()` (password only) hit the SAME rate-limit buckets as login:
+  `adminlogin:ip:`/`adminlogin:email:` for the password, `admintotp:admin:`/`admintotp:ip:`
+  for the code. A failure on any of these pages and at login add up together; the message
+  (`AuthService::RATE_LIMITED_MESSAGE`) and the 15-minute window are identical to login's.
+  A success resets nothing beyond what a successful login already resets (nothing - the
+  counter just expires with its window).
+- Six flows go through one of the two methods: regenerate recovery codes, disable 2FA,
+  upgrade upload, upgrade rollback (all password+code, via `reauthenticate()`), and
+  change account email, change account password, delete another admin (password only,
+  via `reauthenticatePassword()`; none of these three ever collected a code, 2FA on or
+  off, and that did not change).
+- The four flows that already render a page with a status code answer 429 for the shared
+  lockout (matching login/TOTP's own 429), 401 otherwise. The account email/password
+  screen uses flash + redirect either way, as before, so it carries no status code.
+
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.2). Zip's
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.3). Zip's
 single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
 stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
 **The zip must stay under 1.5 MB** (verified; 0.5.1 is about 930,000 bytes): the preflight
@@ -161,5 +178,8 @@ PHPMailer translations and sodium_compat's post-quantum and namespaced code.
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
 - QUESTIONS.md, U1 and U2: MySQL, what the swap moves, release names, tests before release.
-- QUESTIONS.md, 0.5.2: no rate limit on re-authentication; double clicks without JavaScript.
+- QUESTIONS.md, 0.5.2: double clicks without JavaScript (accepted as is).
 - QUESTIONS.md, 0.5.1: update checks and GitHub's rate limit, zips over 1 MB.
+- QUESTIONS.md, 0.5.3: two password-re-entry flows found beyond the task's named list
+  (account email/password, admin delete) share only the password counters, no code; flag
+  if they should also demand one.

@@ -153,6 +153,64 @@ final class UpgradeHttpTest extends TestCase
         self::assertNull($this->fixture->upgrader()->staged());
     }
 
+    public function testUploadPasswordFailuresShareLoginsEmailRateLimit(): void
+    {
+        // Low per-email cap so the shared lockout trips fast. setUp()'s own
+        // successful login already spent the first of three shared slots.
+        $config = ['RATE_LOGIN_PER_EMAIL' => '3'];
+        $uploaderSession = $this->session;
+
+        // An anonymous session's failed LOGIN spends the second slot.
+        $this->session = new FakeSession();
+        $this->app = $this->app(null, $config);
+        $csrf = $this->csrf('/admin/login');
+        $login = $this->send('POST', '/admin/login', [
+            '_csrf' => $csrf, 'email' => 'boss@example.com', 'password' => 'wrong',
+        ]);
+        self::assertSame(401, $login->getStatusCode());
+
+        // Back to the uploader's own (already signed-in) session: a
+        // wrong-password UPLOAD re-auth spends the third and last slot.
+        $this->session = $uploaderSession;
+        $this->app = $this->app(null, $config);
+        $response = $this->upload($this->fixture->zip('1.1.0'), ['current_password' => 'wrong']);
+        self::assertSame(401, $response->getStatusCode());
+        self::assertStringContainsString('That is not your current password.', (string) $response->getBody());
+
+        // The shared lockout now refuses the upload even with the right
+        // password, with the same message and status as a locked-out login.
+        $response = $this->upload($this->fixture->zip('1.1.0'));
+        self::assertSame(429, $response->getStatusCode());
+        self::assertStringContainsString('Too many attempts. Please try again later.', (string) $response->getBody());
+        self::assertNull($this->fixture->upgrader()->staged());
+    }
+
+    public function testRollbackPasswordFailuresShareLoginsEmailRateLimitEvenBeforeAnyUpgrade(): void
+    {
+        // No upgrade has happened yet, so a bad rollback redirects away
+        // without showing an error — but it still spends a shared rate-limit
+        // slot, same as a failed login would.
+        $config = ['RATE_LOGIN_PER_EMAIL' => '2'];
+        $this->app = $this->app(null, $config);
+
+        $csrf = $this->csrf('/admin/status/upgrade');
+        $redirect = $this->send('POST', '/admin/status/upgrade/rollback', [
+            '_csrf' => $csrf, 'current_password' => 'wrong',
+        ]);
+        self::assertSame('/admin/status/upgrade', $redirect->getHeaderLine('Location'));
+
+        // setUp()'s login spent the first slot, the rollback attempt above
+        // spent the second; a fresh login now trips the shared lockout.
+        $this->session = new FakeSession();
+        $this->app = $this->app(null, $config);
+        $csrf = $this->csrf('/admin/login');
+        $login = $this->send('POST', '/admin/login', [
+            '_csrf' => $csrf, 'email' => 'boss@example.com', 'password' => ReleaseFixture::PASSWORD,
+        ]);
+        self::assertSame(429, $login->getStatusCode());
+        self::assertStringContainsString('Too many attempts. Please try again later.', (string) $login->getBody());
+    }
+
     public function testUploadingNeedsACodeWhenTwoFactorIsOn(): void
     {
         $totp = new Totp();

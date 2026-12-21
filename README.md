@@ -704,6 +704,12 @@ exactly as before.
 | `RATE_TOTP_PER_ADMIN` | `5` | Second-factor (TOTP/recovery) attempts per admin per window. |
 | `RATE_TOTP_PER_IP` | `10` | Second-factor attempts per IP per window. |
 
+Re-entering the current password or a code for a sensitive action (regenerating
+recovery codes, disabling two-factor authentication, changing the account
+email or password, deleting another admin, and the upgrade page's upload and
+rollback) shares these SAME counters with login: a failure on any of those
+pages and at login add up together, and the lockout message is identical.
+
 **Trusted proxies.**
 
 | Variable | Default | Meaning |

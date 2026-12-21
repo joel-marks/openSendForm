@@ -451,9 +451,14 @@ final class AdminController
             ], 400);
         }
 
-        $denied = self::auth($c)->reauthenticate($admin, $data['current_password'] ?? null, $data['code'] ?? null);
+        $denied = self::auth($c)->reauthenticate(
+            $admin,
+            $data['current_password'] ?? null,
+            $data['code'] ?? null,
+            self::remoteIp($c, $request)
+        );
         if ($denied !== null) {
-            return self::renderTotpManage($c, $response, $admin, ['error' => $denied], 401);
+            return self::renderTotpManage($c, $response, $admin, ['error' => $denied], self::reauthStatus($denied));
         }
 
         return self::issueRecoveryCodes($c, $response, $admin['id']);
@@ -488,9 +493,14 @@ final class AdminController
             ], 400);
         }
 
-        $denied = self::auth($c)->reauthenticate($admin, $data['current_password'] ?? null, $data['code'] ?? null);
+        $denied = self::auth($c)->reauthenticate(
+            $admin,
+            $data['current_password'] ?? null,
+            $data['code'] ?? null,
+            self::remoteIp($c, $request)
+        );
         if ($denied !== null) {
-            return self::renderTotpManage($c, $response, $admin, ['disableError' => $denied], 401);
+            return self::renderTotpManage($c, $response, $admin, ['disableError' => $denied], self::reauthStatus($denied));
         }
 
         self::admins($c)->disableTotp($admin['id']);
@@ -502,6 +512,15 @@ final class AdminController
     }
 
     // --- Shared helpers ---------------------------------------------------
+
+    /**
+     * HTTP status for a reauthenticate() refusal: 429 for a shared-lockout
+     * message (matching login/TOTP's own rate-limited response), 401 otherwise.
+     */
+    private static function reauthStatus(string $denied): int
+    {
+        return $denied === AuthService::RATE_LIMITED_MESSAGE ? 429 : 401;
+    }
 
     /**
      * Generate, persist and display a fresh set of recovery codes.

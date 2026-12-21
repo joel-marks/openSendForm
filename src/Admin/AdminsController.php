@@ -8,7 +8,6 @@ use InvalidArgumentException;
 use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
-use OpenSendForm\Auth\PasswordHasher;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -261,9 +260,9 @@ final class AdminsController
             return self::redirect($response, '/admin/admins');
         }
 
-        $password = (string) ($data['current_password'] ?? '');
-        if (!self::hasher($c)->verify($password, (string) $admin['password_hash'])) {
-            return self::renderDeleteConfirm($c, $response, $target, 'That is not your current password.', 401);
+        $denied = self::auth($c)->reauthenticatePassword($admin, $data['current_password'] ?? null, self::remoteIp($c, $request));
+        if ($denied !== null) {
+            return self::renderDeleteConfirm($c, $response, $target, $denied, self::reauthStatus($denied));
         }
 
         self::admins($c)->deleteAdmin($id);
@@ -341,12 +340,26 @@ final class AdminsController
         return $s;
     }
 
-    private static function hasher(ContainerInterface $c): PasswordHasher
+    /**
+     * HTTP status for a reauthenticatePassword() refusal: 429 for a
+     * shared-lockout message (matching login's own rate-limited response),
+     * 401 otherwise.
+     */
+    private static function reauthStatus(string $denied): int
     {
-        /** @var PasswordHasher $s */
-        $s = $c->get(PasswordHasher::class);
+        return $denied === AuthService::RATE_LIMITED_MESSAGE ? 429 : 401;
+    }
 
-        return $s;
+    private static function remoteIp(ContainerInterface $c, ServerRequestInterface $request): string
+    {
+        /** @var \OpenSendForm\Http\ClientIpResolver $resolver */
+        $resolver = $c->get(\OpenSendForm\Http\ClientIpResolver::class);
+        $forwardedFor = $request->getHeaderLine('X-Forwarded-For');
+
+        return $resolver->resolve(
+            (string) ($request->getServerParams()['REMOTE_ADDR'] ?? ''),
+            $forwardedFor === '' ? null : $forwardedFor
+        );
     }
 
     private static function flash(ContainerInterface $c): Flash

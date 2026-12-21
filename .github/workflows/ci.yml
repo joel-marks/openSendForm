@@ -21,7 +21,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: pdo_sqlite
+          extensions: pdo_sqlite, sodium
           coverage: none
         env:
           XDEBUG_MODE: off
@@ -46,8 +46,8 @@ jobs:
 
   # Build the release zip and verify its contents on every PR/push. Runs the
   # real bin/build-release.php + bin/verify-release.php and uploads the zip as a
-  # downloadable workflow artifact so a maintainer can grab it for a manual
-  # GitHub Release (release automation is a later increment). PHP 8.1 only — the
+  # downloadable workflow artifact for testing. Signed releases are published by
+  # release.yml when a version tag is pushed. PHP 8.1 only — the
   # minimum supported version — since the artefact is the same on any leg.
   package:
     runs-on: ubuntu-latest
@@ -62,7 +62,7 @@ jobs:
         with:
           php-version: '8.1'
           # zip: the build/verify scripts use ZipArchive when it is available.
-          extensions: pdo_sqlite, zip
+          extensions: pdo_sqlite, zip, sodium
           coverage: none
         env:
           XDEBUG_MODE: off

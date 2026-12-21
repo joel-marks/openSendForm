@@ -276,8 +276,8 @@ final class Config
             // reminder banner until confirmed or until a monitor run is seen).
             'CRON_SETUP'                 => '',
 
-            // Daily "is there a newer release?" check against GitHub, run from
-            // the monitor:run cron. When off, nothing is ever fetched.
+            // "Is there a newer release?" check against GitHub, run from the
+            // monitor:run cron and when the Updates or Upgrade page is opened. When off, nothing is ever fetched.
             'UPDATE_CHECK_ENABLED'       => 'true',
             // The GitHub repository (owner/name) whose releases are checked.
             'UPDATE_REPO'                => 'joel-marks/openSendForm',
@@ -580,6 +580,17 @@ final class Config
     public function monitorBaseUrl(): string
     {
         return rtrim(trim($this->get('MONITOR_BASE_URL')), '/');
+    }
+
+    /**
+     * This installation's own host name, from MONITOR_BASE_URL. Null when that is
+     * not a usable URL.
+     */
+    public function hostName(): ?string
+    {
+        $host = parse_url($this->monitorBaseUrl(), PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? $host : null;
     }
 
     /**

@@ -18,7 +18,7 @@ final class MessageBuilderTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->builder = new MessageBuilder();
+        $this->builder = new MessageBuilder('forms.example.net');
     }
 
     // --- Subject ----------------------------------------------------------
@@ -100,7 +100,8 @@ final class MessageBuilderTest extends TestCase
             . "----\n"
             . "Site: https://example.com\n"
             . "Received: 21 December 2026, 14:05 UTC\n"
-            . "Sent via openSendForm (https://opensendform.com)\n",
+            . "Relayed by forms.example.net\n"
+            . "Powered by openSendForm (https://opensendform.com)\n",
             $message->textBody()
         );
     }
@@ -119,7 +120,7 @@ final class MessageBuilderTest extends TestCase
         self::assertStringContainsString("one<br />\ntwo", $html);
         self::assertStringContainsString('Received: 21 December 2026, 14:05 UTC', $html);
         self::assertStringContainsString(
-            '>Site: https://example.com<br>Received: 21 December 2026, 14:05 UTC<br>Sent via '
+            '>Site: https://example.com<br>Received: 21 December 2026, 14:05 UTC<br>Relayed by forms.example.net<br>Powered by '
             . '<a href="https://opensendform.com" style="color:#4b5563;text-decoration:underline;">openSendForm</a></p>',
             $html
         );
@@ -130,10 +131,10 @@ final class MessageBuilderTest extends TestCase
 
     public function testFooterWithNothingButTheProjectLink(): void
     {
-        $message = $this->builder->build(['name' => 'Contact'], ['message' => 'Hi']);
+        $message = (new MessageBuilder())->build(['name' => 'Contact'], ['message' => 'Hi']);
 
-        self::assertMatchesRegularExpression('~<p [^>]*>Sent via <a ~', $message->htmlBody());
-        self::assertStringEndsWith("\n\n----\nSent via openSendForm (https://opensendform.com)\n", $message->textBody());
+        self::assertMatchesRegularExpression('~<p [^>]*>Powered by <a ~', $message->htmlBody());
+        self::assertStringEndsWith("\n\n----\nPowered by openSendForm (https://opensendform.com)\n", $message->textBody());
     }
 
     public function testHtmlPartLoadsNothingExternalAndUsesOnlyHexColours(): void

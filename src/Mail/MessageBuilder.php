@@ -39,7 +39,10 @@ final class MessageBuilder
 
     private string $template;
 
-    public function __construct(?string $template = null)
+    /**
+     * @param string|null $host This installation's host name, for the footer.
+     */
+    public function __construct(private ?string $host = null, ?string $template = null)
     {
         $this->template = $template ?? dirname(__DIR__, 2) . '/templates/email/notification.php';
     }
@@ -109,6 +112,10 @@ final class MessageBuilder
             $footer[] = 'Spam check: passed (Cloudflare Turnstile)';
         }
 
+        if ($this->host !== null) {
+            $footer[] = 'Relayed by ' . $this->truncate($this->sanitiseHeaderText($this->host), self::NAME_CAP);
+        }
+
         return [
             'heading'    => $name === '' ? 'New message' : 'New message from ' . $name,
             'rows'       => $rows,
@@ -138,7 +145,7 @@ final class MessageBuilder
         if ($view['reply'] !== null) {
             $blocks[] = 'Reply to this email to respond to ' . $view['reply'];
         }
-        $footer = [...$view['footer'], 'Sent via openSendForm (' . $view['projectUrl'] . ')'];
+        $footer = [...$view['footer'], 'Powered by openSendForm (' . $view['projectUrl'] . ')'];
         $blocks[] = "----\n" . implode("\n", $footer);
 
         return implode("\n\n", $blocks) . "\n";

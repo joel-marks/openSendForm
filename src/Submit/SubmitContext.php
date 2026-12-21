@@ -27,6 +27,21 @@ final class SubmitContext
      */
     public const FIELD_MONITOR = '_osf_monitor';
 
+    /**
+     * Fields the Cloudflare widget injects into the form itself
+     * (g-recaptcha-response in its reCAPTCHA compatibility mode). They carry
+     * the challenge token, so they are treated like _osf_* fields: available
+     * to the Turnstile stage, never stored or emailed as content.
+     */
+    public const WIDGET_FIELDS = ['cf-turnstile-response', 'g-recaptcha-response'];
+
+    /**
+     * Server-set key added to the stored content when Turnstile positively
+     * verified the submission, so a later (retried) email can say so. A
+     * submitter cannot forge it: every _osf_* input is stripped first.
+     */
+    public const META_TURNSTILE_VERIFIED = '_osf_turnstile_verified';
+
     public ServerRequestInterface $request;
 
     /** Raw request body, read once for size checks and parsing. */
@@ -45,7 +60,7 @@ final class SubmitContext
     public array $fields = [];
 
     /**
-     * User fields only — reserved _osf_* keys removed (set by the field
+     * User fields only — reserved _osf_* and widget keys removed (set by the field
      * hygiene stage). This is what gets serialised and stored.
      *
      * @var array<string, string>
@@ -58,8 +73,11 @@ final class SubmitContext
     public ?string $token = null;
     public ?string $honeypot = null;
 
-    /** The Turnstile client token (reserved field _osf_cf), if supplied. */
+    /** The Turnstile client token (_osf_cf or a widget field), if supplied. */
     public ?string $turnstileToken = null;
+
+    /** True only when Cloudflare positively verified the token. */
+    public bool $turnstileVerified = false;
 
     /**
      * The value of the reserved _osf_monitor field, if supplied. The store

@@ -57,7 +57,10 @@ final class TurnstileStage implements Stage
             return SubmitOutcome::error(400, 'turnstile_failed', 'The Turnstile challenge could not be verified. Please try again.');
         }
 
-        // VALID or UNAVAILABLE: proceed (fail open on UNAVAILABLE).
+        // VALID or UNAVAILABLE: proceed (fail open on UNAVAILABLE). Only a
+        // positive answer counts as a passed spam check.
+        $context->turnstileVerified = $result === TurnstileResult::VALID;
+
         return null;
     }
 }

@@ -63,6 +63,7 @@ final class FieldHygieneStage implements Stage
         $context->honeypot = $strings[SubmitContext::FIELD_HONEYPOT] ?? null;
         $context->turnstileToken = $this->turnstileToken($strings);
         $context->monitorSecret = $strings[SubmitContext::FIELD_MONITOR] ?? null;
+        $context->monitorStamp = $strings[SubmitContext::FIELD_MONITOR_STAMP] ?? null;
 
         $user = [];
         foreach ($strings as $name => $string) {

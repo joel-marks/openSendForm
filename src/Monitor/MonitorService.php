@@ -10,6 +10,7 @@ use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Install\ConfigWriter;
 use OpenSendForm\Mail\MailerInterface;
+use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Submission\SubmissionRepository;
 use Throwable;
 
@@ -301,6 +302,8 @@ final class MonitorService
         $fields = [
             \OpenSendForm\Submit\SubmitContext::FIELD_TOKEN   => $token,
             \OpenSendForm\Submit\SubmitContext::FIELD_MONITOR => $secret,
+            // Lets the probe through Turnstile, which it cannot solve.
+            \OpenSendForm\Submit\SubmitContext::FIELD_MONITOR_STAMP => MonitorStamp::issue($secret, $formKey, $this->clock->now()),
             'email'   => (string) $form['recipient_email'],
             'message' => self::MARKER . ' Synthetic end-to-end delivery check at '
                 . gmdate('Y-m-d H:i:s', $this->clock->now()) . ' UTC. Delivered to the service '

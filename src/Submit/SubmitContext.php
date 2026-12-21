@@ -26,6 +26,8 @@ final class SubmitContext
      * an exact match, records the submission as synthetic.
      */
     public const FIELD_MONITOR = '_osf_monitor';
+    /** The canary's one-time signed stamp; see Security\MonitorStamp. */
+    public const FIELD_MONITOR_STAMP = '_osf_monitor_stamp';
 
     /**
      * Fields the Cloudflare widget injects into the form itself
@@ -85,6 +87,12 @@ final class SubmitContext
      * stored row is synthetic; it never affects any earlier stage.
      */
     public ?string $monitorSecret = null;
+
+    /** The value of the reserved _osf_monitor_stamp field, if supplied. */
+    public ?string $monitorStamp = null;
+
+    /** True once the Turnstile stage has accepted the monitor stamp. */
+    public bool $monitorStamped = false;
 
     /**
      * The looked-up, active form (set by the form-lookup stage).

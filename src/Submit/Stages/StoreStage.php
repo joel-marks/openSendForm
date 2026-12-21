@@ -65,11 +65,15 @@ final class StoreStage implements Stage
     }
 
     /**
-     * True only when a non-empty MONITOR_SECRET is configured AND the request's
+     * True for a stamp the Turnstile stage accepted; otherwise only when a non-empty MONITOR_SECRET is configured AND the request's
      * reserved marker matches it exactly (constant-time compare).
      */
     private function isSynthetic(SubmitContext $context): bool
     {
+        if ($context->monitorStamped) {
+            return true;
+        }
+
         if ($this->monitorSecret === '' || $context->monitorSecret === null) {
             return false;
         }

@@ -2572,3 +2572,17 @@ and operator-approved.
     the existing `token_expired` retry lost messages. It now waits 4 seconds.
   - Found, not fixed: MySQL installs have never worked (QUESTIONS.md).
   - No composer dependencies.
+
+## 2026-12-21 - Canary through Turnstile (0.4.1, PARTIAL: Task 1 of 4)
+- Branch: fix/canary-turnstile-backup-prune (off main). Session cut short by a
+  usage limit; not merged, not released.
+- **Root cause:** not a missing or late secret. `MONITOR_SECRET` was only ever read
+  by the store stage, to mark the row synthetic; `TurnstileStage` had no knowledge of
+  the canary, so on a Turnstile form every probe got `turnstile_required`. No test
+  ran the canary against a Turnstile form.
+- **Task 1:** `Security\MonitorStamp`, a one-time HMAC stamp sent as
+  `_osf_monitor_stamp`. A valid one skips only the Turnstile stage and marks the
+  submission synthetic. Used nonces are kept in `rate_counters`, so no migration.
+- **Test results:** full PHPUnit suite green - 863 tests, 5206 assertions.
+- **Not done:** Task 2 (quiet cron), Task 3 (backup pruning), Task 4 (version, README,
+  INSTALL.txt), PR, merge, tag and release.

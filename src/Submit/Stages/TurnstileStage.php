@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Submit\Stages;
 
+use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Submit\Stage;
 use OpenSendForm\Submit\SubmitContext;
 use OpenSendForm\Submit\SubmitOutcome;
@@ -24,12 +25,16 @@ use OpenSendForm\Turnstile\TurnstileVerifierInterface;
  *  - a VALID token, or an UNAVAILABLE verify call (unreachable/timeout/
  *    malformed), lets the submission proceed — the fail-open policy, since
  *    the other defences remain in force.
+ *
+ * The one exception is the server's own canary, which cannot solve a challenge: a
+ * valid monitor stamp skips this stage (and only this one) and marks the
+ * submission synthetic. Any other stamp is ignored.
  */
 final class TurnstileStage implements Stage
 {
     private TurnstileVerifierInterface $verifier;
 
-    public function __construct(TurnstileVerifierInterface $verifier)
+    public function __construct(TurnstileVerifierInterface $verifier, private ?MonitorStamp $stamps = null)
     {
         $this->verifier = $verifier;
     }
@@ -37,6 +42,12 @@ final class TurnstileStage implements Stage
     public function process(SubmitContext $context): ?SubmitOutcome
     {
         $form = $context->form ?? [];
+        if ($this->stamps?->consume($context->monitorStamp, (string) ($form['form_key'] ?? ''))) {
+            $context->monitorStamped = true;
+
+            return null;
+        }
+
         $sitekey = (string) ($form['turnstile_sitekey'] ?? '');
         $secret = (string) ($form['turnstile_secret'] ?? '');
 

@@ -40,6 +40,7 @@ use OpenSendForm\Mail\SystemDnsResolver;
 use OpenSendForm\Monitor\CurlHttpClient;
 use OpenSendForm\Monitor\HttpClient;
 use OpenSendForm\RateLimit\RateLimiter;
+use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Security\SubmitToken;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Submission\SubmissionRepository;
@@ -247,7 +248,7 @@ final class AppFactory
 
         $container->set(
             SubmitPipeline::class,
-            SubmitPipeline::create($config, $forms, $limiter, $tokens, $dns, $submissions, $delivery, $turnstile)
+            SubmitPipeline::create($config, $forms, $limiter, $tokens, $dns, $submissions, $delivery, $turnstile, new MonitorStamp($db, $clock, $config->monitorSecret()))
         );
 
         // Admin authentication stack.

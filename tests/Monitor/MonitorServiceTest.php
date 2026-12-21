@@ -108,6 +108,19 @@ final class MonitorServiceTest extends TestCase
         self::assertSame(0, $alerts->callCount());
     }
 
+    public function testCanaryPassesOnATurnstileForm(): void
+    {
+        $this->db->execute(
+            'UPDATE forms SET turnstile_sitekey = :k, turnstile_secret = :s WHERE id = :id',
+            ['k' => '0xSITE', 's' => '0xSECRET', 'id' => $this->canaryId]
+        );
+        $delivery = new FakeMailer();
+        $summary = $this->monitor($delivery, new FakeMailer())->run();
+
+        self::assertTrue($summary['canary_ok'], (string) $summary['canary_detail']);
+        self::assertSame(self::FROM_ADDRESS, $delivery->lastCall()['to']);
+    }
+
     public function testCanaryNeverDeliversToAnyFormRecipient(): void
     {
         // Two active forms with distinct recipients; whichever is the canary,

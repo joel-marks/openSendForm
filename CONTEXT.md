@@ -152,6 +152,9 @@ stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
 - Docs site links (opensendform.com/guides/...) are permanent; the site is not live.
 
 ## Open items
+- **0.4.1 is IN PROGRESS** on fix/canary-turnstile-backup-prune. Done: the canary passes
+  Turnstile forms with a one-time signed stamp (`Security\MonitorStamp`). Not started:
+  quiet cron on repeated failures, keeping only 3 backups, version bump and docs.
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
 - The signing secret is set and the release workflow is proven (v0.3.0).

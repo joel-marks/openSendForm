@@ -54,6 +54,7 @@ final class ReleasePackage
         }
 
         try {
+            $this->refuseSourceArchive($zip);
             $entries = $this->entries($zip);
             $manifest = $this->signedManifest($zip, $entries);
             $this->checkContents($entries, $manifest);
@@ -66,6 +67,35 @@ final class ReleasePackage
         $this->checkRelease($destination . '/' . self::FOLDER, $manifest);
 
         return $manifest;
+    }
+
+    /**
+     * GitHub offers a "Source code (zip)" beside every release, and it is an easy
+     * one to pick by mistake: the repository in a <repo>-<version>/ folder, with
+     * no vendor/ and no manifest.
+     */
+    private function refuseSourceArchive(ZipArchive $zip): void
+    {
+        $folder = null;
+        for ($i = 0; $i < min($zip->numFiles, self::MAX_ENTRIES); $i++) {
+            $parts = explode('/', (string) $zip->getNameIndex($i), 3);
+            $folder ??= $parts[0];
+            if ($parts[0] !== $folder || $folder === self::FOLDER
+                || in_array($parts[1] ?? '', ['vendor', ReleaseManifest::FILE], true)) {
+                return;
+            }
+        }
+        if ($folder === null || $zip->locateName($folder . '/src/Version.php') === false) {
+            return;
+        }
+
+        // Name the file to get instead, unless that would be no upgrade either.
+        $version = preg_match('/-v?(\d+\.\d+\.\d+)$/D', $folder, $m) === 1
+            && version_compare($m[1], $this->installed, '>') ? $m[1] : 'X.Y.Z';
+
+        throw new UpgradeException(
+            "This is GitHub's 'Source code' download, not the release. Download osf-php-v{$version}.zip instead."
+        );
     }
 
     /**

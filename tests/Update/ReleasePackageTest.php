@@ -128,6 +128,52 @@ final class ReleasePackageTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider sourceArchives
+     */
+    public function testGithubsSourceArchiveIsNamedAsSuch(string $folder, string $file): void
+    {
+        $path = $this->fixture->base . '/source.zip';
+        $zip = new ZipArchive();
+        $zip->open($path, ZipArchive::CREATE);
+        $zip->addEmptyDir($folder);
+        foreach (['.github/workflows/ci.yml', 'composer.json', 'public/assets/vendor/qrcode.js', 'src/Version.php'] as $name) {
+            $zip->addFromString($folder . '/' . $name, 'x');
+        }
+        $zip->close();
+
+        $this->expectException(UpgradeException::class);
+        $this->expectExceptionMessage(
+            "This is GitHub's 'Source code' download, not the release. Download {$file} instead."
+        );
+        $this->fixture->upgrader()->stage($path);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function sourceArchives(): array
+    {
+        return [
+            'tag'            => ['openSendForm-1.1.0', 'osf-php-v1.1.0.zip'],
+            'branch'         => ['openSendForm-main', 'osf-php-vX.Y.Z.zip'],
+            'not an upgrade' => ['openSendForm-1.0.0', 'osf-php-vX.Y.Z.zip'],
+        ];
+    }
+
+    public function testSomeOtherZipIsNotCalledASourceArchive(): void
+    {
+        $path = $this->fixture->base . '/photos.zip';
+        $zip = new ZipArchive();
+        $zip->open($path, ZipArchive::CREATE);
+        $zip->addFromString('photos-1.1.0/cat.jpg', 'x');
+        $zip->close();
+
+        $this->expectException(UpgradeException::class);
+        $this->expectExceptionMessage('not an openSendForm release');
+        $this->fixture->upgrader()->stage($path);
+    }
+
     public function testAFileChangedAfterTheCheckStopsTheStart(): void
     {
         $upgrader = $this->fixture->upgrader();

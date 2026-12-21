@@ -10,6 +10,7 @@ use OpenSendForm\Tests\Support\FakeProbe;
 use OpenSendForm\Tests\Support\FakeSession;
 use OpenSendForm\Tests\Support\ReleaseFixture;
 use OpenSendForm\Update\UpgradePreflight;
+use OpenSendForm\Version;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Slim\App;
@@ -240,6 +241,38 @@ final class UpgradeHttpTest extends TestCase
 
         $this->post('/admin/upgrade/start', ['backup_acknowledged' => '1'], '/admin/upgrade/confirm');
         self::assertSame('mysql', $this->fixture->upgrader()->state()['database'] ?? null);
+    }
+
+    public function testTheDownloadStepNamesTheFile(): void
+    {
+        $sourceWarning = "Do not use the 'Source code' downloads on GitHub.";
+        $page = $this->get('/admin/upgrade');
+        self::assertStringContainsString('releases page</a>', $page);
+        self::assertStringContainsString($sourceWarning, $page);
+
+        $zipUrl = 'https://github.com/joel-marks/openSendForm/releases/download/v99.0.0/osf-php-v99.0.0.zip';
+        $this->knownRelease(['latest_version' => '99.0.0', 'zip_url' => $zipUrl]);
+        $page = $this->get('/admin/upgrade');
+        self::assertStringContainsString('<code>osf-php-v99.0.0.zip</code>', $page);
+        self::assertMatchesRegularExpression('~<a href="' . preg_quote($zipUrl, '~') . '" role="button"~', $page);
+        self::assertStringContainsString($sourceWarning, $page);
+        self::assertStringNotContainsString('releases page</a>', $page);
+        self::assertStringNotContainsString('already have this version', $page);
+
+        $this->knownRelease(['latest_version' => Version::STRING, 'zip_url' => $zipUrl]);
+        self::assertStringContainsString('already have this version', $this->get('/admin/upgrade'));
+
+        // Left over from before an upgrade, so of no use.
+        $this->knownRelease(['latest_version' => '0.0.1', 'zip_url' => $zipUrl]);
+        self::assertStringContainsString('releases page</a>', $this->get('/admin/upgrade'));
+    }
+
+    /**
+     * @param array<string, string> $state
+     */
+    private function knownRelease(array $state): void
+    {
+        file_put_contents($this->fixture->paths->updateCheckPath(), json_encode($state));
     }
 
     public function testStatusLinksHere(): void

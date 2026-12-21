@@ -66,14 +66,27 @@ $badge = [
 
 <section>
     <h2>2. Download the release</h2>
-    <p>
-        <?php if ($updates['zip_url'] !== null && version_compare((string) $updates['latest_version'], $installed, '>')): ?>
-            <a href="<?= h((string) $updates['zip_url']) ?>" rel="noopener noreferrer">Download openSendForm <?= h((string) $updates['latest_version']) ?></a>
+    <?php
+    // A result older than the installed version is left over from before an upgrade.
+    $latest = $updates['latest_version'];
+    $latest = $latest !== null && version_compare($latest, $installed, '>=') ? $latest : null;
+    ?>
+    <?php if ($latest !== null): ?>
+        <p>The file you need is <code>osf-php-v<?= h($latest) ?>.zip</code>.
+            <?= $latest === $installed ? 'You already have this version, so there is nothing to upgrade right now.' : '' ?></p>
+        <?php if ($updates['zip_url'] !== null): ?>
+            <p><a href="<?= h($updates['zip_url']) ?>" role="button" class="<?= $latest === $installed ? 'secondary' : '' ?>"
+                  rel="noopener noreferrer"><?= icon('download') ?> Download osf-php-v<?= h($latest) ?>.zip</a></p>
         <?php else: ?>
-            Get the newest <code>osf-php-v...zip</code> from the
-            <a href="<?= h($releasesUrl) ?>" target="_blank" rel="noopener noreferrer">releases page</a>
+            <p>Get it from the <a href="<?= h($updates['release_url'] ?? $releasesUrl) ?>" target="_blank" rel="noopener noreferrer">release page</a>.</p>
         <?php endif; ?>
-        and save it on your computer. Do not unzip it. If your browser unzips
+    <?php else: ?>
+        <p>Get the newest <code>osf-php-vX.Y.Z.zip</code> from the
+            <a href="<?= h($releasesUrl) ?>" target="_blank" rel="noopener noreferrer">releases page</a>.</p>
+    <?php endif; ?>
+    <p><strong>Do not use the 'Source code' downloads on GitHub.</strong></p>
+    <p>
+        Save the file on your computer. Do not unzip it. If your browser unzips
         downloads by itself (Safari does), turn that off or use another browser.
     </p>
 </section>

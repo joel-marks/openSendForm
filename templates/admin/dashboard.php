@@ -11,6 +11,7 @@ use function OpenSendForm\Admin\icon;
  * @var int   $failedCount
  * @var int   $deadCount
  * @var bool  $totpEnabled
+ * @var array{version:string, installed:string, zip_url:?string, release_url:?string, security:bool}|null $updateNotice
  * @var array<int, array<string, mixed>> $recent
  */
 ?>
@@ -42,6 +43,36 @@ use function OpenSendForm\Admin\icon;
         <?= count($names) === 1 ? 'form' : 'forms' ?> <?= implode(', ', $names) ?>.
         See the <a href="/admin/status">Status</a> tab, or
         <code>bin/osf monitor:status</code>, for detail.</span>
+    </div>
+<?php endif; ?>
+
+<?php if (($updateNotice ?? null) !== null): ?>
+    <?php /* A newer release exists. Dismissible per version, except a security
+             release, which stays until it is installed. */ ?>
+    <div class="osf-flash <?= $updateNotice['security'] ? 'osf-flash--error' : 'osf-flash--info' ?> osf-nudge" role="<?= $updateNotice['security'] ? 'alert' : 'note' ?>">
+        <span>
+            <?= icon($updateNotice['security'] ? 'alert-triangle' : 'info') ?>
+            <strong>openSendForm <?= h($updateNotice['version']) ?> is available</strong>
+            (you have <?= h($updateNotice['installed']) ?>).
+            <?php if ($updateNotice['security']): ?>
+                This release fixes a security problem - please update soon.
+            <?php endif; ?>
+            <?php if ($updateNotice['zip_url'] !== null): ?>
+                <a href="<?= h($updateNotice['zip_url']) ?>" rel="noopener noreferrer">Download</a>
+            <?php endif; ?>
+            <?php if ($updateNotice['release_url'] !== null): ?>
+                <a href="<?= h($updateNotice['release_url']) ?>" target="_blank" rel="noopener noreferrer">Release notes</a>
+            <?php endif; ?>
+        </span>
+        <?php if (!$updateNotice['security']): ?>
+            <form method="post" action="/admin/update/dismiss" class="osf-inline-form">
+                <input type="hidden" name="_csrf" value="<?= h($csrf ?? '') ?>">
+                <input type="hidden" name="version" value="<?= h($updateNotice['version']) ?>">
+                <button type="submit" class="secondary outline osf-btn-sm" aria-label="Dismiss">
+                    <?= icon('x') ?>
+                </button>
+            </form>
+        <?php endif; ?>
     </div>
 <?php endif; ?>
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenSendForm\Admin;
 
 use OpenSendForm\Auth\AuthService;
+use OpenSendForm\Auth\Csrf;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Install\Paths;
@@ -14,6 +15,8 @@ use OpenSendForm\Mail\DeliverabilityChecker;
 use OpenSendForm\Monitor\MonitorRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
+use OpenSendForm\Update\UpdateChecker;
+use OpenSendForm\Version;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -27,7 +30,8 @@ use Psr\Http\Message\ServerRequestInterface;
  * the operational state (versions, pending migrations, monitor last-run and
  * cron setup).
  *
- * Read-only: it probes and shapes, and writes nothing.
+ * Viewing is read-only: it probes and shapes, and writes nothing. The one action
+ * is "Check now", which asks GitHub for the latest release.
  */
 final class StatusController
 {
@@ -73,7 +77,57 @@ final class StatusController
             'title'    => 'Status',
             'status'   => $status,
             'selector' => $status['mail']['selector'],
+            'updates'  => self::updates($c)->state() + [
+                'enabled'   => self::updates($c)->enabled(),
+                'available' => self::updates($c)->updateAvailable(),
+                'installed' => Version::STRING,
+            ],
         ], 'status');
+    }
+
+    /**
+     * POST /admin/status/update-check — the "Check now" button.
+     */
+    public static function checkForUpdate(
+        ContainerInterface $c,
+        ServerRequestInterface $request,
+        ResponseInterface $response
+    ): ResponseInterface {
+        /** @var Csrf $csrf */
+        $csrf = $c->get(Csrf::class);
+        /** @var Flash $flash */
+        $flash = $c->get(Flash::class);
+        $data = $request->getParsedBody();
+        $token = is_array($data) ? ($data['_csrf'] ?? null) : null;
+
+        if (!$csrf->validate(is_string($token) ? $token : null)) {
+            $flash->error('Your session expired. Please try again.');
+
+            return self::redirect($response, '/admin/status');
+        }
+
+        $updates = self::updates($c);
+        if (!$updates->enabled()) {
+            $flash->error('Update checks are turned off (UPDATE_CHECK_ENABLED).');
+        } elseif (!$updates->check()) {
+            $flash->error('Could not check for updates: the var folder is not writable.');
+        } elseif ($updates->state()['last_error'] !== null) {
+            $flash->error('Could not check for updates. See "Last error" under Updates.');
+        } elseif ($updates->updateAvailable()) {
+            $flash->success('openSendForm ' . $updates->state()['latest_version'] . ' is available.');
+        } else {
+            $flash->success('No newer release found.');
+        }
+
+        return self::redirect($response, '/admin/status');
+    }
+
+    private static function updates(ContainerInterface $c): UpdateChecker
+    {
+        /** @var UpdateChecker $s */
+        $s = $c->get(UpdateChecker::class);
+
+        return $s;
     }
 
     /**

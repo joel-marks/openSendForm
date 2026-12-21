@@ -112,6 +112,39 @@ final class CliMonitorTest extends TestCase
         self::assertStringContainsString('runtime:', $result['stdout']);
     }
 
+    public function testRunIncludesTheUpdateCheckSilently(): void
+    {
+        // An unusable repo name fails before any request, so this proves the
+        // wiring (attempted, recorded, silent, exit 0) without the network.
+        $result = $this->osf(['monitor:run', '--quiet'], [
+            'UPDATE_CHECK_ENABLED' => 'true',
+            'UPDATE_REPO'          => 'not a repo',
+        ]);
+
+        self::assertSame([0, '', ''], [$result['code'], $result['stdout'], $result['stderr']]);
+        $cache = json_decode((string) file_get_contents($this->base . '/var/update-check.json'), true);
+        self::assertStringContainsString('UPDATE_REPO', $cache['last_error']);
+        self::assertNotNull($cache['checked_at']);
+    }
+
+    public function testRunLeavesUpdatesAloneWhenDisabled(): void
+    {
+        $this->osf(['monitor:run']);
+
+        self::assertFileDoesNotExist($this->base . '/var/update-check.json');
+    }
+
+    public function testUpdateCheckCommandReportsFailureAndDisabledState(): void
+    {
+        $failed = $this->osf(['update:check'], ['UPDATE_CHECK_ENABLED' => '1', 'UPDATE_REPO' => 'not a repo']);
+        self::assertSame(1, $failed['code']);
+        self::assertStringContainsString('Could not check for updates', $failed['stderr']);
+
+        $disabled = $this->osf(['update:check']);
+        self::assertSame(0, $disabled['code']);
+        self::assertStringContainsString('turned off', $disabled['stdout']);
+    }
+
     private function markInstalled(): void
     {
         file_put_contents(
@@ -125,10 +158,11 @@ final class CliMonitorTest extends TestCase
     }
 
     /**
-     * @param array<int, string> $args
+     * @param array<int, string>    $args
+     * @param array<string, string> $extraEnv
      * @return array{code:int, stdout:string, stderr:string}
      */
-    private function osf(array $args): array
+    private function osf(array $args, array $extraEnv = []): array
     {
         $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($this->osf);
         foreach ($args as $arg) {
@@ -140,6 +174,9 @@ final class CliMonitorTest extends TestCase
         $env = getenv();
         $env['OSF_BASE_DIR'] = $this->base;
         $env['XDEBUG_MODE'] = 'off';
+        // Never contact GitHub from the test suite.
+        $env['UPDATE_CHECK_ENABLED'] = 'false';
+        $env = $extraEnv + $env;
 
         $process = proc_open($cmd, $descriptors, $pipes, null, $env);
         self::assertIsResource($process);

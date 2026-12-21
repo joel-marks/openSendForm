@@ -272,6 +272,8 @@ final class AdminController
             'showMailNudge' => !$mailEnabled && !$mailNudgeDismissed,
             'showCronBanner' => $showCronBanner,
             'pendingMigrations' => $pendingMigrations,
+            // Reads the cached answer only; a page view never contacts GitHub.
+            'updateNotice' => $c->get(\OpenSendForm\Update\UpdateChecker::class)->notice(),
             'activeForms'  => $forms->countActive(),
             'todayCount'   => $schemaCurrent ? $submissions->countSince($todayStart) : 0,
             'failedCount'  => $schemaCurrent ? $submissions->countByStatus('failed') : 0,
@@ -311,6 +313,26 @@ final class AdminController
         $data = self::formData($request);
         if (self::csrf($c)->validate($data['_csrf'] ?? null)) {
             self::session($c)->set(self::SESSION_MAIL_NUDGE_DISMISSED, true);
+        }
+
+        return self::redirect($response, '/admin');
+    }
+
+    /**
+     * POST /admin/update/dismiss — hide the "new version" banner for the version
+     * it named. Unlike the nudges this is remembered across sessions; the next
+     * release brings the banner back.
+     */
+    public static function dismissUpdate(
+        ContainerInterface $c,
+        ServerRequestInterface $request,
+        ResponseInterface $response
+    ): ResponseInterface {
+        $data = self::formData($request);
+        if (self::csrf($c)->validate($data['_csrf'] ?? null)) {
+            /** @var \OpenSendForm\Update\UpdateChecker $updates */
+            $updates = $c->get(\OpenSendForm\Update\UpdateChecker::class);
+            $updates->dismiss((string) ($data['version'] ?? ''));
         }
 
         return self::redirect($response, '/admin');

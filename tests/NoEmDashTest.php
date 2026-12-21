@@ -52,6 +52,9 @@ final class NoEmDashTest extends TestCase
             'src/Mail/MailSettingsForm.php',
             'src/Mail/MessageBuilder.php',
             'src/Http/SubmitHtmlPage.php',
+            'src/Admin/StatusController.php',
+            'src/Update/UpdateChecker.php',
+            'src/Update/SignatureVerifier.php',
         ];
 
         foreach ($files as $relative) {

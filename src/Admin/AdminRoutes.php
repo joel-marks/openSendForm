@@ -98,6 +98,10 @@ final class AdminRoutes
             // Status (live environment re-probe + operational health).
             $group->get('/status', self::handler($container, [StatusController::class, 'index']))
                 ->add($auth);
+            $group->post('/status/update-check', self::handler($container, [StatusController::class, 'checkForUpdate']))
+                ->add($auth);
+            $group->post('/update/dismiss', self::handler($container, [AdminController::class, 'dismissUpdate']))
+                ->add($auth);
 
             // Forms CRUD.
             $group->get('/forms', self::handler($container, [FormsController::class, 'index']))

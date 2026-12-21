@@ -71,6 +71,14 @@ final class Paths
     }
 
     /**
+     * Where the update checker keeps its last answer.
+     */
+    public function updateCheckPath(): string
+    {
+        return $this->varDir . '/update-check.json';
+    }
+
+    /**
      * Installed iff BOTH the config file and the lock file are present.
      * Deleting either (via the host's file manager) reopens the installer.
      */

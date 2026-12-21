@@ -82,38 +82,105 @@ final class MessageBuilderTest extends TestCase
 
     // --- Body -------------------------------------------------------------
 
-    public function testBodyListsFieldsAsPlainText(): void
+    public function testTextPartMirrorsTheLayout(): void
     {
-        $body = $this->builder->buildBody('Contact', [
-            'name'    => 'Ada',
-            'message' => 'Hello there',
-        ]);
+        $message = $this->builder->build(
+            ['name' => 'Contact'],
+            ['first_name' => 'Ada', 'email' => 'ada@example.com', 'message' => "Hello\nthere"],
+            'https://example.com',
+            '2026-12-21 14:05:09'
+        );
 
-        self::assertStringContainsString('Form: Contact', $body);
-        self::assertStringContainsString('name: Ada', $body);
-        self::assertStringContainsString('message: Hello there', $body);
+        self::assertSame(
+            "New message from Contact\n\n"
+            . "First name: Ada\n\n"
+            . "Email: ada@example.com\n\n"
+            . "Message:\n    Hello\n    there\n\n"
+            . "Reply to this email to respond to ada@example.com\n\n"
+            . "----\n"
+            . "Site: https://example.com\n"
+            . "Received: 21 December 2026, 14:05 UTC\n"
+            . "Sent via openSendForm\n",
+            $message->textBody()
+        );
     }
 
-    public function testBodyFlattensNewlinesInFieldNames(): void
+    public function testHtmlPartHasHeadingRowsInOrderAndFooter(): void
     {
-        $body = $this->builder->buildBody('Contact', [
-            "na\r\nme: injected" => 'value',
+        $html = $this->builder->build(
+            ['name' => 'Contact'],
+            ['first_name' => 'Ada', 'message' => "one\ntwo"],
+            'https://example.com',
+            '2026-12-21 14:05:09'
+        )->htmlBody();
+
+        self::assertStringContainsString('New message from Contact', $html);
+        self::assertLessThan(strpos($html, '>Message<'), strpos($html, '>First name<'));
+        self::assertStringContainsString("one<br />\ntwo", $html);
+        self::assertStringContainsString('Received: 21 December 2026, 14:05 UTC', $html);
+        self::assertStringContainsString('Sent via openSendForm', $html);
+        self::assertStringNotContainsString('Reply to this email', $html);
+        self::assertStringNotContainsString('Spam check', $html);
+    }
+
+    public function testHtmlPartLoadsNothingExternalAndUsesOnlyHexColours(): void
+    {
+        $html = $this->builder->build(['name' => 'Contact'], ['message' => 'Hi'])->htmlBody();
+
+        self::assertDoesNotMatchRegularExpression('/<(img|link|script|style|iframe)\b|url\(|@import|rgba?\(|var\(/i', $html);
+    }
+
+    public function testMarkupAndScriptRenderAsInertText(): void
+    {
+        $hostile = '<script>alert(1)</script><img src=x onerror="alert(2)">';
+        $html = $this->builder->build(
+            ['name' => '<b>Form</b>'],
+            ['<i>label</i>' => $hostile, 'email' => 'not"<an>email'],
+            '"><script>'
+        )->htmlBody();
+
+        self::assertStringNotContainsString('<script', $html);
+        self::assertStringNotContainsString('<img', $html);
+        self::assertStringNotContainsString('<b>', $html);
+        self::assertStringNotContainsString('<i>', $html);
+        self::assertStringNotContainsString('<an>', $html);
+        self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
+    }
+
+    public function testSpamCheckLineNeedsTheVerifiedMarker(): void
+    {
+        $verified = $this->builder->build(['name' => 'C'], ['_osf_turnstile_verified' => true]);
+
+        self::assertStringContainsString('Spam check: passed (Cloudflare Turnstile)', $verified->textBody());
+        self::assertStringContainsString('Spam check: passed (Cloudflare Turnstile)', $verified->htmlBody());
+        self::assertStringNotContainsString('turnstile_verified', $verified->textBody() . $verified->htmlBody());
+    }
+
+    public function testWidgetAndInternalFieldsAreNeverListed(): void
+    {
+        // Covers submissions stored before 0.2.2 and retried afterwards.
+        $message = $this->builder->build(['name' => 'C'], [
+            'cf-turnstile-response' => 'TOKEN-A',
+            'g-recaptcha-response'  => 'TOKEN-B',
+            '_osf_cf'               => 'TOKEN-C',
         ]);
 
-        // The field name must not introduce its own line into the listing.
-        self::assertStringContainsString('na me: injected: value', $body);
-        self::assertStringNotContainsString("na\r\nme", $body);
-        self::assertStringNotContainsString("na\nme", $body);
+        self::assertStringNotContainsString('TOKEN-', $message->textBody() . $message->htmlBody());
+    }
+
+    public function testFieldNamesCannotIntroduceTheirOwnLine(): void
+    {
+        $body = $this->text(["na\r\nme: injected" => 'value']);
+
+        self::assertStringContainsString('Na me: injected: value', $body);
+        self::assertStringNotContainsString("na\nme", strtolower($body));
     }
 
     public function testBodyStripsControlCharsFromValuesButKeepsNewlines(): void
     {
-        $body = $this->builder->buildBody('Contact', [
-            'message' => "line one\r\nline two\x00\x07 end",
-        ]);
+        $body = $this->text(['message' => "line one\r\nline two\x00\x07 end"]);
 
-        // CRLF normalised to LF, other control chars (NUL, BEL) removed.
-        self::assertStringContainsString("message: line one\nline two end", $body);
+        self::assertStringContainsString("Message:\n    line one\n    line two end", $body);
         self::assertStringNotContainsString("\x00", $body);
         self::assertStringNotContainsString("\x07", $body);
         self::assertStringNotContainsString("\r", $body);
@@ -121,27 +188,21 @@ final class MessageBuilderTest extends TestCase
 
     public function testBodyTruncatesVeryLongValues(): void
     {
-        $huge = str_repeat('x', 20000);
-        $body = $this->builder->buildBody('Contact', ['message' => $huge]);
+        $body = $this->text(['message' => str_repeat('x', 20000)]);
 
         self::assertStringContainsString('[truncated]', $body);
-        // The kept value cannot exceed the cap plus the marker.
         self::assertLessThan(20000, mb_strlen($body));
         self::assertGreaterThanOrEqual(MessageBuilder::VALUE_CAP, mb_strlen($body));
     }
 
     public function testBodyHandlesNoFields(): void
     {
-        $body = $this->builder->buildBody('Contact', []);
-
-        self::assertStringContainsString('(no fields were submitted)', $body);
+        self::assertStringContainsString('(no fields were submitted)', $this->text([]));
     }
 
     public function testBlankFieldNameIsLabelledUnnamed(): void
     {
-        $body = $this->builder->buildBody('Contact', ['' => 'orphan value']);
-
-        self::assertStringContainsString('(unnamed): orphan value', $body);
+        self::assertStringContainsString('(unnamed): orphan value', $this->text(['' => 'orphan value']));
     }
 
     // --- build() aggregate ------------------------------------------------
@@ -155,6 +216,15 @@ final class MessageBuilderTest extends TestCase
 
         self::assertSame('New form submission: Contact', $message->subject());
         self::assertSame('ada@example.com', $message->replyTo());
-        self::assertStringContainsString('message: Hi', $message->textBody());
+        self::assertStringContainsString('Message: Hi', $message->textBody());
+        self::assertStringContainsString('>Hi<', $message->htmlBody());
+    }
+
+    /**
+     * @param array<string,mixed> $fields
+     */
+    private function text(array $fields): string
+    {
+        return $this->builder->build(['name' => 'Contact'], $fields)->textBody();
     }
 }

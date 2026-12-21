@@ -67,4 +67,18 @@ final class PhpMailerMailerAuthTest extends TestCase
         self::assertSame('user@example.com', $mail->Username);
         self::assertSame('hunter2', $mail->Password);
     }
+
+    public function testHtmlBodyProducesAMultipartAlternativeMessage(): void
+    {
+        $mail = new PHPMailer(true);
+        (new PhpMailerMailer(Config::fromValues([])))->applyBody($mail, 'plain part', '<p>html part</p>');
+        $mail->setFrom('service@example.com');
+        $mail->addAddress('owner@example.com');
+        $mail->preSend();
+        $mime = $mail->getSentMIMEMessage();
+
+        self::assertStringContainsString('multipart/alternative', $mime);
+        self::assertStringContainsString('plain part', $mime);
+        self::assertStringContainsString('<p>html part</p>', $mime);
+    }
 }

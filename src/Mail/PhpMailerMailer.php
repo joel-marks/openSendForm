@@ -29,7 +29,7 @@ final class PhpMailerMailer implements MailerInterface
         $this->config = $config;
     }
 
-    public function send(string $to, ?string $replyTo, string $subject, string $textBody): void
+    public function send(string $to, ?string $replyTo, string $subject, string $textBody, ?string $htmlBody = null): void
     {
         // Accept single-label hosts such as 'noreply@localhost' (the dev /
         // Mailpit default) while still enforcing a real email shape. Our own
@@ -43,7 +43,6 @@ final class PhpMailerMailer implements MailerInterface
         $this->configure($mail);
 
         $mail->CharSet = PHPMailer::CHARSET_UTF8;
-        $mail->isHTML(false);
 
         // From is fixed service identity — never submitter-derived.
         $mail->setFrom($this->config->mailFromAddress(), $this->config->mailFromName());
@@ -53,7 +52,7 @@ final class PhpMailerMailer implements MailerInterface
         }
 
         $mail->Subject = $subject;
-        $mail->Body = $textBody;
+        $this->applyBody($mail, $textBody, $htmlBody);
 
         try {
             $mail->send();
@@ -62,6 +61,17 @@ final class PhpMailerMailer implements MailerInterface
             // on PHPMailer's exception type.
             throw new \RuntimeException('Mail delivery failed: ' . $e->getMessage(), 0, $e);
         }
+    }
+
+    /**
+     * Plain text only, or multipart/alternative when an HTML body is given.
+     * Public for the same reason as configure().
+     */
+    public function applyBody(PHPMailer $mail, string $textBody, ?string $htmlBody): void
+    {
+        $mail->isHTML($htmlBody !== null);
+        $mail->Body = $htmlBody ?? $textBody;
+        $mail->AltBody = $htmlBody === null ? '' : $textBody;
     }
 
     /**

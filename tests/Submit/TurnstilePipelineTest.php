@@ -7,10 +7,13 @@ namespace OpenSendForm\Tests\Submit;
 use OpenSendForm\AppFactory;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Mail\DeliveryService;
 use OpenSendForm\Mail\MailerInterface;
+use OpenSendForm\Mail\MessageBuilder;
 use OpenSendForm\Security\SubmitToken;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
+use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Submit\SubmitContext;
 use OpenSendForm\Tests\Support\FakeDnsChecker;
 use OpenSendForm\Tests\Support\FakeMailer;
@@ -135,6 +138,85 @@ final class TurnstilePipelineTest extends TestCase
         self::assertSame(['ok' => true], $this->json($response));
         self::assertSame(0, $verifier->callCount());
         self::assertSame(1, $this->submissionCount());
+    }
+
+    // --- Widget fields and the spam-check line ----------------------------
+
+    public function testWidgetFieldsAreNeverStoredOrEmailed(): void
+    {
+        $this->enableTurnstile();
+        $mailer = new FakeMailer();
+
+        $this->submit(new FakeTurnstileVerifier(), $mailer, [
+            SubmitContext::FIELD_TURNSTILE => 'cf-token',
+            'cf-turnstile-response'        => 'WIDGET-TOKEN-A',
+            'g-recaptcha-response'         => 'WIDGET-TOKEN-B',
+        ]);
+
+        $sent = $mailer->lastCall();
+        $everything = $this->lastSubmission()['content'] . $sent['textBody'] . $sent['htmlBody'];
+        foreach (['cf-turnstile-response', 'g-recaptcha-response', 'WIDGET-TOKEN', 'cf-token'] as $needle) {
+            self::assertStringNotContainsString($needle, $everything);
+        }
+        self::assertStringContainsString('Spam check: passed (Cloudflare Turnstile)', $sent['textBody']);
+        self::assertStringContainsString('Spam check: passed (Cloudflare Turnstile)', $sent['htmlBody']);
+    }
+
+    public function testWidgetFieldAloneIsVerifiedAsTheToken(): void
+    {
+        $this->enableTurnstile();
+        $verifier = new FakeTurnstileVerifier();
+
+        $response = $this->submit($verifier, new FakeMailer(), ['cf-turnstile-response' => 'WIDGET-TOKEN']);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('WIDGET-TOKEN', $verifier->calls[0]['token']);
+    }
+
+    public function testNoSpamCheckLineWhenVerifyWasUnavailable(): void
+    {
+        $this->enableTurnstile();
+        $mailer = new FakeMailer();
+
+        $this->submit(new FakeTurnstileVerifier(TurnstileResult::UNAVAILABLE), $mailer, [
+            SubmitContext::FIELD_TURNSTILE => 'cf-token',
+        ]);
+
+        self::assertStringNotContainsString('Spam check', $mailer->lastCall()['textBody']);
+        self::assertStringNotContainsString('Spam check', $mailer->lastCall()['htmlBody']);
+    }
+
+    public function testSubmitterCannotForgeTheSpamCheckLine(): void
+    {
+        $mailer = new FakeMailer();
+
+        $this->submit(new FakeTurnstileVerifier(), $mailer, [
+            SubmitContext::META_TURNSTILE_VERIFIED => '1',
+        ]);
+
+        self::assertStringNotContainsString('_osf_', (string) $this->lastSubmission()['content']);
+        self::assertStringNotContainsString('Spam check', $mailer->lastCall()['textBody']);
+    }
+
+    public function testRetriedEmailKeepsTheSpamCheckLine(): void
+    {
+        $this->enableTurnstile();
+        $mailer = new FakeMailer();
+        $mailer->failFirst(1);
+
+        $this->submit(new FakeTurnstileVerifier(), $mailer, [SubmitContext::FIELD_TURNSTILE => 'cf-token']);
+        (new DeliveryService(
+            new SubmissionRepository($this->db),
+            $this->forms,
+            new MessageBuilder(),
+            $mailer,
+            Config::fromEnvironment(['APP_ENV' => 'testing']),
+            $this->clock
+        ))->attemptDelivery((int) $this->lastSubmission()['id']);
+
+        self::assertSame(2, $mailer->callCount());
+        self::assertSame($mailer->calls[0]['htmlBody'], $mailer->calls[1]['htmlBody']);
+        self::assertStringContainsString('Spam check: passed', $mailer->lastCall()['textBody']);
     }
 
     // --- Token endpoint ---------------------------------------------------

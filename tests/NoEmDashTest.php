@@ -27,7 +27,8 @@ final class NoEmDashTest extends TestCase
         $files = array_merge(
             glob(self::root() . '/templates/admin/*.php'),
             glob(self::root() . '/templates/install/*.php'),
-            glob(self::root() . '/templates/_shared/*.php')
+            glob(self::root() . '/templates/_shared/*.php'),
+            glob(self::root() . '/templates/email/*.php')
         );
         self::assertNotEmpty($files);
 
@@ -49,6 +50,7 @@ final class NoEmDashTest extends TestCase
             'src/Install/Requirements.php',
             'src/Mail/DeliverabilityChecker.php',
             'src/Mail/MailSettingsForm.php',
+            'src/Mail/MessageBuilder.php',
             'src/Http/SubmitHtmlPage.php',
         ];
 

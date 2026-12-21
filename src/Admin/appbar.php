@@ -33,6 +33,7 @@ if (!function_exists('OpenSendForm\\Admin\\appbar')) {
      *   active?: string,      full: the active tab key
      *   adminName?: string,   full: signed-in display name (drives the account menu)
      *   csrf?: string,        full: CSRF token for the logout form
+     *   updateTone?: ?string, full: 'warning' | 'danger' when an update is available
      *   stepLabel?: string    chrome-only: optional row-2 label (e.g. installer step)
      * } $o
      */
@@ -60,15 +61,23 @@ if (!function_exists('OpenSendForm\\Admin\\appbar')) {
             . icon('sun', 'osf-icon-sun') . icon('moon', 'osf-icon-moon')
             . icon('monitor', 'osf-icon-monitor') . '</button>';
 
+        // Beside the name as well as the menu item, so it shows with the menu closed.
+        $tone = $o['updateTone'] ?? null;
+        $updateDot = !in_array($tone, ['warning', 'danger'], true) ? ''
+            : ' <span class="osf-update-dot osf-update-dot--' . $tone . '" aria-hidden="true"></span>'
+                . '<span class="osf-visually-hidden">'
+                . ($tone === 'danger' ? 'Security update available' : 'Update available') . '</span>';
+
         // The account menu appears only where a session exists (full variant).
         $account = '';
         if ($variant === 'full' && $adminName !== '') {
             $account = '<details class="osf-account-menu">'
                 . '<summary class="osf-nav-link osf-admin-name">'
-                . h($adminName) . icon('chevron-down', 'osf-account-caret')
+                . h($adminName) . $updateDot . icon('chevron-down', 'osf-account-caret')
                 . '</summary>'
                 . '<div class="osf-account-panel">'
                 . '<a class="osf-account-item" href="/admin/account">Your account</a>'
+                . '<a class="osf-account-item" href="/admin/upgrade">' . icon('download') . ' Upgrade' . $updateDot . '</a>'
                 . '<form method="post" action="/admin/logout" class="osf-inline-form">'
                 . '<input type="hidden" name="_csrf" value="' . h($csrf) . '">'
                 . '<button type="submit" class="osf-account-item osf-account-item--danger">'

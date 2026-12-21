@@ -21,10 +21,11 @@
          no session-specific items. There is no chrome-free page. */ ?>
 <?php if (($showNav ?? false) === true): ?>
     <?= appbar([
-        'variant'   => 'full',
-        'active'    => $activeNav ?? '',
-        'adminName' => $adminName ?? '',
-        'csrf'      => $csrf ?? '',
+        'variant'    => 'full',
+        'active'     => $activeNav ?? '',
+        'adminName'  => $adminName ?? '',
+        'csrf'       => $csrf ?? '',
+        'updateTone' => $updateTone ?? null,
     ]) ?>
 <?php else: ?>
     <?= appbar(['variant' => 'chrome-only']) ?>

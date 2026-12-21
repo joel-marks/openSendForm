@@ -139,6 +139,55 @@ final class UpdateNoticeHttpTest extends TestCase
         self::assertStringNotContainsString('/admin/update/dismiss', $dashboard);
     }
 
+    public function testTheAccountMenuHasUpgradeBeforeLogOutAndNoDotWhenUpToDate(): void
+    {
+        $this->http->answer = FakeHttpClient::release(Version::STRING);
+        $this->post('/admin/status/update-check', [], '/admin/status');
+
+        $dashboard = $this->get('/admin');
+        self::assertMatchesRegularExpression(
+            '~osf-account-panel.*?href="/admin/account".*?<a class="osf-account-item" href="/admin/upgrade"><svg.*?</svg> Upgrade</a>.*?Log out~s',
+            $dashboard
+        );
+        self::assertStringNotContainsString('osf-update-dot', $dashboard);
+        self::assertStringNotContainsString('pdate available', $dashboard);
+    }
+
+    /**
+     * @dataProvider updateDots
+     */
+    public function testAnUpdateMarksTheMenuAndItsToggle(string $name, string $tone, string $text): void
+    {
+        $this->http->answer = FakeHttpClient::releases([
+            FakeHttpClient::entry('99.1.0'),
+            FakeHttpClient::entry('99.0.0', ['name' => $name]),
+        ]);
+        $this->post('/admin/status/update-check', [], '/admin/status');
+        // Dismissing hides the banner, not the dot.
+        $this->send('POST', '/admin/update/dismiss', ['version' => '99.1.0']);
+
+        $mark = '<span class="osf-update-dot osf-update-dot--' . $tone . '" aria-hidden="true"></span>'
+            . '<span class="osf-visually-hidden">' . $text . '</span>';
+        $page = $this->get('/admin/forms');
+        self::assertStringContainsString('The Boss ' . $mark, $page);
+        self::assertStringContainsString('Upgrade ' . $mark . '</a>', $page);
+        self::assertSame(2, substr_count($page, 'osf-update-dot--'));
+
+        $this->app = $this->buildApp(['UPDATE_CHECK_ENABLED' => 'false']);
+        self::assertStringNotContainsString('osf-update-dot', $this->get('/admin/forms'));
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function updateDots(): array
+    {
+        return [
+            'ordinary'              => ['v99.0.0', 'warning', 'Update available'],
+            'security, not newest'  => ['v99.0.0 - Security release', 'danger', 'Security update available'],
+        ];
+    }
+
     public function testAFailureShowsOnTheStatusTabOnly(): void
     {
         $this->http->answer = new HttpTransportException('could not <resolve> host');

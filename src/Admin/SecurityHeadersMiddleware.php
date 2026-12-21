@@ -33,8 +33,11 @@ final class SecurityHeadersMiddleware implements MiddlewareInterface
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $response = $handler->handle($request);
+        return self::apply($handler->handle($request));
+    }
 
+    public static function apply(ResponseInterface $response): ResponseInterface
+    {
         return $response
             ->withHeader('Content-Security-Policy', self::CSP)
             ->withHeader('X-Frame-Options', 'DENY')

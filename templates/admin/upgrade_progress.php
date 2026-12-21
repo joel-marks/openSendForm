@@ -51,9 +51,10 @@ $tones = ['pending' => 'muted', 'running' => 'info', 'done' => 'ok', 'failed' =>
         <p><strong>The previous version could not be put back completely.</strong>
             <?= h($error['rollback_problem']) ?></p>
         <p>To finish by hand, open cPanel's File Manager, turn on "Show Hidden
-            Files", and move everything from the <code>.osf-previous</code> folder
-            back into the folder above it, replacing what is there. Leave the
-            <code>var</code> folder alone.</p>
+            Files". For each item in the <code>.osf-previous</code> folder, except
+            its <code>.htaccess</code>, delete the item with the same name in the
+            folder above and move the old one there. Leave the <code>var</code>
+            folder alone.</p>
     <?php else: ?>
         <p>
             <?php if ($state['rolled_back'] === true): ?>

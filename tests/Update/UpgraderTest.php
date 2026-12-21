@@ -378,6 +378,56 @@ final class UpgraderTest extends TestCase
         self::assertSame('Renamed after the upgrade', $copy->fetchOne('SELECT display_name FROM admins')['display_name'] ?? null);
     }
 
+    public function testOnlyTheThreeNewestBackupsAreKeptAfterASuccessfulUpgrade(): void
+    {
+        ReleaseFixture::write($this->app, [
+            'var/backups/20230101-000000.sqlite'                     => 'x',
+            'var/backups/20230201-000000.sqlite'                     => 'x',
+            'var/backups/20230201-000000-before-rollback.sqlite'     => 'x',
+            'var/backups/20230201-000000-before-rollback.sqlite-wal' => 'x',
+            'var/backups/20230301-000000.sqlite'                     => 'x',
+            'var/backups/20230301-000000-before-rollback.sqlite'     => 'x',
+            'var/backups/my-own-copy.sqlite'                         => 'x',
+        ]);
+        $this->begin(self::ADDS_TABLE);
+        $this->fixture->run('cleanup');
+        self::assertCount(8, glob($this->app . '/var/backups/*.sqlite*'), 'nothing goes before the upgrade succeeded');
+
+        $state = $this->fixture->run();
+
+        self::assertSame('done', $state['status']);
+        self::assertSame([
+            '20230301-000000-before-rollback.sqlite',
+            '20230301-000000.sqlite',
+            '20231114-221320.sqlite',
+            'my-own-copy.sqlite',
+        ], array_map('basename', glob($this->app . '/var/backups/*.sqlite*')));
+        self::assertTrue($this->fixture->upgrader('1.1.0')->rollBack()['rolled_back']);
+    }
+
+    public function testThisUpgradesBackupIsKeptEvenWhenOthersLookNewer(): void
+    {
+        foreach (['01', '02', '03', '04'] as $month) {
+            ReleaseFixture::write($this->app, ["var/backups/2099{$month}01-000000.sqlite" => 'x']);
+        }
+        $this->begin();
+        $backup = $this->fixture->run()['backup'];
+
+        self::assertFileExists($this->app . '/var/backups/' . $backup);
+        self::assertCount(Upgrader::BACKUPS_KEPT, glob($this->app . '/var/backups/*.sqlite'));
+    }
+
+    public function testAFailedUpgradeDeletesNoBackups(): void
+    {
+        foreach (['01', '02', '03', '04'] as $month) {
+            ReleaseFixture::write($this->app, ["var/backups/2023{$month}01-000000.sqlite" => 'x']);
+        }
+        $this->begin(['migrations/900_more.sql' => 'NOT SQL;']);
+
+        self::assertSame('failed', $this->fixture->run()['status']);
+        self::assertCount(5, glob($this->app . '/var/backups/*.sqlite'));
+    }
+
     public function testAnUploadDoesNotEndTheChanceToGoBackButAnUpgradeReplacesIt(): void
     {
         $this->begin();

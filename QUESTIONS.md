@@ -618,14 +618,32 @@ would have called differently.
 
 ## 0.5.2: 2FA audit (2026-12-21) - non-blocking
 
-1. **Re-authentication has no rate limit.** Wrong codes at sign-in are limited (5 per admin and
-   10 per IP address in 15 minutes). Regenerating codes, disabling 2FA and the upgrade upload and rollback
-   are not, and were not before. They need a signed-in session, and now all of them need the
-   password as well, so guessing a code alone is no longer enough. A limit was not in the
-   task. Recommended: share the sign-in limit.
+1. **Resolved in 0.5.3: re-authentication now shares login's rate limit.** See below.
 
 2. **Without JavaScript a double click can still lose the new codes.** The guard against
    sending a form twice is JavaScript. Without it there are no auto-submitting boxes either, so
    it takes a real double click. The admin then sees "already used" and can regenerate
    with the next code. Avoiding it completely means keeping the codes readable in
    the session for a moment, which was not done because they are only stored as hashes.
+   Accepted as is; not changed in 0.5.3 either, per that task's ruling.
+
+## 0.5.3: rate limit on re-authentication (2026-12-21) - non-blocking
+
+1. **Two more password re-entry points found beyond the task's named list.**
+   The task named regenerating recovery codes, disabling 2FA, and the upgrade upload and
+   rollback. Auditing every `current_password` field in `src/Admin/` turned up two more:
+   changing the account email or password (`AccountController::updateEmail` /
+   `updatePassword`) and deleting another admin (`AdminsController::delete`). Neither
+   collects a TOTP code even when the acting admin has 2FA on, so they now share only the
+   password-side counters (per-admin-email, per-IP), through a new
+   `AuthService::reauthenticatePassword()` that `reauthenticate()` itself now calls for
+   its own password step. No code-collection behaviour was added to these two flows,
+   since that would be a bigger change than "share the limit." Flag if they should also
+   demand a code.
+
+2. **Rate-limited HTTP status.** Login and the login TOTP step already answer 429 for a
+   lockout. The four flows that render a page with a status code
+   (`regenerateRecoveryCodes`, `disableTotp`, upgrade upload, upgrade rollback, admin
+   delete) now also answer 429 for the shared-lockout message, 401 otherwise. The two
+   account flows (email, password) use flash + redirect like the rest of that screen, so
+   they carry no status code either way, same as before.

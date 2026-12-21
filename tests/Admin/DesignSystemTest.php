@@ -40,6 +40,7 @@ final class DesignSystemTest extends TestCase
         $files = array_merge(
             glob(self::root() . '/templates/admin/*.php'),
             glob(self::root() . '/templates/install/*.php'),
+            glob(self::root() . '/templates/email/*.php'),
             glob(self::root() . '/public/assets/*.css'),
             glob(self::root() . '/public/assets/*.js')
         );
@@ -47,6 +48,9 @@ final class DesignSystemTest extends TestCase
         $exempt = [
             self::root() . '/public/assets/tokens.css',        // the token contract itself
             self::root() . '/public/assets/vendor/qrcode.js',  // vendored dependency (not in glob, listed for clarity)
+            // Approved exception: email clients support neither stylesheets
+            // nor CSS variables, so this one template inlines hex colours.
+            self::root() . '/templates/email/notification.php',
         ];
 
         // A hex colour is exactly 3/4/6/8 hex digits after '#'. HTML numeric

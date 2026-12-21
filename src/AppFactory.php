@@ -35,6 +35,8 @@ use OpenSendForm\Mail\MessageBuilder;
 use OpenSendForm\Mail\PhpMailerFactory;
 use OpenSendForm\Mail\PhpMailerMailer;
 use OpenSendForm\Mail\SystemDnsResolver;
+use OpenSendForm\Monitor\CurlHttpClient;
+use OpenSendForm\Monitor\HttpClient;
 use OpenSendForm\RateLimit\RateLimiter;
 use OpenSendForm\Security\SubmitToken;
 use OpenSendForm\Storage\Database;
@@ -42,6 +44,7 @@ use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Submit\SubmitPipeline;
 use OpenSendForm\Turnstile\CurlTurnstileVerifier;
 use OpenSendForm\Turnstile\TurnstileVerifierInterface;
+use OpenSendForm\Update\UpdateChecker;
 use OpenSendForm\Validation\BoundedDnsChecker;
 use OpenSendForm\Validation\DnsChecker;
 use Slim\App;
@@ -92,6 +95,9 @@ final class AppFactory
      *                                deliverability checker; defaults to the real
      *                                system resolver. Tests inject a scriptable
      *                                fake so no lookup ever hits the network.
+     * @param HttpClient|null $updateHttp Optional client for the "Check now"
+     *                                update check; defaults to curl. Tests inject
+     *                                a fake so GitHub is never contacted.
      */
     public static function create(
         ?Config $config = null,
@@ -103,7 +109,8 @@ final class AppFactory
         ?SessionInterface $session = null,
         ?Paths $installPaths = null,
         ?DnsResolver $mailDns = null,
-        ?MailerFactory $mailerFactory = null
+        ?MailerFactory $mailerFactory = null,
+        ?HttpClient $updateHttp = null
     ): App {
         $config ??= Config::fromEnvironment();
         $db ??= Database::connect($config->dbDsn(), $config->dbUser(), $config->dbPass());
@@ -113,12 +120,13 @@ final class AppFactory
         $session ??= new NativeSession();
         $mailDns ??= new SystemDnsResolver();
         $mailerFactory ??= new PhpMailerFactory();
+        $updateHttp ??= new CurlHttpClient(UpdateChecker::TIMEOUT_SECONDS);
 
         // Gating is opt-in: enabled only when explicit install paths are given.
         $gateInstall = $installPaths !== null;
         $installPaths ??= Paths::production();
 
-        $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory);
+        $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory, $updateHttp);
 
         SlimAppFactory::setContainer($container);
         $app = SlimAppFactory::create();
@@ -161,7 +169,8 @@ final class AppFactory
         SessionInterface $session,
         Paths $installPaths,
         DnsResolver $mailDns,
-        MailerFactory $mailerFactory
+        MailerFactory $mailerFactory,
+        HttpClient $updateHttp
     ): Container {
         $container = new Container();
 
@@ -270,6 +279,10 @@ final class AppFactory
         $container->set(
             InstallerService::class,
             new InstallerService($installPaths, new PdoDbConnector(), $hasher, $recovery)
+        );
+        $container->set(
+            UpdateChecker::class,
+            new UpdateChecker($updateHttp, $config, $clock, $installPaths->updateCheckPath())
         );
         // The admin mail wizard writes changed settings back to the same config
         // file the installer produced, atomically (temp+rename, 0600).

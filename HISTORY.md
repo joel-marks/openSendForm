@@ -2501,3 +2501,44 @@ and operator-approved.
 - **Test results:** full PHPUnit suite green - 689 tests, 4286 assertions.
 - **Deviations / notes:** none; one-item scope, no composer dependencies
   touched.
+
+## 2026-12-21 — Clean client email layout; strip Turnstile token (0.2.2)
+- Branch: fix/email-layout-turnstile-strip (off main).
+- **Tasks:** Turnstile widget fields are never stored or emailed; notification
+  email is now multipart HTML + plain text from
+  `templates/email/notification.php` (retries use the same renderer); version
+  0.2.2; README and INSTALL.txt describe the email.
+- **Test results:** full PHPUnit suite green - 700 tests, 4327 assertions.
+  Sample sent through Mailpit and checked visually in Firefox. Not checked in
+  real mail clients (Outlook, Gmail, Apple Mail, dark mode).
+- **Deviations / notes:** the widget fields are also accepted as the Turnstile
+  token when `_osf_cf` is absent; a server-set `_osf_turnstile_verified` key is
+  kept in stored content so retries can show the spam-check line (both in
+  QUESTIONS.md). No composer dependencies.
+
+## 2026-12-21 - U1: signed releases + update notice (0.3.0)
+- Branch: feature/u1-release-pipeline-update-check (off main).
+- **Task 0a (email layout):** not on main; its remote branch was unmerged. Merged
+  in; suite green after the merge (700 tests).
+- **Task 0b (error-page back link):** not on main and no branch existed, locally or
+  on origin. Implemented here. The success page now uses the same origin check,
+  because it echoed any http(s) Referer too.
+- **Task 1:** `bin/release-keygen.php`, `bin/sign-release.php`, signature checks in
+  `bin/verify-release.php` (`--require-signature`), `Update\SignatureVerifier`,
+  `Update\ReleaseKeys`. Keygen run once; the public key is committed and the secret
+  is outside the repo.
+- **Task 2:** `.github/workflows/release.yml`, a separate file from ci.yml. Also
+  fails when the tag differs from src/Version.php (that happened with v0.2.1).
+- **Task 3:** `Update\UpdateChecker`, the monitor:run hook, `bin/osf update:check`,
+  the dashboard banner and the Status tab's Updates block.
+- **Task 4:** version 0.3.0; README, INSTALL.txt and the CONTEXT maintainer section.
+- **Test results:** full PHPUnit suite green - 760 tests, 4528 assertions. Release
+  proven locally: build, sign via the env var and verify with
+  `--require-signature` pass; an unsigned zip, a tampered zip and a missing key are
+  refused. One live `update:check` got the expected 404 (no releases yet) and one
+  against another public repository parsed correctly. Screens checked in Chromium.
+- **Not tested:** release.yml on GitHub (it needs a tag and the secret).
+- **Deviations / notes:** a check is recorded before fetching, so an unwritable
+  var/ means no request at all; turning checks off also hides the banner; em
+  dashes in the generated INSTALL.txt replaced and covered by NoEmDashTest;
+  `*.key` git-ignored. No composer dependencies.

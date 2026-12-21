@@ -1,0 +1,77 @@
+name: Release
+
+# Pushing a version tag builds, signs and publishes that release. The tag must
+# be "v" + the version in src/Version.php. A tag containing "-" (v0.4.0-rc1)
+# is published as a pre-release, which installed copies ignore.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check the signing key is configured
+        env:
+          OSF_RELEASE_SIGNING_KEY: ${{ secrets.OSF_RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$OSF_RELEASE_SIGNING_KEY" ]; then
+            echo "::error::The repository secret OSF_RELEASE_SIGNING_KEY is not set, so this release cannot be signed. Add it under Settings > Secrets and variables > Actions, then re-run this job."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.1
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: pdo_sqlite, zip, sodium
+          coverage: none
+        env:
+          XDEBUG_MODE: off
+
+      - name: Check the tag matches src/Version.php
+        run: |
+          version="$(php -r 'require "src/Version.php"; echo OpenSendForm\Version::STRING;')"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match src/Version.php ($version). Bump the version, or tag v$version."
+            exit 1
+          fi
+
+      - name: Build release zip
+        run: php bin/build-release.php
+
+      - name: Sign release zip
+        env:
+          OSF_RELEASE_SIGNING_KEY: ${{ secrets.OSF_RELEASE_SIGNING_KEY }}
+        run: php bin/sign-release.php
+
+      - name: Verify release zip and signature
+        run: php bin/verify-release.php --require-signature
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum "osf-php-$TAG.zip" "osf-php-$TAG.zip.sig" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          flags=(--verify-tag --generate-notes)
+          case "$TAG" in
+            *-*) flags+=(--prerelease) ;;
+          esac
+          gh release create "$TAG" "${flags[@]}" \
+            "dist/osf-php-$TAG.zip" "dist/osf-php-$TAG.zip.sig" dist/SHA256SUMS

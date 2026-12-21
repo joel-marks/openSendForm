@@ -257,7 +257,15 @@ final class Routes
         // contract. $context->prefersHtml was computed from this same request
         // and already drove TokenStage's no-JS policy.
         if ($context->prefersHtml) {
-            $back = self::safeBackUrl(self::header($request, 'Referer'));
+            // Looked up here, not read from the context: a request refused
+            // before the lookup stage (a GET, say) still deserves its link.
+            /** @var FormRepository $forms */
+            $forms = $container->get(FormRepository::class);
+            $form = $context->form ?? $forms->findByKey($args['form_key'] ?? '');
+            $back = OriginMatcher::urlWithin(
+                self::header($request, 'Referer'),
+                $form['allowed_origins'] ?? []
+            );
             $result = SubmitHtmlPage::render($response, $outcome, $back);
         } else {
             $result = $outcome->isSuccess()
@@ -316,25 +324,6 @@ final class Routes
         return $response
             ->withHeader('Content-Type', 'text/html; charset=utf-8')
             ->withStatus(200);
-    }
-
-    /**
-     * Validate a Referer for use as the "back to the form" link: only absolute
-     * http(s) URLs are echoed, so nothing else (javascript:, data:, relative)
-     * can be reflected into the page.
-     */
-    private static function safeBackUrl(?string $referer): ?string
-    {
-        if ($referer === null) {
-            return null;
-        }
-
-        $scheme = strtolower((string) parse_url($referer, PHP_URL_SCHEME));
-        if (($scheme === 'http' || $scheme === 'https') && parse_url($referer, PHP_URL_HOST) !== null) {
-            return $referer;
-        }
-
-        return null;
     }
 
     /**

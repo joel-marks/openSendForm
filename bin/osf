@@ -23,6 +23,7 @@ use OpenSendForm\Monitor\RealSleeper;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Submission\SubmissionRepository;
+use OpenSendForm\Update\UpdateChecker;
 use OpenSendForm\Version;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -105,6 +106,8 @@ try {
             exit(cmdMonitorRun($db, $config, $paths, $args));
         case 'monitor:status':
             exit(cmdMonitorStatus($db, $config, $paths));
+        case 'update:check':
+            exit(cmdUpdateCheck($config, $paths));
         default:
             fwrite(STDERR, "Unknown command: {$command}\n\n" . usage());
             exit(1);
@@ -913,6 +916,10 @@ function cmdMonitorRun(Database $db, Config $config, Paths $paths, array $args):
     $monitor = buildMonitorService($db, $config, $paths);
     $summary = $monitor->run();
 
+    // Piggybacks on this cron so nobody has to add another: at most one request
+    // to GitHub a day. It never prints, throws or changes the exit code.
+    buildUpdateChecker($config, $paths)->checkIfDue();
+
     // Worth a human's attention: the canary failed, any alert was sent, or an
     // alert could not be sent. Under --quiet, only these print.
     $noteworthy = $summary['canary_ok'] === false
@@ -1022,6 +1029,54 @@ function cmdMonitorStatus(Database $db, Config $config, Paths $paths): int
 }
 
 /**
+ * update:check - ask GitHub for the latest release now, ignoring the daily
+ * limit. Someone is watching, so unlike the cron path a failure is reported.
+ */
+function cmdUpdateCheck(Config $config, Paths $paths): int
+{
+    $updates = buildUpdateChecker($config, $paths);
+    if (!$updates->enabled()) {
+        fwrite(STDOUT, "Update checks are turned off (UPDATE_CHECK_ENABLED).\n");
+        return 0;
+    }
+    if (!$updates->check()) {
+        fwrite(STDERR, "Could not check for updates: the var folder is not writable.\n");
+        return 1;
+    }
+
+    $state = $updates->state();
+    if ($state['last_error'] !== null) {
+        fwrite(STDERR, 'Could not check for updates: ' . $state['last_error'] . "\n");
+        return 1;
+    }
+
+    fwrite(STDOUT, 'Installed: ' . Version::STRING . "\n");
+    fwrite(STDOUT, 'Latest:    ' . ($state['latest_version'] ?? 'not known') . "\n");
+    if ($updates->updateAvailable()) {
+        fwrite(STDOUT, ($state['security'] ? 'A SECURITY update' : 'An update') . " is available.\n");
+        foreach (['Download:  ' => $state['zip_url'], 'Notes:     ' => $state['release_url']] as $label => $url) {
+            if ($url !== null) {
+                fwrite(STDOUT, $label . $url . "\n");
+            }
+        }
+    } else {
+        fwrite(STDOUT, "No newer release found.\n");
+    }
+
+    return 0;
+}
+
+function buildUpdateChecker(Config $config, Paths $paths): UpdateChecker
+{
+    return new UpdateChecker(
+        new CurlHttpClient(UpdateChecker::TIMEOUT_SECONDS),
+        $config,
+        new SystemClock(),
+        $paths->updateCheckPath()
+    );
+}
+
+/**
  * Assemble the MonitorService from real production collaborators: a curl HTTP
  * client, the SMTP transport for alerts, the config writer for the first-run
  * MONITOR_SECRET write-back, the system clock and a real sleeper.
@@ -1083,6 +1138,7 @@ function usage(): string
       bin/osf submissions:purge [--status=STATUS] [--form=ID]
       bin/osf monitor:run [--quiet]
       bin/osf monitor:status
+      bin/osf update:check
       bin/osf install:status
       bin/osf migrate
       bin/osf version
@@ -1142,6 +1198,9 @@ function usage(): string
         the mail:retry cron line. Lower-powered hosts can run it less often.)
       monitor:status prints the canary's last run/result and each active form's
         last real delivery outcome; read-only.
+      update:check asks GitHub for the latest release now and prints it. The
+        monitor:run cron already does this silently once a day; nothing is ever
+        installed. UPDATE_CHECK_ENABLED=false turns both off.
       install:status reports whether the browser installer has run (config +
         lock files); it never connects to or creates a database.
       migrate applies any pending schema migrations and reports what it did;

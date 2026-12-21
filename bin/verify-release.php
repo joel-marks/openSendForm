@@ -6,7 +6,7 @@ declare(strict_types=1);
 /**
  * bin/verify-release.php — prove a built release zip is well-formed.
  *
- * Runs in the DEV CONTAINER / CI. Given a zip (argv[1], or the default
+ * Runs in the DEV CONTAINER / CI. Given a zip (first argument, or the default
  * dist/osf-php-v{VERSION}.zip), it extracts to a temp dir and asserts:
  *   - no excluded path leaked into the artefact,
  *   - every required path is present (front controller, embed script, the
@@ -15,6 +15,9 @@ declare(strict_types=1);
  *     test run against the extracted vendor/),
  *   - the version embedded in the artefact matches src/Version.php and the zip
  *     file name.
+ *   - when a <zip>.sig exists, that it is a valid signature by a key in
+ *     src/Update/ReleaseKeys.php. With --require-signature a missing .sig is a
+ *     failure too.
  * Any failure prints "FAIL: …" and the script exits non-zero.
  *
  * The exclusion list here is verify's own authoritative copy; it must match the
@@ -23,6 +26,9 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/release_lib.php';
+// Loaded directly: a fresh CI checkout has no vendor/ autoloader.
+require_once dirname(__DIR__) . '/src/Update/ReleaseKeys.php';
+require_once dirname(__DIR__) . '/src/Update/SignatureVerifier.php';
 
 /**
  * Paths (relative to the osf-php/ root) that must NOT appear in a release.
@@ -52,6 +58,8 @@ function osf_verify_exclusions(): array
         'bin/build-release.php',
         'bin/verify-release.php',
         'bin/release_lib.php',
+        'bin/release-keygen.php',
+        'bin/sign-release.php',
     ];
 }
 
@@ -73,6 +81,7 @@ function osf_verify_required(): array
         'LICENSE',
         'INSTALL.txt',
         'src/Version.php',
+        'src/Update/ReleaseKeys.php',
         // The fallback-layout deny .htaccess set.
         'src/.htaccess',
         'templates/.htaccess',
@@ -130,8 +139,37 @@ function osf_verify_modes(string $zipPath, string $folder): array
     return $problems;
 }
 
+/**
+ * Check <zip>.sig, when present or required.
+ *
+ * @return string|null The problem, or null when all is well.
+ */
+function osf_verify_signature(
+    string $zipPath,
+    bool $required,
+    \OpenSendForm\Update\SignatureVerifier $verifier
+): ?string {
+    $sigPath = $zipPath . '.sig';
+    if (!is_file($sigPath)) {
+        return $required ? 'signature required but not found: ' . basename($sigPath) : null;
+    }
+
+    return $verifier->verifyFile($zipPath, $sigPath)
+        ? null
+        : basename($sigPath) . ' is not a valid signature by any key in src/Update/ReleaseKeys.php';
+}
+
 function osf_verify_main(array $argv): int
 {
+    $requireSignature = in_array('--require-signature', $argv, true);
+    $argv = array_values(array_diff($argv, ['--require-signature']));
+    foreach (array_slice($argv, 1) as $arg) {
+        if (str_starts_with($arg, '--')) {
+            fwrite(STDERR, "FAIL: unknown option: {$arg}\n");
+            return 1;
+        }
+    }
+
     $projectRoot = dirname(__DIR__);
     $version = osf_release_version($projectRoot . '/src/Version.php');
     $folder = 'osf-php';
@@ -202,7 +240,14 @@ function osf_verify_main(array $argv): int
             $failures[] = 'INSTALL.txt does not mention the version';
         }
 
-        // 5. File modes stored inside the zip: dirs 755, files 644, bin/osf 755.
+        // 5. The signature over the zip itself.
+        $signed = is_file($zipPath . '.sig');
+        $problem = osf_verify_signature($zipPath, $requireSignature, new \OpenSendForm\Update\SignatureVerifier());
+        if ($problem !== null) {
+            $failures[] = $problem;
+        }
+
+        // 6. File modes stored inside the zip: dirs 755, files 644, bin/osf 755.
         //    Read from the archive's own external attributes (not the extracted
         //    tree), so the guarantee is about what shipped, not the local umask.
         foreach (osf_verify_modes($zipPath, $folder) as $problem) {
@@ -224,7 +269,7 @@ function osf_verify_main(array $argv): int
         return 1;
     }
 
-    fwrite(STDOUT, "OK: " . basename($zipPath) . " passed all release checks (v{$version}).\n");
+    fwrite(STDOUT, "OK: " . basename($zipPath) . " passed all release checks (v{$version}, " . ($signed ? 'signature valid' : 'unsigned') . ").\n");
 
     return 0;
 }

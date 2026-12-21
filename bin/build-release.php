@@ -60,6 +60,8 @@ function osf_build_exclusions(): array
         'bin/build-release.php',
         'bin/verify-release.php',
         'bin/release_lib.php',
+        'bin/release-keygen.php',
+        'bin/sign-release.php',
     ];
 }
 
@@ -76,7 +78,7 @@ function osf_build_install_txt(string $version): string
     openSendForm (osf-php) {$version}
     ==================================
 
-    openSendForm — a free, self-hostable PHP form-to-email app for shared
+    openSendForm - a free, self-hostable PHP form-to-email app for shared
     cPanel/PHP hosting.
 
     INSTALL (first time)
@@ -86,7 +88,7 @@ function osf_build_install_txt(string $version): string
        one folder, "osf-php/", containing "bin", "public", "src", "var"
        and others. Do this before touching any domain settings.
 
-    2. FIND WHERE IT LANDED. You do not need to know absolute paths — look in
+    2. FIND WHERE IT LANDED. You do not need to know absolute paths - look in
        File Manager for the "osf-php" folder you just extracted (it is the
        folder that contains both "bin" and "public"). If you are unsure where
        your host keeps sites, cPanel's own Cron Jobs page shows an example path
@@ -101,7 +103,7 @@ function osf_build_install_txt(string $version): string
            chmod 755 bin/osf
 
        This sets directories to 755, files to 644 and the command-line tool
-       bin/osf to 755 — the safe modes the app expects on shared hosting.
+       bin/osf to 755 - the safe modes the app expects on shared hosting.
 
     4. POINT THE DOCUMENT ROOT AT public/. Two supported layouts:
 
@@ -116,7 +118,7 @@ function osf_build_install_txt(string $version): string
           then keep the non-public folders private on Apache hosts.
 
     5. VERIFY HTTPS. Make sure the domain has a valid certificate before you
-       finish setup (cPanel -> SSL/TLS Status, or "AutoSSL" — run it and wait
+       finish setup (cPanel -> SSL/TLS Status, or "AutoSSL" - run it and wait
        for the padlock). openSendForm's sessions and tokens are safest over
        HTTPS.
 
@@ -128,7 +130,7 @@ function osf_build_install_txt(string $version): string
 
        Both commands end in "--quiet": cPanel emails whatever a cron job prints,
        so a quiet run that finds nothing wrong prints nothing and you get no
-       mail — an email from one of these jobs then means something needs
+       mail - an email from one of these jobs then means something needs
        attention. Monitoring is zero-noise: when every form is healthy it sends
        no mail at all, and its hourly check never emails the people who submit
        your forms. Hourly is the recommended schedule; a lower-powered shared
@@ -140,9 +142,30 @@ function osf_build_install_txt(string $version): string
     it can look fine even when delivery to the outside world is not. For a true
     test, send to an EXTERNAL mailbox (e.g. a Gmail/Outlook address).
 
+    NOTIFICATION EMAIL
+    ------------------
+    Each submission arrives as a tidy HTML email with a plain-text version:
+    the submitted fields, then the site and time. Turnstile tokens are never
+    relayed.
+
+    NEW VERSIONS
+    ------------
+    Download releases only from:
+        https://github.com/joel-marks/openSendForm/releases
+    Each zip is signed: the .sig file beside it is the signature, and SHA256SUMS
+    lists checksums. README.md explains how to check them.
+
+    The admin dashboard tells you when a newer version is out. To know that, the
+    monitoring cron job asks GitHub once a day. GitHub sees your server's IP
+    address and your openSendForm version, nothing else, and nothing is
+    installed automatically. To turn it off, add this line to the list in
+    var/config.php:
+
+        'UPDATE_CHECK_ENABLED' => 'false',
+
     UPGRADE (already installed)
     ---------------------------
-    1. Download the new zip and extract it.
+    1. Download the new zip (see NEW VERSIONS above) and extract it.
     2. Replace ALL of your installation's files with the new ones EXCEPT the
        "var/" folder. Your config, database and install lock live in var/ and
        must be kept. (Re-apply the permission commands from step 3 if your host

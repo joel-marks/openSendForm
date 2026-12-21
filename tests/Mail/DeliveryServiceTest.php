@@ -68,7 +68,7 @@ final class DeliveryServiceTest extends TestCase
         self::assertSame('owner@example.com', $call['to']);
         self::assertSame('ada@example.com', $call['replyTo']);
         self::assertStringContainsString('Contact', $call['subject']);
-        self::assertStringContainsString('message: Hi', $call['textBody']);
+        self::assertStringContainsString('Message: Hi', $call['textBody']);
     }
 
     public function testFailureMarksFailedAndSchedulesFirstBackoff(): void

@@ -27,7 +27,8 @@ final class NoEmDashTest extends TestCase
         $files = array_merge(
             glob(self::root() . '/templates/admin/*.php'),
             glob(self::root() . '/templates/install/*.php'),
-            glob(self::root() . '/templates/_shared/*.php')
+            glob(self::root() . '/templates/_shared/*.php'),
+            glob(self::root() . '/templates/email/*.php')
         );
         self::assertNotEmpty($files);
 
@@ -49,7 +50,11 @@ final class NoEmDashTest extends TestCase
             'src/Install/Requirements.php',
             'src/Mail/DeliverabilityChecker.php',
             'src/Mail/MailSettingsForm.php',
+            'src/Mail/MessageBuilder.php',
             'src/Http/SubmitHtmlPage.php',
+            'src/Admin/StatusController.php',
+            'src/Update/UpdateChecker.php',
+            'src/Update/SignatureVerifier.php',
         ];
 
         foreach ($files as $relative) {
@@ -61,6 +66,15 @@ final class NoEmDashTest extends TestCase
     {
         $readme = (string) file_get_contents(self::root() . '/README.md');
         self::assertStringNotContainsString(self::EM_DASH, $readme, 'README.md uses an em dash; use a plain hyphen "-" instead');
+    }
+
+    public function testInstallNoteCarriesNoEmDash(): void
+    {
+        ob_start(); // the script's shebang line
+        require_once self::root() . '/bin/build-release.php';
+        ob_end_clean();
+
+        self::assertStringNotContainsString(self::EM_DASH, osf_build_install_txt('1.2.3'));
     }
 
     private function assertPhpFileHasNoEmDashOutsideComments(string $file): void

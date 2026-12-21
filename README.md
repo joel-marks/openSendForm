@@ -60,12 +60,27 @@ saved and can be delivered once mail is set up.
 
 ### The release zip
 
+Download releases from the project's
+[GitHub releases page](https://github.com/joel-marks/openSendForm/releases).
 Each release is a single file, `osf-php-vX.Y.Z.zip`. It contains
 everything a shared-hosting install needs - the application code, its PHP
 dependencies already bundled in `vendor/`, the database migrations, `bin/`, the
 `.htaccess` files and a short `INSTALL.txt`. **You never run Composer** and there
 is no build step. Unzipping gives you one folder, `osf-php/`, whose
 contents you deploy.
+
+**Releases are signed.** Next to the zip you will find `osf-php-vX.Y.Z.zip.sig`,
+an ed25519 signature made by the project's release key, and `SHA256SUMS`. You
+don't need either to install. To check a download, compare its checksum
+(`sha256sum -c SHA256SUMS`), or verify the signature from a source checkout with
+the PHP `sodium` extension, keeping the `.sig` beside the zip. The checkout must
+be of the same version as the zip:
+
+```
+php bin/verify-release.php osf-php-vX.Y.Z.zip --require-signature
+```
+
+The trusted public keys are in `src/Update/ReleaseKeys.php`.
 
 ### Installing (cPanel walk-through)
 
@@ -146,9 +161,27 @@ migrations, `bin/`, the `.htaccess` files) is replaced by the new release. This
 is why the upgrade step is safe: your data never lives in the files you
 overwrite.
 
-> Releases are attached to the project's GitHub releases page; automated
-> publishing is planned. To build a zip yourself from a checkout, run
+> To build an (unsigned) zip yourself from a checkout, run
 > `php bin/build-release.php` in the dev container (see *Development*).
+
+### Update notice
+
+When a newer release is out, the admin dashboard shows a banner with *Download*
+and *Release notes* links. You can dismiss it, and it stays away until the next
+version. Security releases are shown in red and can't be dismissed. Nothing is
+downloaded or installed for you, and no email is ever sent about updates.
+
+- **When it checks.** At most once a day, as part of the `monitor:run` cron job
+  you already have. Without that cron job, use *Check now* on the *Status* tab
+  or run `php bin/osf update:check`.
+- **What it sends.** One request to GitHub's public API (`api.github.com`).
+  GitHub sees your server's IP address and the installed openSendForm version,
+  nothing about your forms, submissions or administrators.
+- **If it fails.** The error appears on the *Status* tab only, and it tries
+  again the next day.
+- **Turning it off.** Set `UPDATE_CHECK_ENABLED` to `false`: add
+  `'UPDATE_CHECK_ENABLED' => 'false',` to the list in `var/config.php`, or set
+  it as an environment variable. Nothing is fetched and no banner is shown.
 
 ## Development
 This repo is developed AI-assisted (Claude Code in a devcontainer)
@@ -299,12 +332,23 @@ has *both* a sitekey and a secret stored; otherwise the challenge is skipped.
    so the embed JS can render the widget.
 
 The client sends the widget's token back in the reserved field **`_osf_cf`**.
+The fields the widget injects itself (`cf-turnstile-response`, and
+`g-recaptcha-response` in compatibility mode) are accepted as the token too.
+Turnstile tokens are never stored as submission content and never relayed.
 When Turnstile is enabled a missing token is rejected with `turnstile_required`
 and a token Cloudflare rejects with `turnstile_failed`. The policy is
 **fail-open**: if Cloudflare's verify API is unreachable, times out or replies
 with malformed data the submission is allowed through (the honeypot, submit
 token and rate limits still apply) - only a response that positively says the
 token is invalid rejects it.
+
+## The notification email
+
+Each submission arrives as an HTML email with a plain-text alternative: a
+"New message from {form name}" heading, a table of fields in the order they
+were submitted, a reply hint when an `email` field is present, and a small
+footer with the site, the time (UTC) and, when Turnstile verified the
+submission, a spam check line. Turnstile tokens are never relayed.
 
 ## Admin panel
 
@@ -527,6 +571,13 @@ list is `X-Forwarded-For` consulted, and the client IP is then the *rightmost*
 forwarded entry that is not itself a trusted proxy. This value feeds both the
 rate limiter and the IP stored with each submission.
 
+**Update check.** See *Update notice* above.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `UPDATE_CHECK_ENABLED` | `true` | Check GitHub daily for a newer release. `false` means nothing is fetched. |
+| `UPDATE_REPO` | `joel-marks/openSendForm` | The GitHub repository (`owner/name`) to check. |
+
 ### TLS / HTTPS
 
 Terminate HTTPS at your host (cPanel's AutoSSL / Let's Encrypt) and serve the
@@ -689,6 +740,12 @@ added. Quiet runs print nothing when there is nothing to report, so you only
 get an email when something needs attention: the canary failed, an alert
 was sent (or couldn't be), or the retry sweep actually re-sent something. If you
 set up cron before this change, re-copy the commands from the *Email* tab.
+
+**A visitor sees "Your message was not sent" and a 405 error?** The browser
+opened the submit URL as a page instead of posting the form. Check that the form
+tag has `method="post"`, that its `action` starts with `https://` (an `http://`
+address gets redirected, which drops the submission), and that the snippet is
+not nested inside another form.
 
 **Host resource warnings?** The hourly `monitor:run` drives exactly one real
 submission through the full pipeline (token fetch, a short min-submit-time wait,

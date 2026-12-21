@@ -16,9 +16,9 @@ final class FakeMailer implements MailerInterface
 {
     /**
      * Every attempted send, in order. Each entry:
-     * ['to','replyTo','subject','textBody'].
+     * ['to','replyTo','subject','textBody','htmlBody'].
      *
-     * @var array<int, array{to:string, replyTo:?string, subject:string, textBody:string}>
+     * @var array<int, array{to:string, replyTo:?string, subject:string, textBody:string, htmlBody:?string}>
      */
     public array $calls = [];
 
@@ -49,7 +49,7 @@ final class FakeMailer implements MailerInterface
         $this->failMessage = $message;
     }
 
-    public function send(string $to, ?string $replyTo, string $subject, string $textBody): void
+    public function send(string $to, ?string $replyTo, string $subject, string $textBody, ?string $htmlBody = null): void
     {
         $callIndex = count($this->calls);
         $this->calls[] = [
@@ -57,6 +57,7 @@ final class FakeMailer implements MailerInterface
             'replyTo'  => $replyTo,
             'subject'  => $subject,
             'textBody' => $textBody,
+            'htmlBody' => $htmlBody,
         ];
 
         if ($this->shouldFail || ($this->failFirst !== null && $callIndex < $this->failFirst)) {
@@ -70,7 +71,7 @@ final class FakeMailer implements MailerInterface
     }
 
     /**
-     * @return array{to:string, replyTo:?string, subject:string, textBody:string}|null
+     * @return array{to:string, replyTo:?string, subject:string, textBody:string, htmlBody:?string}|null
      */
     public function lastCall(): ?array
     {

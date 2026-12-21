@@ -275,6 +275,12 @@ final class Config
             // 'later' = they chose to do it afterwards (drives the dashboard
             // reminder banner until confirmed or until a monitor run is seen).
             'CRON_SETUP'                 => '',
+
+            // Daily "is there a newer release?" check against GitHub, run from
+            // the monitor:run cron. When off, nothing is ever fetched.
+            'UPDATE_CHECK_ENABLED'       => 'true',
+            // The GitHub repository (owner/name) whose releases are checked.
+            'UPDATE_REPO'                => 'joel-marks/openSendForm',
         ];
     }
 
@@ -584,6 +590,22 @@ final class Config
     public function cronSetup(): string
     {
         return trim($this->get('CRON_SETUP'));
+    }
+
+    /**
+     * Whether the update check may contact GitHub.
+     */
+    public function updateCheckEnabled(): bool
+    {
+        return in_array(strtolower(trim($this->get('UPDATE_CHECK_ENABLED'))), ['1', 'true', 'yes', 'on'], true);
+    }
+
+    /**
+     * The GitHub repository (owner/name) whose releases are checked.
+     */
+    public function updateRepo(): string
+    {
+        return trim($this->get('UPDATE_REPO'));
     }
 
     /**

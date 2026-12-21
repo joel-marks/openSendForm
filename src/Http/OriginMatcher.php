@@ -51,6 +51,37 @@ final class OriginMatcher
     }
 
     /**
+     * Return $url unchanged when it is safe to link to: its origin must be
+     * exactly one of the allowed origins. Otherwise null.
+     *
+     * This compares the literal start of the URL instead of trusting
+     * parse_url(), because PHP and browsers disagree on odd authorities (for
+     * "https://evil.example\@good.example/" PHP sees good.example, a browser
+     * goes to evil.example). Only a path, query or fragment may follow the
+     * origin, so credentials, backslashes and longer hosts never match.
+     *
+     * @param array<int, string> $allowedOrigins Already-normalised origins.
+     */
+    public static function urlWithin(?string $url, array $allowedOrigins): ?string
+    {
+        if ($url === null) {
+            return null;
+        }
+
+        foreach ($allowedOrigins as $origin) {
+            $length = strlen($origin);
+            if ($length > 0
+                && strncasecmp($url, $origin, $length) === 0
+                && in_array(substr($url, $length, 1), ['', '/', '?', '#'], true)
+            ) {
+                return $url;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Normalise a URL/origin to scheme://host[:port], lower-cased, with no
      * path/query/fragment/credentials. Returns null when the input is not a
      * usable http(s) origin.

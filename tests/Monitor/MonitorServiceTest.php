@@ -152,8 +152,85 @@ final class MonitorServiceTest extends TestCase
         self::assertSame(1, $alerts->callCount());
         self::assertSame(self::ADMIN_EMAIL, $alerts->lastCall()['to']);
         self::assertStringContainsString('FAILURE', $alerts->lastCall()['subject']);
+        self::assertStringNotContainsString('opensendform.com', $alerts->lastCall()['textBody']);
 
         self::assertFalse($this->checks->lastResultForForm($this->canaryId, MonitorRepository::KIND_CANARY));
+    }
+
+    public function testARejectedServiceAddressIsNamedEverywhere(): void
+    {
+        $delivery = new FakeMailer();
+        $delivery->alwaysFail(
+            'Mail delivery failed: SMTP Error: The following recipients failed: ' . self::FROM_ADDRESS . ': No Such User Here'
+        );
+        $alerts = new FakeMailer();
+        $monitor = $this->monitor($delivery, $alerts);
+        $summary = $monitor->run();
+
+        $cause = 'The service address ' . self::FROM_ADDRESS . ' rejected the check message. '
+            . 'It must be a real mailbox that accepts mail; see Email settings.';
+        self::assertSame($cause, $summary['canary_detail']);
+        self::assertSame($cause, $summary['results'][0]['detail']);
+        self::assertSame($cause, $monitor->status()['canary']['detail'] ?? null);
+        self::assertStringContainsString('Detail: ' . $cause, $alerts->lastCall()['textBody']);
+        // The answer is known, so no waiting for the send timeout.
+        self::assertSame([4], $this->sleeper->sleeps);
+    }
+
+    public function testAnotherSmtpErrorIsSummarised(): void
+    {
+        $delivery = new FakeMailer();
+        $delivery->alwaysFail('Mail delivery failed: SMTP Error: Could not authenticate.');
+        $summary = $this->monitor($delivery, new FakeMailer())->run();
+
+        self::assertSame('The check message could not be sent: Could not authenticate.', $summary['canary_detail']);
+    }
+
+    /**
+     * @dataProvider headlines
+     */
+    public function testTheHeadlineSaysWhatHappened(bool $ran, ?bool $ok, bool $changed, int $forms, string $expected): void
+    {
+        self::assertSame($expected, MonitorService::headline([
+            'canary_ran'          => $ran,
+            'canary_ok'           => $ok,
+            'canary_changed'      => $changed,
+            'passive_transitions' => $forms,
+        ]));
+    }
+
+    /**
+     * @return array<string, array{bool, ?bool, bool, int, string}>
+     */
+    public static function headlines(): array
+    {
+        $more = ' - see the details below.';
+
+        return [
+            'no forms'          => [false, null, false, 0, 'No forms yet - create your first form in the admin panel and monitoring will begin.'],
+            'healthy'           => [true, true, false, 0, 'Healthy - the canary delivered and no form delivery state changed.'],
+            'failed'            => [true, false, true, 0, 'PROBLEM: the hourly canary check failed' . $more],
+            'still failing'     => [true, false, false, 0, 'PROBLEM: the hourly canary check is still failing' . $more],
+            'recovered'         => [true, true, true, 0, 'RECOVERED: the hourly canary check works again' . $more],
+            'form'              => [true, true, false, 1, 'The delivery state of 1 form changed' . $more],
+            'forms'             => [true, true, false, 2, 'The delivery state of 2 forms changed' . $more],
+            'failed + form'     => [true, false, true, 1, 'PROBLEM: the hourly canary check failed, and the delivery state of 1 form changed' . $more],
+            'failing + form'    => [true, false, false, 1, 'PROBLEM: the hourly canary check is still failing, and the delivery state of 1 form changed' . $more],
+            'recovered + forms' => [true, true, true, 2, 'RECOVERED: the hourly canary check works again, and the delivery state of 2 forms changed' . $more],
+        ];
+    }
+
+    public function testARealRecoveryIsNotCalledAFormChange(): void
+    {
+        $delivery = new FakeMailer();
+        $delivery->failFirst(1);
+        $monitor = $this->monitor($delivery, new FakeMailer());
+
+        self::assertStringStartsWith('PROBLEM', MonitorService::headline($monitor->run()));
+        $headline = MonitorService::headline($monitor->run());
+        self::assertStringStartsWith('RECOVERED', $headline);
+        self::assertStringNotContainsString('form', $headline);
+        self::assertStringStartsWith('Healthy', MonitorService::headline($monitor->run()));
     }
 
     public function testNoRepeatCanaryAlertWhileFailingThenRecoveryOnRestore(): void

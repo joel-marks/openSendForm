@@ -951,15 +951,7 @@ function cmdMonitorRun(Database $db, Config $config, Paths $paths, array $args):
 
         // Plain-language verdict for a non-technical operator, then the
         // machine-parsable detail lines beneath.
-        if (!$summary['canary_ran']) {
-            fwrite(STDOUT, "No forms yet - create your first form in the admin panel and monitoring will begin.\n");
-        } elseif ($summary['canary_ok'] === false) {
-            fwrite(STDOUT, "PROBLEM: the hourly canary check failed - see the details below.\n");
-        } elseif ($summary['alerts_sent'] > 0) {
-            fwrite(STDOUT, "A form's real delivery state changed - see the details below.\n");
-        } else {
-            fwrite(STDOUT, "Healthy - the canary delivered and no form delivery problems were seen.\n");
-        }
+        fwrite(STDOUT, MonitorService::headline($summary) . "\n");
 
         fwrite(STDOUT, sprintf(
             "monitor:run - canary %s; %d passive transition(s); purged %d synthetic; %d alert(s) sent.\n",
@@ -1020,11 +1012,12 @@ function cmdMonitorStatus(Database $db, Config $config, Paths $paths): int
         fwrite(STDOUT, "Canary: not run yet (it runs from the monitor:run cron job).\n\n");
     } else {
         fwrite(STDOUT, sprintf(
-            "Canary: #%d %s - last run %s UTC (%s)\n\n",
+            "Canary: #%d %s - last run %s UTC (%s)\n%s\n",
             $canary['form_id'],
             $canary['form_name'],
             $canary['last_run_at'] ?? 'never',
-            $canary['last_ok'] ? 'ok' : 'FAILED'
+            $canary['last_ok'] ? 'ok' : 'FAILED',
+            $canary['last_ok'] || (string) $canary['detail'] === '' ? '' : '  ' . $canary['detail'] . "\n"
         ));
     }
 

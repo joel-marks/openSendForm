@@ -9,6 +9,7 @@ use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Install\ConfigWriter;
+use OpenSendForm\Mail\DeliveryError;
 use OpenSendForm\Mail\MailerInterface;
 use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Submission\SubmissionRepository;
@@ -89,6 +90,7 @@ final class MonitorService
      *   purged: int,
      *   canary_ran: bool,
      *   canary_ok: ?bool,
+     *   canary_changed: bool,
      *   canary_detail: ?string,
      *   canary_form: ?string,
      *   passive_transitions: int,
@@ -179,6 +181,7 @@ final class MonitorService
             'purged'              => $purged,
             'canary_ran'          => $canaryRan,
             'canary_ok'           => $canaryOk,
+            'canary_changed'      => $canaryChanged,
             'canary_detail'       => $canaryDetail,
             'canary_form'         => $canaryForm,
             'passive_transitions' => $passiveTransitions,
@@ -188,6 +191,37 @@ final class MonitorService
             'elapsed_seconds'     => $this->clock->now() - $startedAt,
             'results'             => $results,
         ];
+    }
+
+    /**
+     * One sentence saying what a run found, for the top of its output.
+     *
+     * @param array{canary_ran:bool, canary_ok:?bool, canary_changed:bool, passive_transitions:int} $summary From run().
+     */
+    public static function headline(array $summary): string
+    {
+        if (!$summary['canary_ran']) {
+            return 'No forms yet - create your first form in the admin panel and monitoring will begin.';
+        }
+
+        $changed = $summary['passive_transitions'];
+        $forms = match (true) {
+            $changed <= 0  => '',
+            $changed === 1 => 'the delivery state of 1 form changed',
+            default        => "the delivery state of {$changed} forms changed",
+        };
+        $canary = match (true) {
+            $summary['canary_ok'] === false => 'PROBLEM: the hourly canary check '
+                . ($summary['canary_changed'] ? 'failed' : 'is still failing'),
+            $summary['canary_changed'] => 'RECOVERED: the hourly canary check works again',
+            default => '',
+        };
+
+        if ($canary === '' && $forms === '') {
+            return 'Healthy - the canary delivered and no form delivery state changed.';
+        }
+
+        return ucfirst(implode(', and ', array_filter([$canary, $forms]))) . ' - see the details below.';
     }
 
     /**
@@ -344,7 +378,7 @@ final class MonitorService
                 . '(marker/secret not recognised, or silently discarded)');
         }
 
-        return $this->awaitDelivery((int) $row['id'], (string) $row['status']);
+        return $this->awaitDelivery((int) $row['id'], $row);
     }
 
     /**
@@ -353,13 +387,16 @@ final class MonitorService
      * 'sent' on the first (immediate) read; the short re-checks that follow
      * only cover the degenerate case where the row is still 'received' - which
      * at timeout is an honest failure (delivery did not happen in-request).
+     * A recorded SMTP error ends the wait at once and becomes the detail.
      *
+     * @param array<string, mixed>|null $row
      * @return array{ok:bool, detail:string}
      */
-    private function awaitDelivery(int $submissionId, string $status): array
+    private function awaitDelivery(int $submissionId, ?array $row): array
     {
-        if ($status === 'sent') {
-            return $this->ok('delivered (submission #' . $submissionId . ')');
+        $result = $this->deliveryResult($submissionId, $row);
+        if ($result !== null) {
+            return $result;
         }
 
         $timeout = $this->config->monitorSendTimeoutSeconds();
@@ -370,9 +407,9 @@ final class MonitorService
         while ($this->clock->now() < $deadline) {
             $this->sleeper->sleep($interval);
             $row = $this->submissions->findById($submissionId);
-            $status = $row === null ? 'missing' : (string) $row['status'];
-            if ($status === 'sent') {
-                return $this->ok('delivered (submission #' . $submissionId . ')');
+            $result = $this->deliveryResult($submissionId, $row);
+            if ($result !== null) {
+                return $result;
             }
         }
 
@@ -380,8 +417,27 @@ final class MonitorService
             "submission #%d did not reach 'sent' within %ds (last status: %s)",
             $submissionId,
             $this->config->monitorSendTimeoutSeconds(),
-            $status
+            $row === null ? 'missing' : (string) $row['status']
         ));
+    }
+
+    /**
+     * The verdict a submission row already gives, or null to keep waiting.
+     *
+     * @param array<string, mixed>|null $row
+     * @return array{ok:bool, detail:string}|null
+     */
+    private function deliveryResult(int $submissionId, ?array $row): ?array
+    {
+        $status = (string) ($row['status'] ?? '');
+        $error = trim((string) ($row['last_error'] ?? ''));
+
+        return match (true) {
+            $status === 'sent' => $this->ok('delivered (submission #' . $submissionId . ')'),
+            in_array($status, ['failed', 'dead'], true) && $error !== ''
+                => $this->fail(DeliveryError::forCanary($error, $this->config->mailFromAddress())),
+            default => null,
+        };
     }
 
     // --- Transitions -------------------------------------------------------

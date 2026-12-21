@@ -16,8 +16,10 @@ use Psr\Http\Message\ResponseInterface;
  * top-level browser navigation that prefers text/html, so instead of the JSON
  * contract the endpoint returns one of these pages — styled within the design
  * system and wearing the one shared header (chrome-only appbar, Task 1) —
- * echoing success or the failure message with a link back to the page the
- * submission came from.
+ * echoing success or the failure message. It links back to the page the
+ * submission came from only when the caller has checked that URL against the
+ * form's allowed origins (OriginMatcher::urlWithin); an error page without a
+ * link points at the browser's back button instead.
  *
  * The JSON contract is unchanged; content negotiation in Routes::submit picks
  * this renderer only when the client explicitly prefers HTML.
@@ -28,7 +30,7 @@ final class SubmitHtmlPage
      * Render the outcome as an HTML page. Success mirrors the 200 of the JSON
      * contract; a failure keeps the outcome's own HTTP status.
      *
-     * @param string|null $backUrl A validated http(s) URL to link back to, or null.
+     * @param string|null $backUrl A URL within the form's allowed origins, or null.
      */
     public static function render(
         ResponseInterface $response,
@@ -39,16 +41,19 @@ final class SubmitHtmlPage
             $body = self::page(
                 'Message sent',
                 'Message sent',
-                'Thanks - your message has been sent.',
-                $backUrl
+                '<p>Thanks - your message has been sent.</p>',
+                self::backLink($backUrl)
             );
             $status = 200;
         } else {
             $body = self::page(
                 'Something went wrong',
                 'Something went wrong',
-                $outcome->message(),
-                $backUrl
+                $outcome->code() === 'method_not_allowed'
+                    ? self::notAPostMessage()
+                    : '<p>' . self::esc($outcome->message()) . '</p>',
+                self::backLink($backUrl)
+                    ?: "<p>Use your browser's back button to return to the form.</p>"
             );
             $status = $outcome->status();
         }
@@ -60,16 +65,39 @@ final class SubmitHtmlPage
             ->withStatus($status);
     }
 
-    private static function page(string $title, string $heading, string $message, ?string $backUrl): string
+    private static function backLink(?string $backUrl): string
+    {
+        return $backUrl === null
+            ? ''
+            : '<p class="osf-actions"><a href="' . self::esc($backUrl) . '">&larr; Back to form</a></p>';
+    }
+
+    /**
+     * Shown when the submit URL was opened as a page instead of posted to.
+     * That is nearly always a mistake in the form's markup, so name the likely
+     * ones for the site owner.
+     */
+    private static function notAPostMessage(): string
+    {
+        return <<<HTML
+<p>Your message was not sent. This address only accepts submitted forms, and it was opened as an ordinary page.</p>
+<p>If you run this website, check the form's HTML for one of these likely causes:</p>
+<ul>
+<li>The form tag is missing <code>method="post"</code>.</li>
+<li>The form's action URL starts with <code>http://</code> instead of <code>https://</code>, so a redirect dropped the submission.</li>
+<li>The form snippet is nested inside another form, so the browser ignored its form tag.</li>
+</ul>
+HTML;
+    }
+
+    /**
+     * @param string $message HTML, already escaped.
+     * @param string $back    HTML, already escaped.
+     */
+    private static function page(string $title, string $heading, string $message, string $back): string
     {
         $t = self::esc($title);
         $h = self::esc($heading);
-        $m = self::esc($message);
-
-        $back = '';
-        if ($backUrl !== null) {
-            $back = '<p class="osf-actions"><a href="' . self::esc($backUrl) . '">&larr; Back to the form</a></p>';
-        }
 
         $tokens = self::esc('/assets/tokens.css?v=' . Version::STRING);
         $css = self::esc('/assets/admin.css?v=' . Version::STRING);
@@ -100,7 +128,7 @@ final class SubmitHtmlPage
 <main class="container">
 <section class="osf-error">
 <h1>{$h}</h1>
-<p>{$m}</p>
+{$message}
 {$back}
 </section>
 </main>

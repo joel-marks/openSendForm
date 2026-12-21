@@ -79,18 +79,125 @@ final class SubmitHtmlResponseTest extends TestCase
         $response = $this->handle($this->submitRequest([
             'name' => 'Ada',
         ], [
-            'accept'   => 'text/html',
-            'referer'  => self::ORIGIN . '/contact',
-            'form_key' => 'osf_unknownkey',
+            'accept'  => 'text/html',
+            'referer' => self::ORIGIN . '/contact?a=1&b=2',
+            'origin'  => 'https://elsewhere.example',
         ]));
 
         self::assertSame(403, $response->getStatusCode());
         self::assertStringContainsString('text/html', $response->getHeaderLine('Content-Type'));
         $body = (string) $response->getBody();
         self::assertStringContainsString('Something went wrong', $body);
+        self::assertStringContainsString('Origin is not allowed for this form.', $body);
+        // A Referer on one of the form's allowed origins becomes the link.
+        self::assertStringContainsString('href="' . self::ORIGIN . '/contact?a=1&amp;b=2"', $body);
+        self::assertStringContainsString('Back to form', $body);
+        self::assertStringNotContainsString("browser's back button", $body);
+    }
+
+    /**
+     * Open-redirect guard: only this form's allowed origins are ever linked.
+     *
+     * @dataProvider unsafeReferers
+     */
+    public function testErrorPageNeverEchoesAnUnvalidatedReferer(?string $referer): void
+    {
+        $options = ['accept' => 'text/html'];
+        if ($referer !== null) {
+            $options['referer'] = $referer;
+        }
+        // No token, so the honest javascript_required error page.
+        $body = (string) $this->handle($this->submitRequest(['name' => 'Ada'], $options))->getBody();
+
+        self::assertStringContainsString('Something went wrong', $body);
+        self::assertStringNotContainsString('Back to form', $body);
+        self::assertStringNotContainsString('evil', $body);
+        self::assertStringContainsString("Use your browser's back button to return to the form.", $body);
+    }
+
+    /**
+     * @return array<string, array{?string}>
+     */
+    public static function unsafeReferers(): array
+    {
+        return [
+            'none'                 => [null],
+            'other site'           => ['https://evil.test/contact'],
+            'longer host'          => ['https://example.com.evil.test/'],
+            'allowed as user info' => ['https://example.com@evil.test/'],
+            'backslash trick'      => ['https://evil.test\\@example.com/'],
+            'backslash after host' => ['https://example.com\\@evil.test/'],
+            'other scheme'         => ['http://example.com/evil'],
+            'other port'           => ['https://example.com:8443/evil'],
+            'subdomain'            => ['https://evil.example.com/'],
+            'script url'           => ['javascript:evil()'],
+            'relative'             => ['//example.com/evil'],
+        ];
+    }
+
+    public function testUnknownFormHasNoOriginsToTrustSoNoLink(): void
+    {
+        $body = (string) $this->handle($this->submitRequest([], [
+            'accept'   => 'text/html',
+            'referer'  => self::ORIGIN . '/contact',
+            'form_key' => 'osf_unknownkey',
+        ]))->getBody();
+
         self::assertStringContainsString('Unknown or inactive form.', $body);
-        // A valid http(s) Referer becomes the "back to the form" link.
+        self::assertStringNotContainsString('href="' . self::ORIGIN, $body);
+    }
+
+    public function testAnotherFormsOriginIsNotTrusted(): void
+    {
+        $this->forms->createForm('Other', 'owner@example.com', ['https://other.example']);
+
+        $body = (string) $this->handle($this->submitRequest(['name' => 'Ada'], [
+            'accept'  => 'text/html',
+            'referer' => 'https://other.example/contact',
+        ]))->getBody();
+
+        self::assertStringNotContainsString('other.example', $body);
+    }
+
+    public function testSuccessPageDoesNotEchoAnUnvalidatedRefererEither(): void
+    {
+        $token = $this->freshToken();
+        $this->clock->advance(3);
+
+        $body = (string) $this->handle($this->submitRequest([
+            SubmitContext::FIELD_TOKEN => $token,
+            'name'                     => 'Ada',
+        ], ['accept' => 'text/html', 'referer' => 'https://evil.test/']))->getBody();
+
+        self::assertStringContainsString('Message sent', $body);
+        self::assertStringNotContainsString('evil', $body);
+    }
+
+    public function testOpeningTheSubmitUrlNamesTheLikelyCausesAndLinksBack(): void
+    {
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/v1/form/' . $this->form['form_key'] . '/submit')
+            ->withHeader('Accept', 'text/html')
+            ->withHeader('Referer', self::ORIGIN . '/contact');
+        $response = $this->handle($request);
+        $body = (string) $response->getBody();
+
+        self::assertSame(405, $response->getStatusCode());
+        self::assertStringContainsString('method="post"', $body);
+        self::assertStringContainsString('http://', $body);
+        self::assertStringContainsString('nested inside another form', $body);
         self::assertStringContainsString('href="' . self::ORIGIN . '/contact"', $body);
+    }
+
+    public function testOpeningTheSubmitUrlKeepsTheJsonContractForApiClients(): void
+    {
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/v1/form/' . $this->form['form_key'] . '/submit');
+
+        self::assertSame(
+            ['ok' => false, 'error' => ['code' => 'method_not_allowed', 'message' => 'Only POST is accepted here.']],
+            $this->json($this->handle($request))
+        );
     }
 
     public function testHtmlBackLinkRejectsNonHttpReferer(): void
@@ -105,7 +212,7 @@ final class SubmitHtmlResponseTest extends TestCase
 
         $body = (string) $response->getBody();
         self::assertStringNotContainsString('javascript:', $body);
-        self::assertStringNotContainsString('Back to the form', $body);
+        self::assertStringNotContainsString('Back to form', $body);
     }
 
     public function testHtmlErrorPageIsWellFormed(): void

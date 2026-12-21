@@ -701,6 +701,12 @@ get an email when something needs attention: the canary failed, an alert
 was sent (or couldn't be), or the retry sweep actually re-sent something. If you
 set up cron before this change, re-copy the commands from the *Email* tab.
 
+**A visitor sees "Your message was not sent" and a 405 error?** The browser
+opened the submit URL as a page instead of posting the form. Check that the form
+tag has `method="post"`, that its `action` starts with `https://` (an `http://`
+address gets redirected, which drops the submission), and that the snippet is
+not nested inside another form.
+
 **Host resource warnings?** The hourly `monitor:run` drives exactly one real
 submission through the full pipeline (token fetch, a short min-submit-time wait,
 POST, and delivery) - the dark canary - plus a cheap passive sweep that just

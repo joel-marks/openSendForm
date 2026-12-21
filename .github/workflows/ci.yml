@@ -15,7 +15,7 @@ jobs:
         php-version: ['8.1', '8.2']
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup PHP ${{ matrix.php-version }}
         uses: shivammathur/setup-php@v2
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         # Full history is not needed, but the build uses `git archive HEAD`, so
         # the single checked-out commit is enough.
 

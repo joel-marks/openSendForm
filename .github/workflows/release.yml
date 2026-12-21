@@ -29,7 +29,7 @@ jobs:
           fi
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup PHP 8.1
         uses: shivammathur/setup-php@v2
@@ -48,7 +48,10 @@ jobs:
             exit 1
           fi
 
+      # The key also signs MANIFEST.json inside the zip, for the Upgrade page.
       - name: Build release zip
+        env:
+          OSF_RELEASE_SIGNING_KEY: ${{ secrets.OSF_RELEASE_SIGNING_KEY }}
         run: php bin/build-release.php
 
       - name: Sign release zip
@@ -56,7 +59,7 @@ jobs:
           OSF_RELEASE_SIGNING_KEY: ${{ secrets.OSF_RELEASE_SIGNING_KEY }}
         run: php bin/sign-release.php
 
-      - name: Verify release zip and signature
+      - name: Verify release zip and signatures
         run: php bin/verify-release.php --require-signature
 
       - name: Write SHA256SUMS

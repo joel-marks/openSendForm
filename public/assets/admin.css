@@ -834,6 +834,12 @@ section > h1:first-child { margin-top: 0; }
     pointer-events: none;
 }
 
+/* A form that is being sent (data-submit-once in admin.js). */
+form[data-submitting] button[type="submit"] {
+    opacity: 0.5;
+    cursor: progress;
+}
+
 /* --- Status toggle switch (a plain CSRF POST submit, styled as a track +
    thumb switch) — replaces the old Deactivate/Reactivate buttons. Works
    without JS: it is a real <button type="submit"> inside a <form>. --------- */
@@ -1030,10 +1036,12 @@ input[type="checkbox"].osf-switch:focus-visible {
 
 .osf-flash--success { background: var(--osf-success-subtle); color: var(--osf-text); border-color: var(--osf-success); }
 .osf-flash--error   { background: var(--osf-danger-subtle);  color: var(--osf-text); border-color: var(--osf-danger); }
+.osf-flash--warning { background: var(--osf-warning-subtle); color: var(--osf-text); border-color: var(--osf-warning); }
 .osf-flash--info    { background: var(--osf-info-subtle);    color: var(--osf-text); border-color: var(--osf-info); }
 
 .osf-flash--success > .osf-icon { color: var(--osf-success); }
 .osf-flash--error > .osf-icon   { color: var(--osf-danger); }
+.osf-flash--warning > .osf-icon { color: var(--osf-warning); }
 .osf-flash--info > .osf-icon    { color: var(--osf-info); }
 
 /* Dismissible banner: message grows, dismiss control pinned right on the

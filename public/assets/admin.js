@@ -12,6 +12,7 @@
  *   [data-totp-code]             — replace a plain 6-digit input with six boxes.
  *   [data-totp-recovery-toggle]  — also add a link that swaps the boxes for
  *                                  the plain input, for a recovery code.
+ *   [data-submit-once]           — ignore a second submit while the first is sent.
  *   [data-qr]                    — render an otpauth URI as an SVG QR (needs qrcode.js).
  *   [data-recovery-codes]        — copy-all / download-as-txt / "saved" gate.
  *   [data-theme-toggle]          — cycle the colour theme (dark/light/auto).
@@ -132,6 +133,33 @@
         }
     }
 
+    // --- One submit per form ------------------------------------------
+    // The six code boxes send the form on the last digit. Someone who also
+    // presses the button would send it again: the browser then shows only the
+    // second answer, "already used", and the page with the new recovery codes
+    // is lost. So a form being sent takes no second submit.
+    function initSubmitOnce() {
+        var forms = document.querySelectorAll('form[data-submit-once]');
+        for (var i = 0; i < forms.length; i++) {
+            forms[i].addEventListener('submit', function (event) {
+                if (this.hasAttribute('data-submitting')) {
+                    event.preventDefault();
+                    return;
+                }
+                this.setAttribute('data-submitting', '');
+            });
+        }
+        // Coming back with the Back button may restore the page as it was left.
+        window.addEventListener('pageshow', function (event) {
+            if (!event.persisted) {
+                return;
+            }
+            for (var j = 0; j < forms.length; j++) {
+                forms[j].removeAttribute('data-submitting');
+            }
+        });
+    }
+
     // --- Segmented TOTP inputs ----------------------------------------
     function initTotpBoxes() {
         var fields = document.querySelectorAll('[data-totp-code]');
@@ -180,7 +208,8 @@
                 if (typeof form.requestSubmit === 'function') {
                     form.requestSubmit();
                 } else {
-                    form.submit();
+                    // Not form.submit(): that would get past [data-submit-once].
+                    form.querySelector('button[type="submit"]').click();
                 }
             }
         }
@@ -469,6 +498,7 @@
     function onReady() {
         initThemeToggle();
         initCopyButtons();
+        initSubmitOnce();
         initTotpBoxes();
         initQr();
         initRecovery();

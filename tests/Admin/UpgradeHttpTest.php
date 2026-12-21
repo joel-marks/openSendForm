@@ -169,7 +169,9 @@ final class UpgradeHttpTest extends TestCase
 
         $code = $totp->codeAt($secret, $this->fixture->clock->now());
         self::assertSame(302, $this->upload($zip, ['code' => $code])->getStatusCode());
-        self::assertSame(401, $this->upload($zip, ['code' => $code])->getStatusCode(), 'A code works once.');
+        $replay = $this->upload($zip, ['code' => $code]);
+        self::assertSame(401, $replay->getStatusCode(), 'A code works once.');
+        self::assertStringContainsString('That code has already been used.', (string) $replay->getBody());
     }
 
     public function testEveryActionNeedsACsrfToken(): void

@@ -243,7 +243,7 @@ final class AdminHttpTest extends TestCase
         self::assertSame(401, $response->getStatusCode());
         $body = (string) $response->getBody();
         self::assertStringContainsString(
-            '<p class="osf-flash osf-flash--error" role="alert"><strong>Invalid code.</strong></p>',
+            '<p class="osf-flash osf-flash--error" role="alert"><strong>That code is incorrect.</strong></p>',
             $body
         );
 
@@ -283,7 +283,7 @@ final class AdminHttpTest extends TestCase
         self::assertStringContainsString('data-totp-recovery-toggle', $body);
         self::assertStringNotContainsString('maxlength="6"', $body);
         self::assertStringNotContainsString('pattern="[0-9]*"', $body);
-        self::assertSame(1, substr_count($body, '<form method="post" action="/admin/totp">'));
+        self::assertSame(1, substr_count($body, '<form method="post" action="/admin/totp" data-submit-once>'));
 
         // Submitting a recovery code through that same "code" field succeeds
         // at the HTTP level, exactly as the plain no-JS fallback would.

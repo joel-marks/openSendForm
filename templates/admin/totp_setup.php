@@ -8,24 +8,29 @@ use function OpenSendForm\Admin\icon;
 
     <p>Two-factor authentication is <strong>enabled</strong> on your account.</p>
 
-    <h2>Regenerate recovery codes</h2>
+    <h2>Recovery codes</h2>
+    <?php if ($remainingCodes <= 2): ?>
+        <p class="osf-flash osf-flash--warning" role="alert">
+            <?= icon('alert-triangle') ?>
+            <span><strong><?= $remainingCodes === 0
+                ? 'You have no unused recovery codes left.'
+                : 'You have only ' . h((string) $remainingCodes) . ' unused recovery ' . ($remainingCodes === 1 ? 'code' : 'codes') . ' left.' ?></strong>
+            Generate a new set now, so that you can still sign in if you lose your authenticator.</span>
+        </p>
+    <?php else: ?>
+        <p>You have <strong><?= h((string) $remainingCodes) ?></strong> unused recovery codes left.</p>
+    <?php endif; ?>
     <p>
-        This invalidates your existing recovery codes and issues a new set.
-        Confirm with a current code from your authenticator app.
+        Recovery codes are shown only when created. If you have lost them,
+        generate a new set; the old ones stop working.
     </p>
-    <?php if (($error ?? '') !== ''): ?>
+    <?php if ($error !== ''): ?>
         <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($error) ?></strong></p>
     <?php endif; ?>
-    <?php /* Same six-box segmented enhancement (data-totp-code) as the login
-             screen, from the shared admin.js — no divergent markup. */ ?>
-    <form method="post" action="/admin/totp/recovery-codes/regenerate">
+    <?php $totpEnabled = true; ?>
+    <form method="post" action="/admin/totp/recovery-codes/regenerate" data-submit-once>
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
-        <div class="osf-field">
-            <label for="code">Authentication code</label>
-            <input type="text" id="code" name="code" inputmode="numeric"
-                   autocomplete="one-time-code" pattern="[0-9]*" maxlength="6"
-                   required data-totp-code>
-        </div>
+        <?php $reauthId = 'regenerate_'; require __DIR__ . '/_reauth.php'; ?>
         <button type="submit">Regenerate recovery codes</button>
     </form>
 
@@ -34,24 +39,14 @@ use function OpenSendForm\Admin\icon;
         <h2>Disable two-factor authentication</h2>
         <p>
             Turning off two-factor authentication removes your authenticator
-            secret and all recovery codes. To confirm, enter your current
-            password <strong>and</strong> a current code from your app.
+            secret and all recovery codes.
         </p>
-        <?php if (($disableError ?? '') !== ''): ?>
+        <?php if ($disableError !== ''): ?>
             <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($disableError) ?></strong></p>
         <?php endif; ?>
-        <form method="post" action="/admin/totp/disable">
+        <form method="post" action="/admin/totp/disable" data-submit-once>
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
-            <div class="osf-field">
-                <label for="disable_password">Current password</label>
-                <input type="password" id="disable_password" name="current_password"
-                       autocomplete="current-password" required>
-            </div>
-            <div class="osf-field">
-                <label for="disable_code">Authentication code</label>
-                <input type="text" id="disable_code" name="code" inputmode="numeric"
-                       autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required>
-            </div>
+            <?php $reauthId = 'disable_'; require __DIR__ . '/_reauth.php'; ?>
             <button type="submit" class="osf-danger">Disable two-factor authentication</button>
         </form>
     </section>
@@ -84,7 +79,7 @@ use function OpenSendForm\Admin\icon;
         <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($error) ?></strong></p>
     <?php endif; ?>
 
-    <form method="post" action="/admin/totp/setup">
+    <form method="post" action="/admin/totp/setup" data-submit-once>
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
         <div class="osf-field">
             <label for="code">Authentication code</label>

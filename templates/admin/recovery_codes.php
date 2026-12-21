@@ -4,11 +4,10 @@ use function OpenSendForm\Admin\icon;
 ?>
 <h1>Your recovery codes</h1>
 
-<p class="osf-flash osf-flash--error" role="alert">
+<p class="osf-flash osf-flash--warning" role="alert">
     <?= icon('alert-triangle') ?>
-    <span><strong>Copy these codes now and store them somewhere safe.</strong>
-    They are shown only once and will never be displayed again. Each code works
-    exactly once to sign in if you lose access to your authenticator.</span>
+    <span><strong>Save these now. They are shown only once and cannot be displayed again.</strong>
+    Each code works exactly once to sign in if you lose access to your authenticator.</span>
 </p>
 
 <?php /* One code per line in a monospace block — the plain, selectable
@@ -19,7 +18,7 @@ use function OpenSendForm\Admin\icon;
 
 <div class="osf-actions">
     <button type="button" class="secondary" data-recovery-copy hidden><?= icon('copy') ?> Copy all</button>
-    <button type="button" class="secondary" data-recovery-download hidden><?= icon('download') ?> Download as .txt</button>
+    <button type="button" class="secondary" data-recovery-download hidden><?= icon('download') ?> Download (.txt)</button>
 </div>
 
 <?php /* Hidden until JS reveals it; without JS the continue link just works. */ ?>

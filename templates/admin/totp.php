@@ -16,7 +16,7 @@
          on, admin.js upgrades it to six digit boxes and adds a toggle that
          swaps back to this same plain input for a recovery code — see
          data-totp-recovery-toggle in admin.js. */ ?>
-<form method="post" action="/admin/totp">
+<form method="post" action="/admin/totp" data-submit-once>
     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
     <div class="osf-field">
         <label for="code">Authentication code</label>

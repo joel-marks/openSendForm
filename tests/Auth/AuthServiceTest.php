@@ -10,6 +10,7 @@ use OpenSendForm\Auth\LoginOutcome;
 use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
 use OpenSendForm\Auth\Totp;
+use OpenSendForm\Auth\TotpCheck;
 use OpenSendForm\Auth\TotpOutcome;
 use OpenSendForm\Auth\TotpVerifier;
 use OpenSendForm\RateLimit\RateLimiter;
@@ -384,5 +385,193 @@ final class AuthServiceTest extends TestCase
 
         self::assertSame(1, $this->session->destroyCount());
         self::assertNull($service->currentAdmin());
+    }
+
+    // --- Password-only re-authentication (account email/password, admin delete) ---
+
+    public function testReauthenticatePasswordAcceptsCorrectPasswordRegardlessOfTotp(): void
+    {
+        $admin = $this->makeAdmin(true); // TOTP on; this path never asks for a code.
+
+        self::assertNull($this->service()->reauthenticatePassword($admin, self::PASSWORD, self::IP));
+    }
+
+    public function testReauthenticatePasswordRejectsWrongPassword(): void
+    {
+        $admin = $this->makeAdmin();
+
+        self::assertSame(
+            'That is not your current password.',
+            $this->service()->reauthenticatePassword($admin, 'wrong', self::IP)
+        );
+    }
+
+    public function testReauthenticatePasswordSharesRateLimitWithLogin(): void
+    {
+        $admin = $this->makeAdmin();
+        $service = $this->service(10, 2); // 2 attempts per email window, shared with login
+
+        self::assertSame(LoginOutcome::Invalid, $service->attemptLogin('boss@example.com', 'wrong', self::IP));
+        self::assertSame(
+            'That is not your current password.',
+            $service->reauthenticatePassword($admin, 'wrong', self::IP)
+        );
+
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticatePassword($admin, self::PASSWORD, self::IP));
+        self::assertSame(LoginOutcome::RateLimited, $service->attemptLogin('boss@example.com', self::PASSWORD, self::IP));
+    }
+
+    // --- Re-authentication (sensitive actions) -----------------------------
+
+    public function testReauthenticateAcceptsCorrectPasswordWhenTotpIsOff(): void
+    {
+        $admin = $this->makeAdmin();
+
+        self::assertNull($this->service()->reauthenticate($admin, self::PASSWORD, null, self::IP));
+    }
+
+    public function testReauthenticateRejectsWrongPassword(): void
+    {
+        $admin = $this->makeAdmin();
+
+        self::assertSame(
+            'That is not your current password.',
+            $this->service()->reauthenticate($admin, 'wrong', null, self::IP)
+        );
+    }
+
+    public function testReauthenticateAcceptsCorrectPasswordAndCode(): void
+    {
+        $admin = $this->makeAdmin(true);
+        $code = $this->totp->codeAt($admin['totp_secret'], self::T0);
+
+        self::assertNull($this->service()->reauthenticate($admin, self::PASSWORD, $code, self::IP));
+    }
+
+    public function testReauthenticateRejectsWrongCode(): void
+    {
+        $admin = $this->makeAdmin(true);
+
+        self::assertSame(
+            TotpCheck::Incorrect->message(),
+            $this->service()->reauthenticate($admin, self::PASSWORD, '000000', self::IP)
+        );
+    }
+
+    public function testReauthenticateRateLimitedAfterTooManyWrongPasswords(): void
+    {
+        $admin = $this->makeAdmin();
+        $service = $this->service(10, 2); // 2 attempts per email window
+
+        for ($i = 0; $i < 2; $i++) {
+            self::assertSame('That is not your current password.', $service->reauthenticate($admin, 'wrong', null, self::IP));
+        }
+
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticate($admin, self::PASSWORD, null, self::IP));
+    }
+
+    public function testReauthenticateRateLimitedAfterTooManyWrongCodes(): void
+    {
+        $admin = $this->makeAdmin(true);
+        $service = $this->service(10, 5, 2, 10); // 2 attempts per admin window
+
+        for ($i = 0; $i < 2; $i++) {
+            self::assertSame(TotpCheck::Incorrect->message(), $service->reauthenticate($admin, self::PASSWORD, '000000', self::IP));
+        }
+
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticate($admin, self::PASSWORD, '000000', self::IP));
+    }
+
+    public function testReauthenticatePasswordFailuresCountTowardLoginLockoutAndBack(): void
+    {
+        $admin = $this->makeAdmin();
+        $service = $this->service(10, 2); // 2 attempts per email window, shared with login
+
+        // One failed LOGIN attempt spends the first of two shared slots.
+        self::assertSame(LoginOutcome::Invalid, $service->attemptLogin('boss@example.com', 'wrong', self::IP));
+
+        // A wrong-password REAUTHENTICATE attempt spends the second.
+        self::assertSame(
+            'That is not your current password.',
+            $service->reauthenticate($admin, 'wrong', null, self::IP)
+        );
+
+        // The shared lockout now refuses either path, even with the right password.
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticate($admin, self::PASSWORD, null, self::IP));
+        self::assertSame(LoginOutcome::RateLimited, $service->attemptLogin('boss@example.com', self::PASSWORD, self::IP));
+    }
+
+    public function testReauthenticatePasswordRateLimitIsSharedPerIpAcrossAdmins(): void
+    {
+        $admin = $this->makeAdmin();
+        $this->admins->createAdmin('other@example.com', 'Other', self::PASSWORD);
+        $service = $this->service(2, 10); // 2 attempts per IP window, shared with login
+
+        // A failed login for a DIFFERENT admin from the same IP spends a slot.
+        self::assertSame(LoginOutcome::Invalid, $service->attemptLogin('other@example.com', 'wrong', self::IP));
+
+        // Reauthenticating the first admin from the SAME IP spends the last slot.
+        self::assertSame(
+            'That is not your current password.',
+            $service->reauthenticate($admin, 'wrong', null, self::IP)
+        );
+
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticate($admin, self::PASSWORD, null, self::IP));
+    }
+
+    public function testReauthenticateCodeFailuresCountTowardLoginTotpLockoutAndBack(): void
+    {
+        $admin = $this->makeAdmin(true);
+        $service = $this->service(10, 5, 2, 10); // 2 attempts per admin window, shared with login's TOTP step
+
+        $service->attemptLogin('boss@example.com', self::PASSWORD, self::IP);
+
+        // One wrong code at the LOGIN TOTP step spends the first of two shared slots.
+        self::assertSame(TotpOutcome::Invalid, $service->verifyTotp('000000', self::IP));
+
+        // A wrong code via REAUTHENTICATE spends the second.
+        self::assertSame(
+            TotpCheck::Incorrect->message(),
+            $service->reauthenticate($admin, self::PASSWORD, '000000', self::IP)
+        );
+
+        // The shared lockout now refuses either path, even with a correct code.
+        $code = $this->totp->codeAt($admin['totp_secret'], self::T0);
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticate($admin, self::PASSWORD, $code, self::IP));
+    }
+
+    public function testReauthenticateCodeRateLimitIsSharedPerIp(): void
+    {
+        $admin = $this->makeAdmin(true);
+        $service = $this->service(10, 5, 100, 2); // 2 attempts per IP window
+        $service->attemptLogin('boss@example.com', self::PASSWORD, self::IP);
+
+        self::assertSame(TotpOutcome::Invalid, $service->verifyTotp('000000', self::IP));
+        self::assertSame(
+            TotpCheck::Incorrect->message(),
+            $service->reauthenticate($admin, self::PASSWORD, '000000', self::IP)
+        );
+
+        $code = $this->totp->codeAt($admin['totp_secret'], self::T0);
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticate($admin, self::PASSWORD, $code, self::IP));
+    }
+
+    public function testReauthenticateRateLimitMessageMatchesLogins(): void
+    {
+        self::assertSame('Too many attempts. Please try again later.', AuthService::RATE_LIMITED_MESSAGE);
+    }
+
+    public function testReauthenticateSuccessResetsNothingBeyondWhatLoginAlreadyResets(): void
+    {
+        $admin = $this->makeAdmin();
+        $service = $this->service(10, 2); // 2 attempts per email window
+
+        self::assertSame('That is not your current password.', $service->reauthenticate($admin, 'wrong', null, self::IP));
+        // A successful reauthenticate does not clear the counter the earlier
+        // failure already incurred (login's success does not reset it either).
+        self::assertNull($service->reauthenticate($admin, self::PASSWORD, null, self::IP));
+
+        // No slots remain; even a third correct attempt trips the shared lockout.
+        self::assertSame(AuthService::RATE_LIMITED_MESSAGE, $service->reauthenticate($admin, self::PASSWORD, null, self::IP));
     }
 }

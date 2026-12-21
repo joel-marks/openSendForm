@@ -79,9 +79,9 @@ final class UpgradeController
         if (!self::csrfOk($c, $data)) {
             return self::uploadPage($c, $response, self::SESSION_EXPIRED, 400);
         }
-        $denied = self::reauthenticate($c, $data);
+        $denied = self::reauthenticate($c, $request, $data);
         if ($denied !== null) {
-            return self::uploadPage($c, $response, $denied, 401);
+            return self::uploadPage($c, $response, $denied, self::reauthStatus($denied));
         }
         if (self::preflight($c)->blocked()) {
             return self::uploadPage($c, $response, 'Fix the problems listed below first.', 409);
@@ -251,9 +251,9 @@ final class UpgradeController
         if (!self::csrfOk($c, $data)) {
             return self::rollbackPage($c, $response, self::SESSION_EXPIRED, 400);
         }
-        $denied = self::reauthenticate($c, $data);
+        $denied = self::reauthenticate($c, $request, $data);
         if ($denied !== null) {
-            return self::rollbackPage($c, $response, $denied, 401);
+            return self::rollbackPage($c, $response, $denied, self::reauthStatus($denied));
         }
 
         try {
@@ -329,7 +329,7 @@ final class UpgradeController
      *
      * @param array<string, mixed> $data
      */
-    private static function reauthenticate(ContainerInterface $c, array $data): ?string
+    private static function reauthenticate(ContainerInterface $c, ServerRequestInterface $request, array $data): ?string
     {
         /** @var AuthService $auth */
         $auth = $c->get(AuthService::class);
@@ -337,7 +337,37 @@ final class UpgradeController
 
         return $admin === null
             ? self::SESSION_EXPIRED
-            : $auth->reauthenticate($admin, $data['current_password'] ?? null, $data['code'] ?? null);
+            : $auth->reauthenticate(
+                $admin,
+                $data['current_password'] ?? null,
+                $data['code'] ?? null,
+                self::remoteIp($c, $request)
+            );
+    }
+
+    /**
+     * HTTP status for a reauthenticate() refusal: 429 for a shared-lockout
+     * message (matching login/TOTP's own rate-limited response), 401 otherwise.
+     */
+    private static function reauthStatus(string $denied): int
+    {
+        return $denied === AuthService::RATE_LIMITED_MESSAGE ? 429 : 401;
+    }
+
+    /**
+     * Same resolution as the login/TOTP pages, so a bucket key for a given
+     * client matches whichever page it came from.
+     */
+    private static function remoteIp(ContainerInterface $c, ServerRequestInterface $request): string
+    {
+        /** @var \OpenSendForm\Http\ClientIpResolver $resolver */
+        $resolver = $c->get(\OpenSendForm\Http\ClientIpResolver::class);
+        $forwardedFor = $request->getHeaderLine('X-Forwarded-For');
+
+        return $resolver->resolve(
+            (string) ($request->getServerParams()['REMOTE_ADDR'] ?? ''),
+            $forwardedFor === '' ? null : $forwardedFor
+        );
     }
 
     /**

@@ -31,11 +31,14 @@ use OpenSendForm\Install\SystemProbe;
 use OpenSendForm\Mail\DeliverabilityChecker;
 use OpenSendForm\Mail\DeliveryService;
 use OpenSendForm\Mail\DnsResolver;
+use OpenSendForm\Mail\MailboxChecker;
 use OpenSendForm\Mail\MailerFactory;
 use OpenSendForm\Mail\MailerInterface;
 use OpenSendForm\Mail\MessageBuilder;
 use OpenSendForm\Mail\PhpMailerFactory;
 use OpenSendForm\Mail\PhpMailerMailer;
+use OpenSendForm\Mail\PhpMailerSmtpSession;
+use OpenSendForm\Mail\SmtpSession;
 use OpenSendForm\Mail\SystemDnsResolver;
 use OpenSendForm\Monitor\CurlHttpClient;
 use OpenSendForm\Monitor\HttpClient;
@@ -107,6 +110,9 @@ final class AppFactory
      * @param Upgrader|null $upgrader Optional upgrade engine; defaults to one
      *                                for this installation. Tests inject one
      *                                bound to a throwaway folder and key.
+     * @param SmtpSession|null $smtpSession Optional connection for the From
+     *                                address check; defaults to real SMTP. Tests
+     *                                inject a fake.
      */
     public static function create(
         ?Config $config = null,
@@ -120,7 +126,8 @@ final class AppFactory
         ?DnsResolver $mailDns = null,
         ?MailerFactory $mailerFactory = null,
         ?HttpClient $updateHttp = null,
-        ?Upgrader $upgrader = null
+        ?Upgrader $upgrader = null,
+        ?SmtpSession $smtpSession = null
     ): App {
         $config ??= Config::fromEnvironment();
         $db ??= Database::connect($config->dbDsn(), $config->dbUser(), $config->dbPass());
@@ -138,7 +145,7 @@ final class AppFactory
 
         $upgrader ??= new Upgrader($installPaths, $config, $db, $clock, dirname(__DIR__));
 
-        $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory, $updateHttp, $upgrader);
+        $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory, $updateHttp, $upgrader, $smtpSession ?? new PhpMailerSmtpSession());
 
         SlimAppFactory::setContainer($container);
         $app = SlimAppFactory::create();
@@ -189,7 +196,8 @@ final class AppFactory
         DnsResolver $mailDns,
         MailerFactory $mailerFactory,
         HttpClient $updateHttp,
-        Upgrader $upgrader
+        Upgrader $upgrader,
+        SmtpSession $smtpSession
     ): Container {
         $container = new Container();
 
@@ -242,6 +250,7 @@ final class AppFactory
         // "Email sending" step uses it to test-send the just-typed SMTP details
         // before anything is written to config.
         $container->set(MailerFactory::class, $mailerFactory);
+        $container->set(MailboxChecker::class, new MailboxChecker($smtpSession));
         // TXT resolver + deliverability checker for the SPF/DKIM/DMARC section.
         $container->set(DnsResolver::class, $mailDns);
         $container->set(DeliverabilityChecker::class, new DeliverabilityChecker($mailDns));

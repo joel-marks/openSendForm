@@ -6,6 +6,7 @@ namespace OpenSendForm\Admin;
 
 use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
+use OpenSendForm\Update\UpdateChecker;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -42,12 +43,16 @@ final class AdminView
         /** @var Flash $flash */
         $flash = $c->get(Flash::class);
 
+        /** @var UpdateChecker $updates */
+        $updates = $c->get(UpdateChecker::class);
+
         $admin = $auth->currentAdmin();
 
         $common = [
             'showNav'      => true,
             'adminName'    => $admin['display_name'] ?? '',
             'activeNav'    => $activeNav,
+            'updateTone'   => $updates->tone(),
             'csrf'         => $csrf->token(),
             'flashes'      => $flash->drain(),
             'extraScripts' => $extraScripts,

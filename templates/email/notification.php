@@ -9,7 +9,7 @@ declare(strict_types=1);
  * inline CSS only, literal hex colours (the one approved exception to
  * tokens.css), system fonts and nothing loaded from outside.
  *
- * @var array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>} $view
+ * @var array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>, projectUrl:string} $view
  *      Sanitised but NOT escaped: every value must go through $e().
  */
 
@@ -50,7 +50,7 @@ $cell = $font . 'font-size:15px;line-height:1.5;text-align:left;vertical-align:t
 <?php if ($view['reply'] !== null) : ?>
 <p style="<?= $font ?>margin:20px 0 0 0;font-size:15px;line-height:1.5;color:#111827;">Reply to this email to respond to <?= $e($view['reply']) ?></p>
 <?php endif; ?>
-<p style="<?= $font ?>margin:24px 0 0 0;padding-top:12px;border-top:1px solid #d1d5db;font-size:12px;line-height:1.7;color:#6b7280;"><?= implode('<br>', array_map($e, $view['footer'])) ?></p>
+<p style="<?= $font ?>margin:24px 0 0 0;padding-top:12px;border-top:1px solid #d1d5db;font-size:12px;line-height:1.7;color:#6b7280;"><?php foreach ($view['footer'] as $line) : ?><?= $e($line) ?><br><?php endforeach; ?>Sent via <a href="<?= $e($view['projectUrl']) ?>" style="color:#4b5563;text-decoration:underline;">openSendForm</a></p>
 </td>
 </tr>
 </table>

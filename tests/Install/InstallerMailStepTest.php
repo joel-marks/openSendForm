@@ -11,6 +11,7 @@ use OpenSendForm\Tests\Support\FakeMailer;
 use OpenSendForm\Tests\Support\FixedClock;
 use OpenSendForm\Tests\Support\FixedMailerFactory;
 use OpenSendForm\Tests\Support\FakeSession;
+use OpenSendForm\Tests\Support\FakeSmtpSession;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -35,6 +36,7 @@ final class InstallerMailStepTest extends TestCase
     private Paths $paths;
     private FakeSession $session;
     private FakeMailer $mailer;
+    private FakeSmtpSession $smtp;
     private App $app;
 
     protected function setUp(): void
@@ -45,6 +47,7 @@ final class InstallerMailStepTest extends TestCase
         $this->paths = Paths::underBase($this->base, dirname(__DIR__, 2) . '/migrations');
         $this->session = new FakeSession();
         $this->mailer = new FakeMailer();
+        $this->smtp = new FakeSmtpSession(550, 'No such user');
 
         $config = Config::fromValues([
             'APP_ENV'    => 'dev',
@@ -62,7 +65,10 @@ final class InstallerMailStepTest extends TestCase
             $this->session,
             $this->paths,
             null,
-            new FixedMailerFactory($this->mailer)
+            new FixedMailerFactory($this->mailer),
+            null,
+            null,
+            $this->smtp
         );
 
         $this->reachMailStep();
@@ -117,6 +123,15 @@ final class InstallerMailStepTest extends TestCase
         ]);
         self::assertSame(302, $save->getStatusCode());
         self::assertSame('/install/scheduled', $save->getHeaderLine('Location'));
+
+        // The address was checked with the typed settings; a rejection is
+        // explained on the next step and does not stop the installation.
+        self::assertSame('hunter2hunter2', $this->smtp->config?->smtpPass());
+        self::assertContains('RCPT hello@example.com', $this->smtp->commands);
+        self::assertMatchesRegularExpression(
+            '~osf-flash--error" role="alert">The mail server rejected hello@example\.com~',
+            (string) $this->get('/install/scheduled')->getBody()
+        );
 
         $this->commit();
         $text = (string) file_get_contents($this->paths->configPath);

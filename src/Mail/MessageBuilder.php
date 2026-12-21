@@ -35,6 +35,8 @@ final class MessageBuilder
     /** Maximum characters kept for a field name (or the subject's form name). */
     public const NAME_CAP = 200;
 
+    private const PROJECT_URL = 'https://opensendform.com';
+
     private string $template;
 
     public function __construct(?string $template = null)
@@ -79,7 +81,7 @@ final class MessageBuilder
      * the HTML and plain-text versions cannot drift apart.
      *
      * @param array<string,mixed> $fields
-     * @return array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>}
+     * @return array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>, projectUrl:string}
      */
     private function viewData(string $formName, array $fields, ?string $origin, ?string $createdAt): array
     {
@@ -106,13 +108,13 @@ final class MessageBuilder
         if (($fields[SubmitContext::META_TURNSTILE_VERIFIED] ?? false) === true) {
             $footer[] = 'Spam check: passed (Cloudflare Turnstile)';
         }
-        $footer[] = 'Sent via openSendForm';
 
         return [
-            'heading' => $name === '' ? 'New message' : 'New message from ' . $name,
-            'rows'    => $rows,
-            'reply'   => $this->extractReplyTo($fields),
-            'footer'  => $footer,
+            'heading'    => $name === '' ? 'New message' : 'New message from ' . $name,
+            'rows'       => $rows,
+            'reply'      => $this->extractReplyTo($fields),
+            'footer'     => $footer,
+            'projectUrl' => self::PROJECT_URL,
         ];
     }
 
@@ -120,7 +122,7 @@ final class MessageBuilder
      * "Label: value" blocks separated by blank lines. A multi-line value goes
      * on indented lines, so it can never pose as a label or the footer.
      *
-     * @param array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>} $view
+     * @param array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>, projectUrl:string} $view
      */
     private function renderText(array $view): string
     {
@@ -136,13 +138,14 @@ final class MessageBuilder
         if ($view['reply'] !== null) {
             $blocks[] = 'Reply to this email to respond to ' . $view['reply'];
         }
-        $blocks[] = "----\n" . implode("\n", $view['footer']);
+        $footer = [...$view['footer'], 'Sent via openSendForm (' . $view['projectUrl'] . ')'];
+        $blocks[] = "----\n" . implode("\n", $footer);
 
         return implode("\n\n", $blocks) . "\n";
     }
 
     /**
-     * @param array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>} $view
+     * @param array{heading:string, rows:list<array{label:string, value:string}>, reply:?string, footer:list<string>, projectUrl:string} $view
      */
     private function renderHtml(array $view): string
     {

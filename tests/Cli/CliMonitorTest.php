@@ -112,7 +112,10 @@ final class CliMonitorTest extends TestCase
         $repeat = $this->osf(['monitor:run', '--quiet'], $env);
         self::assertSame([0, '', ''], [$repeat['code'], $repeat['stdout'], $repeat['stderr']]);
 
-        self::assertStringContainsString('PROBLEM', $this->osf(['monitor:run'], $env)['stdout']);
+        self::assertStringContainsString('still failing', $this->osf(['monitor:run'], $env)['stdout']);
+
+        // The cause is in monitor:status too.
+        self::assertMatchesRegularExpression('/\(FAILED\)\n  token fetch failed: .+\n\nPer-form/', $this->osf(['monitor:status'], $env)['stdout']);
     }
 
     public function testQuietRunStillRejectsUnknownOptions(): void

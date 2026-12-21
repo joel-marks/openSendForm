@@ -10,6 +10,7 @@ use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Config;
 use OpenSendForm\Install\ConfigWriter;
 use OpenSendForm\Install\CronCommands;
+use OpenSendForm\Mail\MailboxChecker;
 use OpenSendForm\Mail\MailerInterface;
 use OpenSendForm\Mail\MailSettingsForm;
 use Psr\Container\ContainerInterface;
@@ -127,6 +128,7 @@ final class MailController
             $changes['SMTP_PASS'] = $passwordInput;
         }
 
+        $effective = self::effectiveAfterSaving($c, $changes);
         try {
             self::configWriter($c)->save($changes);
         } catch (RuntimeException $e) {
@@ -137,8 +139,59 @@ final class MailController
         self::session($c)->remove(self::S_CAN_ENABLE);
 
         self::flash($c)->success('Email settings saved.');
+        if ($effective->smtpHost() !== '') {
+            self::flashMailboxCheck($c, $effective);
+        }
 
         return self::redirect($response, '/admin/mail');
+    }
+
+    /**
+     * The configuration the next request will load: what is being saved, except
+     * where an environment variable overrides it.
+     *
+     * @param array<string, string> $changes
+     */
+    private static function effectiveAfterSaving(ContainerInterface $c, array $changes): Config
+    {
+        $config = self::config($c);
+        $stored = self::configWriter($c)->currentFileValues();
+        $defaults = Config::defaults();
+        $values = [];
+        foreach (array_keys(self::MAIL_KEYS) as $key) {
+            $current = $config->get($key);
+            $overridden = $current !== ($stored[$key] ?? $defaults[$key]);
+            $values[$key] = $overridden ? $current : ($changes[$key] ?? $current);
+        }
+
+        return Config::fromValues($values);
+    }
+
+    // --- Service mailbox check --------------------------------------------
+
+    /** POST /admin/mail/check - the "Check" button, using the saved settings. */
+    public static function checkMailbox(
+        ContainerInterface $c,
+        ServerRequestInterface $request,
+        ResponseInterface $response
+    ): ResponseInterface {
+        if (!self::csrf($c)->validate(self::formData($request)['_csrf'] ?? null)) {
+            self::flash($c)->error('Your session expired. Please try again.');
+        } elseif (self::config($c)->smtpHost() === '') {
+            self::flash($c)->error('Enter and save your SMTP settings first.');
+        } else {
+            self::flashMailboxCheck($c, self::config($c));
+        }
+
+        return self::redirect($response, '/admin/mail');
+    }
+
+    private static function flashMailboxCheck(ContainerInterface $c, Config $config): void
+    {
+        /** @var MailboxChecker $checker */
+        $checker = $c->get(MailboxChecker::class);
+        $check = $checker->check($config);
+        self::flash($c)->add($check->tone(), $check->message());
     }
 
     // --- Test send --------------------------------------------------------
@@ -324,6 +377,7 @@ final class MailController
             'shadowed'       => self::shadowedSettings($config, $writer),
             'offerEnable'    => !$config->mailEnabled() && self::session($c)->get(self::S_CAN_ENABLE) === true,
             'testRecipient'  => $adminEmail,
+            'serviceAddress' => $config->mailFromAddress(),
             // The scheduled-tasks (cron) block: the two commands with real paths,
             // findable here post-install (the installer's Finish + dashboard both
             // point at it). "Mark as set up" clears the dashboard reminder.

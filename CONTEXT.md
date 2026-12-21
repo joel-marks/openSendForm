@@ -1,24 +1,19 @@
 # openSendForm — current state
 
-Last updated: 2026-12-21 (fix/canary-turnstile-backup-prune, Claude Code)
+Last updated: 2026-12-21 (feature/upgrade-visibility-monitor-polish, Claude Code)
 
 ## Status
-The service is end-to-end and release-ready as **v0.4.1**. A versioned v1 API
-drives an ordered validation/abuse pipeline; passing submissions are stored and
-relayed by authenticated SMTP (in-request send + operator retry sweep). Full
-admin panel (auth, 2FA, forms/submissions CRUD, Email + Deliverability + Status
-tabs, an 8-step browser installer), a client-site embed with a no-JS fallback,
-dev tooling, migrations, guarded deletion, signed releases + update notice,
-an in-admin upgrade page with rollback, zero-noise monitoring
-(**0.4.1: canary through Turnstile, quiet cron, backup pruning**), and a defence-in-depth hardening layer are all built and green.
-Suite: **868 tests**. CI runs tests + a package build/verify on every PR/push; a
-version tag publishes a signed release. **MySQL does not work, see Open items.**
+End-to-end and release-ready as **v0.4.2**: a v1 API with an ordered validation/abuse
+pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
+installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
+with rollback, and zero-noise monitoring. **New in 0.4.2:** Upgrade in the account menu
+with an update dot, sodium fallback, service mailbox check, canary failures that name
+their cause, email footer link. Suite: **916 tests**. CI runs tests + a package
+build/verify on every PR/push. **MySQL does not work, see Open items.**
 
 ## Product definition
-Free, open-source, self-hostable **PHP form-to-email app for shared cPanel/PHP
-hosting** - display name **openSendForm**, short form **osf-php**. One install
-serves many websites via an embedded snippet + JS posting to a central endpoint.
-Validated, abuse-filtered, relayed by authenticated SMTP to the site owner.
+Self-hostable **PHP form-to-email app for shared cPanel hosting** - **openSendForm**,
+short form **osf-php**. One install serves many websites via an embedded snippet + JS.
 
 ## Decisions locked
 - PHP 8.1+ / Slim 4 / Composer / PHPMailer / SQLite default (MySQL optional via
@@ -64,10 +59,13 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 - `Update\Maintenance`: `var/maintenance`, expires after 15 minutes. Sign-in and the
   upgrade pages stay open; cron jobs exit 0 quietly.
 - The upgrade's migrate step is the one exception to "web requests never migrate".
+- The page names the exact zip (`osf-php-vX.Y.Z.zip`) with a download button from the
+  update check. `ReleasePackage` recognises GitHub's "Source code" zip and says so.
 
 ## Signed releases + update notice (U1, extended in U2)
 - `Update\ReleaseKeys::TRUSTED`: trusted ed25519 public keys (several allowed for
-  rotation). `Update\SignatureVerifier` fails closed. A release has a detached
+  rotation). `Update\SignatureVerifier` fails closed; it uses the sodium extension,
+  else `paragonie/sodium_compat` (needs 64-bit PHP). A release has a detached
   `.zip.sig` and, inside the zip, `MANIFEST.json` + `.sig` (what upgrades check).
 - `Update\UpdateChecker`: GitHub `releases?per_page=100`, 5s timeout, state in
   `var/update-check.json`. `checkIfDue()` runs from `monitor:run` (one attempt per
@@ -75,6 +73,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   `bin/osf update:check` and the Status tab's "Check now". Pages only read the cache.
 - Dashboard banner when latest > installed, dismissible per version (stored in the
   cache file). Red and permanent if ANY newer release has "security" in its NAME.
+  `UpdateChecker::tone()` drives the account-menu dot: same rule, not dismissible.
 - Config: `UPDATE_CHECK_ENABLED` (true; off = no fetch, no banner), `UPDATE_REPO`.
 
 ## MAINTAINER: release flow
@@ -90,11 +89,6 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
    trusted). Ship one release signed with the OLD key so installs learn the new
    one, then switch the GitHub secret; drop the old key later.
 
-## No-JS result pages
-`Http\SubmitHtmlPage` links "Back to form" only to a Referer on one of THAT form's
-allowed origins (`OriginMatcher::urlWithin`); a GET on the submit URL names the
-likely markup mistakes.
-
 ## Notification email
 - Multipart HTML + plain text. `Mail\MessageBuilder` prepares one view of the
   data for both parts; HTML comes from `templates/email/notification.php`
@@ -106,7 +100,8 @@ likely markup mistakes.
   is absent. Older stored rows are filtered at render time.
 - "Spam check: passed" needs a VALID verify (not fail-open), kept for retries in a
   server-set `_osf_turnstile_verified` content key.
-- Subject unchanged: `New form submission: {form name}`.
+- Subject unchanged: `New form submission: {form name}`. The footer ends with "Sent via
+  openSendForm", linked to https://opensendform.com (not in alert emails).
 
 ## Monitoring — zero-noise dark canary
 **Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run`
@@ -114,43 +109,42 @@ likely markup mistakes.
 - **Dark canary.** One active form is exercised end to end against the REAL public
   endpoints; `DeliveryService` addresses the synthetic row to the service's own
   `MAIL_FROM_ADDRESS`, so SMTP is genuinely proven and no human is mailed. The row
-  is flagged + auto-purged. One alert per ok<->fail transition.
+  is flagged + auto-purged. One alert per ok<->fail transition. A failed delivery is
+  explained from `submissions.last_error` by `Mail\DeliveryError`.
+- **The From address must be a real mailbox.** `Mail\MailboxChecker` (over `SmtpSession`)
+  asks the server with MAIL FROM + RCPT TO and never sends: on saving Email settings,
+  the installer's Email step and the Email tab's "Check". Advice only, never blocks.
 - **Turnstile forms:** the probe carries `_osf_monitor_stamp`, `Security\MonitorStamp`:
   HMAC-SHA256(MONITOR_SECRET, form key + timestamp + nonce), 120 seconds, single use
   (nonces in `rate_counters`, so no migration). Stamped = always synthetic.
 - **`--quiet`** prints only when `state_changed` (canary or passive transition), so a
-  lasting failure prints once. Plain runs print every time.
+  lasting failure prints once. Plain runs print every time. `MonitorService::headline()`
+  words the first line from what really changed.
 - **Passive per-form observation.** Alerts once when a form's last REAL delivery
   outcome first becomes `failed`, once on `dead`, and once on recovery.
 - State: `monitor_checks` (`kind` = `canary` | `form`). The dashboard failure banner
   follows `form` state. Alerts go to `MONITOR_ALERT_EMAIL`, else the first admin.
 - Config: the `MONITOR_*` keys in `Config`.
 
-## Installer / admin UI
-`Admin\StatusController` -> testable `Admin\StatusReport`.
-8-step browser installer (skippable email, scheduled-tasks and bot-protection steps);
-one `.osf-appbar` header component.
-
-## Mail delivery + retry
-In-request DeliveryStage makes at most one send, then always returns success
-(skipped when MAIL_ENABLED is falsy or SMTP_HOST empty). `retryDue` re-attempts due
-failed + never-attempted rows, escalating to 'dead' at MAIL_MAX_ATTEMPTS.
-
-## Design system
-Single colour source `public/assets/tokens.css` (`--osf-*`), enforced by
-DesignSystemTest (named colours too, even in comments; email template exempt).
+## Admin UI, installer, delivery
+- One `.osf-appbar` header component; 8-step installer; `StatusController` over a testable
+  `StatusReport`. The no-JS result page links back only to that form's allowed origins.
+- Colours only in `public/assets/tokens.css` (DesignSystemTest; email template exempt).
+- One send in-request, then always success (skipped when MAIL_ENABLED is off or SMTP_HOST
+  empty). `retryDue` re-attempts due rows, up to 'dead' at MAIL_MAX_ATTEMPTS.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.4.1). Zip's
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.4.2). Zip's
 single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
 stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
+**The zip must stay under 1 MB** (verified; 0.4.2 is 979 KB): the preflight wants an
+upload limit of zip + 1 MB, and PHP's default is 2M. `osf_prune_vendor` drops library
+docs, tests and PHPMailer translations for this.
 
 ## Known gaps / not built (by design)
-- No automatic updates: an admin uploads the zip. A by-hand
-  upgrade still needs `bin/osf migrate` (+ banner).
+- No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).
 - Password reset by email, roles/permissions, audit log; file uploads / redirect
   success URLs (out of embed scope).
-- DMARC fallback uses a heuristic org-domain (`DeliverabilityChecker`), no vendored PSL.
 - Not unit-tested (behind seams): live MySQL, NativeSession, real SMTP/DNS/HTTP
   sockets, osf.js DOM behaviour. The Firefox browser checks are non-CI.
 - Docs site links (opensendform.com/guides/...) are permanent; the site is not live.
@@ -160,3 +154,4 @@ stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
 - QUESTIONS.md: U2 items (MySQL, what the swap moves, when the database is restored)
   and three open U1 items (security release names, back link, tests before release).
+- QUESTIONS.md, 0.4.2: known advisories in PHPMailer 6, slim/slim and slim/psr7; zip size headroom.

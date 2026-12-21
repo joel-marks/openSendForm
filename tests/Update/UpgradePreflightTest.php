@@ -43,7 +43,6 @@ final class UpgradePreflightTest extends TestCase
     {
         return [
             'no zip'         => [['extensions' => ['zip' => false]], 'zip', 'Select PHP Version'],
-            'no sodium'      => [['extensions' => ['sodium' => false]], 'sodium', 'Select PHP Version'],
             'uploads off'    => [['ini' => ['file_uploads' => '0'] + self::GOOD], 'upload_max_filesize', 'file_uploads'],
             'small upload'   => [['ini' => ['upload_max_filesize' => '1M'] + self::GOOD], 'upload_max_filesize', 'MultiPHP INI Editor'],
             'small post'     => [['ini' => ['post_max_size' => '1024K'] + self::GOOD], 'post_max_size', '"post_max_size" to 8M'],
@@ -54,6 +53,20 @@ final class UpgradePreflightTest extends TestCase
             'var read-only'  => [['readOnly' => '/app/var'], 'writable', '"var"'],
             'two disks'      => [['sameDisk' => false], 'same_disk', 'by hand'],
         ];
+    }
+
+    public function testWithoutSodiumTheFallbackIsMentionedAndNothingIsBlocked(): void
+    {
+        $preflight = $this->preflight(extensions: ['sodium' => false]);
+
+        self::assertFalse($preflight->blocked());
+        $row = array_column($preflight->checks(), null, 'key')['sodium'];
+        self::assertSame(Requirements::PASS, $row['status']);
+        self::assertStringContainsString('using built-in fallback', $row['label']);
+        self::assertStringNotContainsString(
+            'fallback',
+            array_column($this->preflight()->checks(), null, 'key')['sodium']['label']
+        );
     }
 
     public function testUnknownDiskSpaceIsOnlyAWarning(): void

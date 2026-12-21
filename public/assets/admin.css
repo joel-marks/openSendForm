@@ -294,6 +294,17 @@ main.container {
 
 .osf-account-item--danger { color: var(--osf-danger); }
 
+/* "Update available" marker on the account menu and its Upgrade item. */
+.osf-update-dot {
+    flex: none;
+    width: var(--osf-space-2);
+    height: var(--osf-space-2);
+    border-radius: 50%;
+}
+
+.osf-update-dot--warning { background: var(--osf-warning); }
+.osf-update-dot--danger  { background: var(--osf-danger); }
+
 /* --- Tab bar (GitHub UnderlineNav style, sits beneath the header; the
    hairline border on this row is the only divider in the two-row header). - */
 

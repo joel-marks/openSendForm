@@ -15,6 +15,7 @@ use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Tests\Support\FakeDnsResolver;
 use OpenSendForm\Tests\Support\FakeMailer;
 use OpenSendForm\Tests\Support\FakeSession;
+use OpenSendForm\Tests\Support\FakeSmtpSession;
 use OpenSendForm\Tests\Support\FixedClock;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -43,6 +44,7 @@ final class MailWizardHttpTest extends TestCase
     private FixedClock $clock;
     private FakeMailer $mailer;
     private FakeDnsResolver $dns;
+    private FakeSmtpSession $smtp;
     private Paths $paths;
     private App $app;
 
@@ -72,6 +74,7 @@ final class MailWizardHttpTest extends TestCase
         $this->clock = new FixedClock(1_700_000_000);
         $this->mailer = new FakeMailer();
         $this->dns = new FakeDnsResolver();
+        $this->smtp = new FakeSmtpSession();
 
         $hasher = new PasswordHasher(PASSWORD_BCRYPT);
         (new AdminRepository($this->db, $hasher, new RecoveryCodes($hasher)))
@@ -103,7 +106,11 @@ final class MailWizardHttpTest extends TestCase
             null,
             $this->session,
             $this->paths,
-            $this->dns
+            $this->dns,
+            null,
+            null,
+            null,
+            $this->smtp
         );
     }
 
@@ -115,6 +122,61 @@ final class MailWizardHttpTest extends TestCase
         $body = (string) $this->get('/admin')->getBody();
         self::assertStringContainsString('href="/admin/mail"', $body);
         self::assertStringContainsString('Email', $body);
+    }
+
+    // --- Service mailbox check --------------------------------------------
+
+    public function testSavingChecksTheNewSettingsAndExplainsARejection(): void
+    {
+        $this->smtp = new FakeSmtpSession(550, 'No <such> user');
+        $this->buildApp(['SMTP_PORT' => '2525']);
+        $this->login();
+        $this->post('/admin/mail', [
+            '_csrf'             => $this->csrfFrom($this->get('/admin/mail')),
+            'smtp_host'         => 'smtp.example.com',
+            'smtp_port'         => '587',
+            'smtp_encryption'   => 'starttls',
+            'smtp_user'         => 'user@example.com',
+            'smtp_pass'         => 'hunter2hunter2',
+            'mail_from_address' => 'new@example.com',
+            'mail_from_name'    => 'Example Forms',
+        ]);
+
+        self::assertContains('RCPT new@example.com', $this->smtp->commands);
+        self::assertSame('smtp.example.com', $this->smtp->config?->smtpHost());
+        self::assertSame('hunter2hunter2', $this->smtp->config?->smtpPass());
+        self::assertSame(2525, $this->smtp->config?->smtpPort(), 'the environment still wins');
+
+        $page = (string) $this->get('/admin/mail')->getBody();
+        self::assertStringContainsString('Email settings saved.', $page);
+        self::assertStringContainsString('must be a real mailbox that accepts mail', $page);
+        self::assertStringContainsString('No &lt;such&gt; user', $page);
+    }
+
+    public function testTheCheckButtonUsesTheSavedSettings(): void
+    {
+        $this->login();
+        $page = $this->get('/admin/mail');
+        self::assertStringContainsString('action="/admin/mail/check"', (string) $page->getBody());
+
+        $this->post('/admin/mail/check', ['_csrf' => 'wrong']);
+        self::assertSame([], $this->smtp->commands);
+
+        $page = $this->get('/admin/mail');
+        $response = $this->post('/admin/mail/check', ['_csrf' => $this->csrfFrom($page)]);
+        self::assertSame('/admin/mail', $response->getHeaderLine('Location'));
+        self::assertSame(['open', 'MAIL hello@example.com', 'RCPT hello@example.com', 'close'], $this->smtp->commands);
+        self::assertSame(0, $this->mailer->callCount());
+        self::assertMatchesRegularExpression(
+            '~osf-flash--success" role="status">.*?accepts mail for hello@example\.com~s',
+            (string) $this->get('/admin/mail')->getBody()
+        );
+    }
+
+    public function testTheCheckNeedsASignedInAdmin(): void
+    {
+        self::assertSame('/admin/login', $this->post('/admin/mail/check', [])->getHeaderLine('Location'));
+        self::assertSame([], $this->smtp->commands);
     }
 
     // --- Settings save ----------------------------------------------------

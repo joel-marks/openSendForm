@@ -18,23 +18,34 @@ use RuntimeException;
  */
 final class SignatureVerifier
 {
+    private const KEY_BYTES = 32;
+    private const SIGNATURE_BYTES = 64;
+
     /** @var list<string> Raw public keys. */
     private array $keys = [];
 
+    private bool $native;
+
     /**
      * @param array<int, string> $trustedKeys Base64 public keys.
+     * @param bool|null          $native      Use the sodium extension; null means
+     *                                        when it is there. Otherwise the bundled
+     *                                        paragonie/sodium_compat does the work.
      *
-     * @throws RuntimeException when the sodium extension is missing.
+     * @throws RuntimeException when neither is available.
      */
-    public function __construct(array $trustedKeys = ReleaseKeys::TRUSTED)
+    public function __construct(array $trustedKeys = ReleaseKeys::TRUSTED, ?bool $native = null)
     {
-        if (!function_exists('sodium_crypto_sign_verify_detached')) {
-            throw new RuntimeException('The PHP "sodium" extension is needed to check release signatures.');
+        // Not function_exists(): sodium_compat defines the same functions.
+        $this->native = $native ?? extension_loaded('sodium');
+        if (!$this->native && !class_exists(\ParagonIE_Sodium_Compat::class)) {
+            throw new RuntimeException('Release signatures cannot be checked: the "sodium" PHP extension is off '
+                . 'and the built-in fallback in "vendor" is missing.');
         }
 
         foreach ($trustedKeys as $key) {
             $raw = base64_decode($key, true);
-            if ($raw !== false && strlen($raw) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+            if ($raw !== false && strlen($raw) === self::KEY_BYTES) {
                 $this->keys[] = $raw;
             }
         }
@@ -58,16 +69,28 @@ final class SignatureVerifier
     public function verify(string $contents, string $signature): bool
     {
         $raw = base64_decode(trim($signature), true);
-        if ($raw === false || strlen($raw) !== SODIUM_CRYPTO_SIGN_BYTES) {
+        if ($raw === false || strlen($raw) !== self::SIGNATURE_BYTES) {
             return false;
         }
 
         foreach ($this->keys as $key) {
-            if (sodium_crypto_sign_verify_detached($raw, $contents, $key)) {
+            if ($this->native
+                ? sodium_crypto_sign_verify_detached($raw, $contents, $key)
+                : self::verifyWithoutExtension($raw, $contents, $key)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static function verifyWithoutExtension(string $signature, string $contents, string $key): bool
+    {
+        try {
+            return \ParagonIE_Sodium_Compat::crypto_sign_verify_detached($signature, $contents, $key);
+        } catch (\SodiumException) {
+            // The library throws for some malformed signatures and keys.
+            return false;
+        }
     }
 }

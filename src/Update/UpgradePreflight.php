@@ -79,7 +79,13 @@ final class UpgradePreflight
     {
         $checks = [
             $this->extension('zip', 'Zip support (ZipArchive)', 'open the release file'),
-            $this->extension('sodium', 'Signature checking (sodium)', 'check that a release is genuine'),
+            // Never a blocker: the app ships a fallback written in plain PHP.
+            self::row(
+                'sodium',
+                'Signature checking (' . ($this->probe->hasExtension('sodium') ? 'sodium' : 'using built-in fallback') . ')',
+                true,
+                ''
+            ),
         ];
         if ($forUpload) {
             $checks[] = $this->uploadLimit('upload_max_filesize', 'Largest file upload');

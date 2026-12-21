@@ -139,6 +139,20 @@ final class UpdateChecker
     }
 
     /**
+     * The colour of the dot in the account menu: 'danger' when any newer release
+     * is a security release, 'warning' for other updates, null for no dot. Unlike
+     * the banner it cannot be dismissed.
+     */
+    public function tone(): ?string
+    {
+        if (!$this->enabled() || !$this->updateAvailable()) {
+            return null;
+        }
+
+        return $this->state()['security'] ? 'danger' : 'warning';
+    }
+
+    /**
      * What the dashboard banner shows, or null for no banner: nothing newer,
      * checks turned off, or this version dismissed. A security release is
      * always shown.

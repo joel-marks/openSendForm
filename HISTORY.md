@@ -2600,3 +2600,43 @@ and operator-approved.
 - **Test results:** full PHPUnit suite green - 868 tests.
 - **Not tested:** the canary against live Cloudflare or the production host.
 - **Deviations / notes:** no composer dependencies, no migration.
+
+## 2026-12-21 - Upgrade visibility, sodium fallback, mailbox check (0.4.2)
+- Branch: feature/upgrade-visibility-monitor-polish (off main).
+- **Task 1:** "Upgrade" in the account menu, with a dot there and on the user name
+  when an update is known (warning, or danger for any newer security release).
+- **Task 2:** `SignatureVerifier` and `verify-release` fall back to
+  paragonie/sodium_compat (authorised; ^2.6, no further packages). The preflight row
+  is informational. Tests run both paths.
+- **Task 3:** the Upgrade page names the exact zip with a download button, warns about
+  the "Source code" downloads, and recognises one when it is uploaded.
+- **Task 4:** `MailboxChecker` + `SmtpSession`: on saving Email settings, in the
+  installer's Email step and with "Check" on the Email tab.
+- **Task 5:** canary failures name their cause in monitor:run, monitor:status, the
+  Status tab and the alert email. A recorded error also ends the wait at once.
+- **Task 6:** `MonitorService::headline()` words the heading from what changed.
+- **Task 7:** the notification footer links to https://opensendform.com.
+- **Task 8:** version 0.4.2, README, INSTALL.txt. The discard-filter recipe closes the
+  "service mailbox retention" housekeeping item.
+- **Test results:** full PHPUnit suite green - 916 tests, 5398 assertions. Also run
+  for real: the mailbox check against Mailpit (no message arrived) and a scripted SMTP
+  server (550, 252, 451, dropped, closed port); signature checks with PHP started
+  without sodium; the account menu and Upgrade page in Firefox, dark and light.
+- **Not tested:** the mailbox check against a real cPanel mail server.
+- **Deviations / notes:**
+  - **Zip size (added):** sodium_compat took the zip from 888 KB to 1,135 KB. The
+    installed version's preflight wants an upload limit of zip + 1 MB, so hosts on PHP's
+    default 2M would have been blocked from this upgrade. The build now leaves out
+    library docs, tests and PHPMailer translations (979 KB), and `verify-release` fails
+    above 1 MB.
+  - The discard filter deletes all mail to the address, which would hurt an owner who
+    reads mail there. The guidance says so and gives a filter for only the canary's mail.
+  - A GitHub zip is recognised by its contents too (src/Version.php, no vendor/ or
+    manifest), so an unrelated zip is not mislabelled. The file it names carries the
+    version from the zip's folder, or X.Y.Z when that would not be an upgrade.
+  - When the latest known release is the installed one, step 2 still names the file but
+    says there is nothing to upgrade. An older result counts as no result.
+  - The SMTP error text has no reply code, so a temporary refusal such as greylisting
+    is told from a rejected address by its wording.
+  - The "Healthy" heading no longer claims that there are no delivery problems, only
+    that nothing changed: a form that keeps failing is not a transition.

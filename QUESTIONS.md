@@ -582,3 +582,23 @@ would have called differently.
    recent database copies in `var/backups/` (`-before-rollback` copies count).
 
 5. **Resolved from U1, item 2:** the check now looks at every newer release.
+
+## 0.4.2: upgrade visibility, mailbox check (2026-12-21) - non-blocking
+
+1. **Known advisories in shipped libraries.** `composer audit --no-dev` lists advisories
+   for phpmailer/phpmailer 6.12.0 (fixed in 7.4.0; we allow ^6), slim/slim (fixed in
+   4.16.2) and slim/psr7 1.8.0 (fixed after 1.8.2). All predate this sprint and were left
+   alone as out of scope. The one rated high (slim/slim, XML body parsing) does not apply:
+   we never add that middleware. Not analysed further, but these touch code we do run:
+   PHPMailer STARTTLS (low), psr7 nested uploads (CPU use) and `Uri::getHost()`, both
+   medium. Should the next sprint update all three?
+
+2. **Little room left in the zip.** Upgrades on hosts with a 2M upload limit need the zip
+   to stay under 1 MB; it is 979 KB. `verify-release` now fails above that, which would
+   also stop a release. Unused parts of sodium_compat (post-quantum code, about 46 KB)
+   could go next, or the preflight's 1 MB margin could be lowered for later versions.
+
+3. **An OK from the mailbox check is not always proof.** A server that relays mail
+   elsewhere often accepts any recipient. Telling those apart needs a second RCPT TO
+   with a made-up address, which was not specified and can trip a host's
+   dictionary-attack protection, so it was not built. Flag if wanted.

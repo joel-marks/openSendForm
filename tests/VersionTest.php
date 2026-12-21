@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.5.1 adds GitHub's layout widths and fresher update checks. This guards against
-        // an accidental revert of the version bump.
-        self::assertSame('0.5.1', Version::STRING);
+        // 0.5.2 repairs regenerating recovery codes. This guards against an
+        // accidental revert of the version bump.
+        self::assertSame('0.5.2', Version::STRING);
     }
 }

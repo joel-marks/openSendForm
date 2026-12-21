@@ -546,8 +546,9 @@ design; it keeps a self-hosted, single-site tool simple.
   shell access to the server is already a higher privilege than the admin
   panel itself.
 - **Sensitive changes are re-authenticated** - changing an email or password,
-  disabling 2FA, or deleting an admin always requires the current password
-  (and, for disabling 2FA, a current authenticator code). Every action is a
+  disabling 2FA, regenerating recovery codes, or deleting an admin always
+  requires the current password (and, for the two 2FA actions, a current
+  authenticator code). Every action is a
   CSRF-protected POST with flash feedback.
 
 ### Theming
@@ -591,19 +592,38 @@ php bin/osf admin:create --email=you@example.com --name="Your Name"
 Then browse to `/admin/login` (e.g. `http://localhost:8080/admin/login` with
 the dev server) and sign in.
 
+#### Two-factor authentication
+
 Two-factor authentication (TOTP) is optional and set up from the dashboard
 after signing in (**Set up two-factor authentication**): scan the QR code
 (rendered in-browser; the secret never leaves the page) or enter the key
-manually into an authenticator app, confirm with the 6-digit code, then save
-the one-time **recovery codes** shown once (copy or download them; each works
-exactly once). With 2FA enabled, sign-in requires a current code (or a recovery
-code if you lose your device). While 2FA is off, the dashboard shows a
-per-session nudge to enable it (dismissible for the session).
+manually into an authenticator app, then confirm with the 6-digit code. From
+then on, signing in takes your password and a current code. While 2FA is off,
+the dashboard shows a per-session nudge to enable it.
 
-From the TOTP screen (`/admin/totp/setup`) you can **regenerate** your recovery
-codes (confirmed with a current code) or **disable** two-factor authentication
-entirely - disabling requires your current password *and* a current code, and
-clears the secret and all recovery codes.
+**Each code works once.** A code that was just used, for example to sign in, is
+refused with "That code has already been used. Wait for the next code in your
+app and try again." A new code appears every 30 seconds. "That code is
+incorrect." means the code itself is wrong: check that you picked the right
+account in the app and that the clocks of your phone and server are right (a
+difference of up to 30 seconds is allowed for).
+
+#### Recovery codes
+
+Turning on 2FA gives you ten **recovery codes**, for signing in when you do not
+have your authenticator. Each works exactly once.
+
+- **They are shown only once, when they are created.** Save them right away with
+  **Copy all** or **Download (.txt)**. Only hashes are stored, so nobody can look
+  them up later.
+- The 2FA page (**manage** on your account page, or `/admin/totp/setup`) shows how many unused
+  codes you have left, and warns you at two or fewer.
+- **Lost them, or running low?** Choose **Regenerate recovery codes** on that
+  page. It asks for your current password and a current code. The old codes
+  stop working.
+- Turning 2FA off on the same page asks for the same two things and removes the
+  secret and all recovery codes.
+- No authenticator and no recovery codes left? See the next section.
 
 Forms can equally be provisioned from the CLI - see `php bin/osf form:create`
 and `php bin/osf form:turnstile` above - so scripted setup and the UI stay
@@ -622,7 +642,7 @@ already outranks the admin panel).
   php bin/osf admin:create --email=you@example.com --name="Your Name"
   ```
 
-- **Lost your authenticator** (2FA device gone and recovery codes used up):
+- **Lost your authenticator** (2FA device gone and recovery codes used up or lost):
   reset two-factor authentication for your account by its numeric ID (the first
   admin created is `#1`). This clears the TOTP secret and all recovery codes and
   marks 2FA unenrolled, so your next sign-in needs only your password and the

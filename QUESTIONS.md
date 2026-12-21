@@ -615,3 +615,17 @@ would have called differently.
    but the installed version does the asking: 0.5.0 and older still want 1 MB on top. At
    930,000 bytes nothing is affected today. Before a release passes 1 MB, decide whether
    those installs should go through a smaller version first.
+
+## 0.5.2: 2FA audit (2026-12-21) - non-blocking
+
+1. **Re-authentication has no rate limit.** Wrong codes at sign-in are limited (5 per admin and
+   10 per IP address in 15 minutes). Regenerating codes, disabling 2FA and the upgrade upload and rollback
+   are not, and were not before. They need a signed-in session, and now all of them need the
+   password as well, so guessing a code alone is no longer enough. A limit was not in the
+   task. Recommended: share the sign-in limit.
+
+2. **Without JavaScript a double click can still lose the new codes.** The guard against
+   sending a form twice is JavaScript. Without it there are no auto-submitting boxes either, so
+   it takes a real double click. The admin then sees "already used" and can regenerate
+   with the next code. Avoiding it completely means keeping the codes readable in
+   the session for a moment, which was not done because they are only stored as hashes.

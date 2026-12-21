@@ -6,7 +6,6 @@ namespace OpenSendForm\Admin;
 
 use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
-use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
@@ -334,20 +333,11 @@ final class UpgradeController
     {
         /** @var AuthService $auth */
         $auth = $c->get(AuthService::class);
-        /** @var PasswordHasher $hasher */
-        $hasher = $c->get(PasswordHasher::class);
         $admin = $auth->currentAdmin();
-        $password = $data['current_password'] ?? '';
-        $code = $data['code'] ?? '';
 
-        if ($admin === null || !is_string($password) || !$hasher->verify($password, (string) $admin['password_hash'])) {
-            return 'That is not your current password.';
-        }
-        if ((int) $admin['totp_enabled'] === 1 && (!is_string($code) || !$auth->acceptTotpCode($admin, $code))) {
-            return 'That authentication code did not match, or was already used. Wait for a new one and try again.';
-        }
-
-        return null;
+        return $admin === null
+            ? self::SESSION_EXPIRED
+            : $auth->reauthenticate($admin, $data['current_password'] ?? null, $data['code'] ?? null);
     }
 
     /**

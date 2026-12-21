@@ -2745,3 +2745,60 @@ and operator-approved.
   - The two-factor setup page scrolled sideways on phones, from before this sprint. Fixed
     under 1e: long inline code now wraps and the six code boxes can shrink.
   - The sub-nav now stands beside the content from 768px, as on GitHub; before, from 896px.
+
+## 2026-12-21 - 2FA audit and recovery code UX (0.5.2)
+- Branch: fix/2fa-audit (off main).
+- **Root cause of the regenerate failure: the form was sent twice.** On that form admin.js
+  replaced the code field with six boxes that send the form by themselves on the last digit.
+  Pressing "Regenerate recovery codes" as well sent it again while the server was still busy
+  (it computes ten argon2id hashes, slow on shared hosting). The first request was
+  accepted and replaced the codes, but the browser dropped that answer. The second carried
+  the same code, so replay protection refused it, worded as "That code did not match".
+  A fresh code went the same way each time. Disable had a plain field without auto-submit,
+  so it worked.
+  - **The same fault explains the missing recovery codes.** At enrolment the first request
+    turned 2FA on and answered with the codes; the second was redirected to the 2FA page.
+    The codes were never on screen.
+  - Reproduced on 0.5.1 with a CPU-limited server and a click 150 ms after the last digit:
+    Chromium and WebKit sent both forms twice and ended without codes; Firefox ignored the
+    second submit. That this is what happened on production is inferred: the access log would
+    show two POSTs to `/admin/totp/recovery-codes/regenerate` within a second or so, 200 then 401.
+  - The architect's hypothesis was half right: the replay check refused the code and the
+    message was misleading. But the code had been used by the same click, not by the sign-in.
+    Field names, form wiring, the verifier and the drift window were not at fault.
+- **Task 1, audit.** As found in 0.5.1; every web flow checked CSRF correctly (400,
+  nothing used up) and the drift window was the current step +/- 1 everywhere.
+
+  | Flow | Verifier in 0.5.1 | Replay | Fields | Message for a refused code | Finding |
+  | --- | --- | --- | --- | --- | --- |
+  | Enrol | `Totp::matchedCounter` directly | recorded, not checked (new secret) | `code` | "That code did not match. Try again." | own code path; double send loses the codes |
+  | Sign-in, code | `AuthService::acceptTotpCode` | checked | `code` | "Invalid code." | a used code looked wrong; double send harmless |
+  | Sign-in, recovery code | `AdminRepository::consumeRecoveryCode` | hash removed | `code` | "Invalid code." | two sign-ins at once could share one code |
+  | Regenerate | `acceptTotpCode` | checked | `code` | "That code did not match. Try again." | **the reported fault**; no password asked |
+  | Disable | `acceptTotpCode` | checked | `current_password`, `code` | "That authentication code did not match." | worked; a used code looked wrong |
+  | Upgrade upload, rollback | `acceptTotpCode` | checked | `current_password`, `code` | "did not match, or was already used" | own copy of the password check |
+  | `admin:reset-2fa` | none (shell access) | marker cleared | - | - | correct |
+
+  Also found: the replay check read and then wrote in two statements, so two requests from
+  different sessions could both use one code. Email, password and admin-delete changes ask for
+  the password only; they are not 2FA actions and were left as they are.
+- **Task 2:** `TotpVerifier` and `TotpCheck` are used by every flow. Checking and recording a code
+  is one SQL statement; so is using up a recovery code. `AuthService::reauthenticate()` asks for
+  password and code for regenerate, disable, upgrade upload and rollback, from one partial.
+- **The fix for the double send:** forms that take a code carry `data-submit-once`, and
+  admin.js ignores a second submit while the first is under way. Regenerate now has the plain
+  code field, since a password goes with it.
+- **Task 3:** the codes page, remaining count, explanation and warning at 2 or fewer. A
+  warning-toned flash was added to admin.css. Copy all and Download already existed.
+- **Task 4:** `TwoFactorFlowsTest` runs every flow over HTTP with real codes and a fixed clock;
+  `TotpVerifierTest` covers the verifier. `tests/browser/2fa-double-submit.mjs` checks the double
+  send in Firefox, Chromium and WebKit; it fails on 0.5.1 and with the guard removed.
+- **Task 5:** version 0.5.2, README sections on 2FA and recovery codes.
+- **Test results:** full PHPUnit suite green - 1013 tests. Browser check green in all three.
+- **Not tested:** the operator's own server and browser; password managers that fill in codes.
+- **Deviations / notes:**
+  - A recovery code is "marked used" by deleting its hash, as before; the count is what is left.
+  - Posting an enrolment again when 2FA is on says "Two-factor authentication is already on."
+  - `data-submit-once` is also on the upgrade upload and rollback forms, which use the same
+    re-authentication.
+  - Two open points in QUESTIONS.md (rate limit, double click without JavaScript).

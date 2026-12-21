@@ -32,7 +32,7 @@ use function OpenSendForm\Admin\h;
     <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($error) ?></strong></p>
 <?php endif; ?>
 
-<form method="post" action="/admin/status/upgrade/rollback">
+<form method="post" action="/admin/status/upgrade/rollback" data-submit-once>
     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
     <?php require __DIR__ . '/_reauth.php'; ?>
     <div class="osf-actions">

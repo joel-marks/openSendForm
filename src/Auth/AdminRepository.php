@@ -257,17 +257,21 @@ final class AdminRepository
     }
 
     /**
-     * Record the RFC 6238 counter (timestep) of the TOTP code just accepted for
-     * an admin, so it can never be replayed within its validity window. Callers
-     * only ever advance this forwards (they accept a code solely when it matches
-     * a strictly larger timestep).
+     * Record the RFC 6238 counter (timestep) of a TOTP code being accepted, so
+     * that it can never be used again. Returns false, changing nothing, when a
+     * code from this timestep or a later one was accepted before. Checking and
+     * recording are one statement, so two requests arriving together cannot
+     * both use the same code.
      */
-    public function recordTotpTimestep(int $id, int $timestep): void
+    public function advanceTotpTimestep(int $id, int $timestep): bool
     {
-        $this->db->execute(
-            'UPDATE admins SET totp_last_timestep = :ts, updated_at = :now WHERE id = :id',
-            ['ts' => $timestep, 'now' => self::now(), 'id' => $id]
+        $stmt = $this->db->execute(
+            'UPDATE admins SET totp_last_timestep = :ts, updated_at = :now
+              WHERE id = :id AND (totp_last_timestep IS NULL OR totp_last_timestep < :before)',
+            ['ts' => $timestep, 'now' => self::now(), 'id' => $id, 'before' => $timestep]
         );
+
+        return $stmt->rowCount() > 0;
     }
 
     /**
@@ -286,7 +290,8 @@ final class AdminRepository
     /**
      * Consume one recovery code for an admin. Returns true on a match (after
      * persisting the reduced set), false otherwise. Single-use is enforced by
-     * removing the matched hash before it is written back.
+     * removing the matched hash, and the write only goes through if the set is
+     * still the one that was read, so two sign-ins at once cannot share a code.
      */
     public function consumeRecoveryCode(int $id, string $code): bool
     {
@@ -301,12 +306,28 @@ final class AdminRepository
             return false;
         }
 
-        $this->db->execute(
-            'UPDATE admins SET recovery_codes = :codes, updated_at = :now WHERE id = :id',
-            ['codes' => $this->recoveryCodes->encode($remaining), 'now' => self::now(), 'id' => $id]
+        $stmt = $this->db->execute(
+            'UPDATE admins SET recovery_codes = :codes, updated_at = :now
+              WHERE id = :id AND recovery_codes = :before',
+            [
+                'codes'  => $this->recoveryCodes->encode($remaining),
+                'now'    => self::now(),
+                'id'     => $id,
+                'before' => $admin['recovery_codes'],
+            ]
         );
 
-        return true;
+        return $stmt->rowCount() > 0;
+    }
+
+    /**
+     * How many unused recovery codes an admin has left.
+     *
+     * @param array<string, mixed> $admin
+     */
+    public function remainingRecoveryCodes(array $admin): int
+    {
+        return count($this->recoveryCodes->decode($admin['recovery_codes'] ?? null));
     }
 
     /**

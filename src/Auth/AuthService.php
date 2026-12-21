@@ -38,7 +38,7 @@ final class AuthService
 
     private AdminRepository $admins;
     private PasswordHasher $hasher;
-    private Totp $totp;
+    private TotpVerifier $totp;
     private SessionInterface $session;
     private RateLimiter $limiter;
     private Clock $clock;
@@ -56,7 +56,7 @@ final class AuthService
     public function __construct(
         AdminRepository $admins,
         PasswordHasher $hasher,
-        Totp $totp,
+        TotpVerifier $totp,
         SessionInterface $session,
         RateLimiter $limiter,
         Clock $clock,
@@ -196,10 +196,14 @@ final class AuthService
             return TotpOutcome::Invalid;
         }
 
-        if ($this->acceptTotpCode($admin, $code)) {
+        $check = $this->totp->verify($admin, $code);
+        if ($check === TotpCheck::Accepted) {
             $this->completeLogin($id);
 
             return TotpOutcome::Success;
+        }
+        if ($check === TotpCheck::AlreadyUsed) {
+            return TotpOutcome::AlreadyUsed;
         }
 
         // Recovery-code fallback (single-use, consumed on match).
@@ -213,41 +217,25 @@ final class AuthService
     }
 
     /**
-     * Replay-aware TOTP acceptance for an already-identified admin.
+     * Ask an admin again who they are before a sensitive action: the current
+     * password, plus an authenticator code when two-factor authentication is on.
+     * Returns the reason to refuse, or null when proven. The password goes first,
+     * so mistyping it does not use up the code.
      *
-     * Returns true only when the code matches a timestep STRICTLY LATER than the
-     * last one accepted for this admin (across the login second factor and every
-     * sensitive-action re-auth alike), then records that timestep so the same
-     * code — or any earlier one still inside its +/- skew window — can never be
-     * accepted a second time within its validity window. The single place TOTP
-     * codes are accepted, so replay protection is uniform: the login step-up
-     * calls it here, and AdminController's re-auth paths call it directly.
-     *
-     * @param array<string, mixed> $admin A hydrated admin row with a non-null
-     *                                     totp_secret and totp_last_timestep.
+     * @param array<string, mixed> $admin
      */
-    public function acceptTotpCode(array $admin, string $code): bool
+    public function reauthenticate(array $admin, mixed $password, mixed $code): ?string
     {
-        $secret = (string) ($admin['totp_secret'] ?? '');
-        if ($secret === '') {
-            return false;
+        if (!is_string($password) || !$this->hasher->verify($password, (string) $admin['password_hash'])) {
+            return 'That is not your current password.';
+        }
+        if ((int) $admin['totp_enabled'] !== 1) {
+            return null;
         }
 
-        $matched = $this->totp->matchedCounter($secret, $code, $this->clock->now());
-        if ($matched === null) {
-            return false;
-        }
+        $check = $this->totp->verify($admin, is_string($code) ? $code : '');
 
-        $last = $admin['totp_last_timestep'] ?? null;
-        if ($last !== null && $matched <= (int) $last) {
-            // A code from this timestep (or an earlier one still in-window) has
-            // already been accepted — refuse the replay.
-            return false;
-        }
-
-        $this->admins->recordTotpTimestep((int) $admin['id'], $matched);
-
-        return true;
+        return $check === TotpCheck::Accepted ? null : $check->message();
     }
 
     /**

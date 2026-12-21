@@ -192,7 +192,7 @@ final class CliAdminTest extends TestCase
         $repo->enableTotp($admin['id']);
         $batch = (new RecoveryCodes(new PasswordHasher()))->generate();
         $repo->setRecoveryCodes($admin['id'], $batch['hashes']);
-        $aCode = $batch['plain'][0];
+        $repo->advanceTotpTimestep($admin['id'], 1);
 
         $result = $this->osf(['admin:reset-2fa', (string) $admin['id']], '');
 
@@ -206,6 +206,7 @@ final class CliAdminTest extends TestCase
         self::assertSame(0, $after['totp_enabled']);
         self::assertNull($after['totp_secret']);
         self::assertNull($after['recovery_codes']);
+        self::assertNull($after['totp_last_timestep']);
     }
 
     public function testResetTotpMakesOldRecoveryCodesStopWorking(): void

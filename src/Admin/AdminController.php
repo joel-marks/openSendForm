@@ -8,11 +8,12 @@ use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
 use OpenSendForm\Auth\LoginOutcome;
-use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Auth\Totp;
+use OpenSendForm\Auth\TotpCheck;
 use OpenSendForm\Auth\TotpOutcome;
+use OpenSendForm\Auth\TotpVerifier;
 use OpenSendForm\Config;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -169,12 +170,18 @@ final class AdminController
                     'csrf'  => self::csrf($c)->token(),
                     'error' => 'Too many attempts. Please try again later.',
                 ], 429);
+            case TotpOutcome::AlreadyUsed:
+                return self::render($c, $response, 'totp', [
+                    'title' => 'Two-factor authentication',
+                    'csrf'  => self::csrf($c)->token(),
+                    'error' => TotpCheck::AlreadyUsed->message(),
+                ], 401);
             case TotpOutcome::Invalid:
             default:
                 return self::render($c, $response, 'totp', [
                     'title' => 'Two-factor authentication',
                     'csrf'  => self::csrf($c)->token(),
-                    'error' => 'Invalid code.',
+                    'error' => TotpCheck::Incorrect->message(),
                 ], 401);
         }
     }
@@ -355,11 +362,7 @@ final class AdminController
         }
 
         if ((int) $admin['totp_enabled'] === 1) {
-            return self::renderTotpSetup($c, $response, [
-                'title'   => 'Two-factor authentication',
-                'enabled' => true,
-                'error'   => '',
-            ]);
+            return self::renderTotpManage($c, $response, $admin);
         }
 
         $secret = self::currentOrNewSetupSecret($c);
@@ -381,6 +384,9 @@ final class AdminController
             return self::redirect($response, '/admin/login');
         }
         if ((int) $admin['totp_enabled'] === 1) {
+            // Most likely the form was sent twice, and the page with the codes lost.
+            self::flash($c)->info('Two-factor authentication is already on.');
+
             return self::redirect($response, '/admin/totp/setup');
         }
 
@@ -400,24 +406,21 @@ final class AdminController
             ), 400);
         }
 
-        $totp = self::totpService($c);
-        $matched = $totp->matchedCounter($secret, (string) ($data['code'] ?? ''), self::clockNow($c));
-        if ($matched === null) {
+        /** @var TotpVerifier $verifier */
+        $verifier = $c->get(TotpVerifier::class);
+        $check = $verifier->verify($admin, (string) ($data['code'] ?? ''), $secret);
+        if ($check !== TotpCheck::Accepted) {
             return self::renderTotpSetup($c, $response, self::enrolmentVars(
                 $c,
                 $admin,
                 $secret,
-                'That code did not match. Try again.'
+                $check->message()
             ), 401);
         }
 
         $admins = self::admins($c);
         $admins->setTotp($admin['id'], $secret);
         $admins->enableTotp($admin['id']);
-        // Seed the replay marker with the enrolment code's timestep, so that
-        // same code cannot be immediately reused for a login step-up or a
-        // sensitive-action re-auth while it is still valid.
-        $admins->recordTotpTimestep($admin['id'], $matched);
         $session->remove(self::SESSION_SETUP_SECRET);
 
         return self::issueRecoveryCodes($c, $response, $admin['id']);
@@ -425,7 +428,7 @@ final class AdminController
 
     /**
      * POST /admin/totp/recovery-codes/regenerate — replace recovery codes,
-     * gated on a current TOTP code.
+     * gated on the current password and a TOTP code.
      */
     public static function regenerateRecoveryCodes(
         ContainerInterface $c,
@@ -443,19 +446,14 @@ final class AdminController
         $data = self::formData($request);
 
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
-            return self::renderTotpSetup($c, $response, [
-                'title'   => 'Two-factor authentication',
-                'enabled' => true,
-                'error'   => 'Your session expired. Please try again.',
+            return self::renderTotpManage($c, $response, $admin, [
+                'error' => 'Your session expired. Please try again.',
             ], 400);
         }
 
-        if (!self::auth($c)->acceptTotpCode($admin, (string) ($data['code'] ?? ''))) {
-            return self::renderTotpSetup($c, $response, [
-                'title'   => 'Two-factor authentication',
-                'enabled' => true,
-                'error'   => 'That code did not match. Try again.',
-            ], 401);
+        $denied = self::auth($c)->reauthenticate($admin, $data['current_password'] ?? null, $data['code'] ?? null);
+        if ($denied !== null) {
+            return self::renderTotpManage($c, $response, $admin, ['error' => $denied], 401);
         }
 
         return self::issueRecoveryCodes($c, $response, $admin['id']);
@@ -485,31 +483,14 @@ final class AdminController
         $data = self::formData($request);
 
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
-            return self::renderTotpSetup($c, $response, [
-                'title'        => 'Two-factor authentication',
-                'enabled'      => true,
-                'error'        => '',
+            return self::renderTotpManage($c, $response, $admin, [
                 'disableError' => 'Your session expired. Please try again.',
             ], 400);
         }
 
-        $password = (string) ($data['current_password'] ?? '');
-        if (!self::hasher($c)->verify($password, (string) $admin['password_hash'])) {
-            return self::renderTotpSetup($c, $response, [
-                'title'        => 'Two-factor authentication',
-                'enabled'      => true,
-                'error'        => '',
-                'disableError' => 'That is not your current password.',
-            ], 401);
-        }
-
-        if (!self::auth($c)->acceptTotpCode($admin, (string) ($data['code'] ?? ''))) {
-            return self::renderTotpSetup($c, $response, [
-                'title'        => 'Two-factor authentication',
-                'enabled'      => true,
-                'error'        => '',
-                'disableError' => 'That authentication code did not match.',
-            ], 401);
+        $denied = self::auth($c)->reauthenticate($admin, $data['current_password'] ?? null, $data['code'] ?? null);
+        if ($denied !== null) {
+            return self::renderTotpManage($c, $response, $admin, ['disableError' => $denied], 401);
         }
 
         self::admins($c)->disableTotp($admin['id']);
@@ -582,6 +563,29 @@ final class AdminController
         $session->set(self::SESSION_SETUP_SECRET, $secret);
 
         return $secret;
+    }
+
+    /**
+     * The same screen while two-factor authentication is on: recovery codes and
+     * turning it off.
+     *
+     * @param array<string, mixed>  $admin
+     * @param array<string, string> $errors 'error' (recovery codes) or 'disableError'.
+     */
+    private static function renderTotpManage(
+        ContainerInterface $c,
+        ResponseInterface $response,
+        array $admin,
+        array $errors = [],
+        int $status = 200
+    ): ResponseInterface {
+        return self::renderTotpSetup($c, $response, $errors + [
+            'title'          => 'Two-factor authentication',
+            'enabled'        => true,
+            'error'          => '',
+            'disableError'   => '',
+            'remainingCodes' => self::admins($c)->remainingRecoveryCodes($admin),
+        ], $status);
     }
 
     /**
@@ -695,14 +699,6 @@ final class AdminController
     {
         /** @var Totp $s */
         $s = $c->get(Totp::class);
-
-        return $s;
-    }
-
-    private static function hasher(ContainerInterface $c): PasswordHasher
-    {
-        /** @var PasswordHasher $s */
-        $s = $c->get(PasswordHasher::class);
 
         return $s;
     }

@@ -16,6 +16,7 @@ use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Auth\Totp;
+use OpenSendForm\Auth\TotpVerifier;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Clock\SystemClock;
 use OpenSendForm\Form\FormRepository;
@@ -265,10 +266,12 @@ final class AppFactory
         $totp = new Totp();
         $recovery = new RecoveryCodes($hasher);
         $adminRepo = new AdminRepository($db, $hasher, $recovery);
+        $totpVerifier = new TotpVerifier($totp, $adminRepo, $clock);
 
         $container->set(SessionInterface::class, $session);
         $container->set(PasswordHasher::class, $hasher);
         $container->set(Totp::class, $totp);
+        $container->set(TotpVerifier::class, $totpVerifier);
         $container->set(RecoveryCodes::class, $recovery);
         $container->set(AdminRepository::class, $adminRepo);
         $container->set(Csrf::class, new Csrf($session));
@@ -278,7 +281,7 @@ final class AppFactory
             new AuthService(
                 $adminRepo,
                 $hasher,
-                $totp,
+                $totpVerifier,
                 $session,
                 $limiter,
                 $clock,

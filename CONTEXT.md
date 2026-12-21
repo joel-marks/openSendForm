@@ -1,15 +1,15 @@
 # openSendForm — current state
 
-Last updated: 2026-12-21 (feature/github-layout-polish, Claude Code)
+Last updated: 2026-12-21 (fix/2fa-audit, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end and release-ready as **v0.5.1**: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end and release-ready as **v0.5.2**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **New in 0.5.1:** GitHub's page widths on every
-page, a blue sub-nav marker, a new email footer, fresher update checks and a smaller zip.
-Suite: **962 tests**. CI runs tests + a package
+with rollback, and zero-noise monitoring. **New in 0.5.2:** recovery
+codes can be regenerated again (and are no longer lost), one set of rules for every 2FA flow.
+Suite: **1013 tests**. CI runs tests + a package
 build/verify on every PR/push. **MySQL does not work, see Open items.**
 
 ## Decisions locked
@@ -56,7 +56,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   `public/.htaccess` are carried over.
 - The database backup is restored only when the upgrade changed the schema; the
   replaced database is kept as `var/backups/*-before-rollback.sqlite`.
-- Cleanup keeps the 3 newest database copies. Only the migrate step migrates in a web request.
+- Cleanup keeps the 3 newest database copies.
 - `Update\Maintenance`: `var/maintenance`, expires after 15 minutes. Sign-in and the
   upgrade pages stay open; cron jobs exit 0 quietly.
 
@@ -70,11 +70,9 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   failures included; silent, never affects the exit code) and, with a 5-minute limit, when
   Status > Updates or Upgrade is opened. `check()` backs `bin/osf update:check` and "Check
   now". Other pages only read the cache. "Up to date" is shown only when `isCurrent()`.
-- The request carries If-None-Match. The ETag is tied to the installed version and the
-  repository. **GitHub still counts a 304 against the limit** (60 an hour per IP address)
-  because the request has no token.
-- Dashboard banner when latest > installed, dismissible per version (stored in the
-  cache file). Red and permanent if ANY newer release has "security" in its NAME.
+- The request carries If-None-Match, but **GitHub still counts a 304 against the limit** (60 an
+  hour per IP address) because it has no token.
+- Dashboard banner when latest > installed, dismissible per version. Red and permanent if ANY newer release has "security" in its NAME.
   `UpdateChecker::tone()` drives the dot (account menu, Upgrade sub-nav item): same rule,
   not dismissible.
 - Config: `UPDATE_CHECK_ENABLED` (true; off = no fetch, no banner), `UPDATE_REPO`.
@@ -97,10 +95,8 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   (all escaping happens there). `MailerInterface::send` takes an optional
   `$htmlBody`; alert and test emails stay plain text.
 - Turnstile widget fields are never stored or emailed.
-- "Spam check: passed" needs a VALID verify (not fail-open), kept for retries in a
-  server-set `_osf_turnstile_verified` content key.
-- The footer ends with "Relayed by {host}" (`Config::hostName()`, from MONITOR_BASE_URL;
-  left out when that is no usable URL) and "Powered by openSendForm" with a link.
+- "Spam check: passed" needs a VALID verify (not fail-open).
+- The footer names the host (from MONITOR_BASE_URL) and links openSendForm.
 
 ## Monitoring — zero-noise dark canary
 **Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run`
@@ -129,16 +125,24 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   `/admin/{section}/{slug}`; routes and menu are built from it (`_subnav.php`).
 - `AdminRoutes::MOVED`: the 301s (GET only, no-store, query string kept).
 - 8-step installer. A Status page runs only its own `StatusReport` method.
-- Layout: `--osf-layout-*` and `--osf-subnav-width` in tokens.css are Primer's values
-  (sources in HISTORY, 0.5.1). One `.container` rule sizes both header rows and the body:
-  80rem of content plus gutters of 1rem, 1.5rem from 63.25rem. The sub-nav is 16rem from
-  48rem and 18.5rem from 63.25rem, stacked below 48rem.
+- Layout: Primer's values in tokens.css (sources in HISTORY, 0.5.1); one `.container` rule sizes
+  header and body. The sub-nav stacks below 48rem.
 - Colours only in `public/assets/tokens.css` (DesignSystemTest; email template exempt).
 - One send in-request, then always success (skipped when MAIL_ENABLED is off or SMTP_HOST
   empty). `retryDue` re-attempts due rows, up to 'dead' at MAIL_MAX_ATTEMPTS.
 
+## Two-factor authentication
+- `Auth\TotpVerifier` is the only place a code is accepted (enrol, sign-in, regenerate, disable,
+  upgrade upload and rollback): current step +/- 1, each code once across all flows.
+  `TotpCheck::message()` has the wording for "incorrect" and "already used".
+- `AuthService::reauthenticate()`: current password, then a code. Fields: `_reauth.php`.
+- Recovery codes: 10, stored as hashes, removed when used, shown only when created.
+- **Forms that take a code carry `data-submit-once`** (admin.js). Without it the auto-submitting
+  code boxes plus a click send the form twice, and the page with the new codes is lost.
+  Checked by `tests/browser/2fa-double-submit.mjs` (not in CI).
+
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.1). Zip's
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.2). Zip's
 single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
 stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
 **The zip must stay under 1.5 MB** (verified; 0.5.1 is about 930,000 bytes): the preflight
@@ -156,6 +160,6 @@ PHPMailer translations and sodium_compat's post-quantum and namespaced code.
 ## Open items
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
-- QUESTIONS.md: U2 items (MySQL, what the swap moves, when the database is restored)
-  and three open U1 items (security release names, back link, tests before release).
+- QUESTIONS.md, U1 and U2: MySQL, what the swap moves, release names, tests before release.
+- QUESTIONS.md, 0.5.2: no rate limit on re-authentication; double clicks without JavaScript.
 - QUESTIONS.md, 0.5.1: update checks and GitHub's rate limit, zips over 1 MB.

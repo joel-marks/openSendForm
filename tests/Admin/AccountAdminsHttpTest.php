@@ -635,6 +635,7 @@ final class AccountAdminsHttpTest extends TestCase
         $csrf = $this->csrfFrom($this->get('/admin/totp/setup'));
         $response = $this->post('/admin/totp/recovery-codes/regenerate', [
             '_csrf' => $csrf,
+            'current_password' => self::PASSWORD,
             'code'  => $this->totp->codeAt($secret, $this->clock->now()),
         ]);
 
@@ -642,15 +643,6 @@ final class AccountAdminsHttpTest extends TestCase
         self::assertStringContainsString('osf-recovery-block', $body);
         self::assertStringContainsString('exactly once', $body);
         self::assertStringContainsString('data-recovery-code', $body);
-    }
-
-    public function testRegenerateConfirmUsesSegmentedSixBoxComponent(): void
-    {
-        $this->loginWithTotp();
-
-        $body = (string) $this->get('/admin/totp/setup')->getBody();
-        // Same segmented enhancement hook as the login screen.
-        self::assertStringContainsString('data-totp-code', $body);
     }
 
     // --- Field-spacing audit: no orphan controls ---------------------------
@@ -678,6 +670,7 @@ final class AccountAdminsHttpTest extends TestCase
         // Recovery codes display screen (regenerate response body).
         $regenerate = $this->post('/admin/totp/recovery-codes/regenerate', [
             '_csrf' => $this->csrfFrom($this->get('/admin/totp/setup')),
+            'current_password' => self::PASSWORD,
             'code'  => $this->totp->codeAt($secret, $this->clock->now()),
         ]);
         AdminUiFieldWrapperAssertions::assertNoOrphanControls(

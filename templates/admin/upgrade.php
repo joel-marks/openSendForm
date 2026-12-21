@@ -97,7 +97,7 @@ $badge = [
 
 <section>
     <h2>3. Upload it</h2>
-    <form method="post" action="/admin/status/upgrade" enctype="multipart/form-data">
+    <form method="post" action="/admin/status/upgrade" enctype="multipart/form-data" data-submit-once>
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
         <fieldset<?= $blocked ? ' disabled' : '' ?>>
             <div class="osf-field">

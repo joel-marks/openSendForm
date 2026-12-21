@@ -69,6 +69,21 @@ final class MailDeliveryPipelineTest extends TestCase
         self::assertSame('ada@example.com', $mailer->lastCall()['replyTo']);
     }
 
+    public function testTheEmailNamesThisInstallationsHost(): void
+    {
+        $mailer = new FakeMailer();
+        $this->submit($mailer, Config::fromEnvironment([
+            'APP_ENV'          => 'testing',
+            'APP_SECRET'       => self::SECRET,
+            'MONITOR_BASE_URL' => 'https://forms.example.net:8443/sub/',
+        ]));
+
+        self::assertStringContainsString(
+            "\nRelayed by forms.example.net\nPowered by openSendForm (https://opensendform.com)\n",
+            (string) $mailer->calls[0]['textBody']
+        );
+    }
+
     public function testFailingTransportStillReturnsOkButMarksFailed(): void
     {
         $mailer = new FakeMailer();

@@ -6,9 +6,12 @@ namespace OpenSendForm\Tests\Admin;
 
 use OpenSendForm\AppFactory;
 use OpenSendForm\Auth\Totp;
+use OpenSendForm\Monitor\HttpResponse;
+use OpenSendForm\Tests\Support\FakeHttpClient;
 use OpenSendForm\Tests\Support\FakeProbe;
 use OpenSendForm\Tests\Support\FakeSession;
 use OpenSendForm\Tests\Support\ReleaseFixture;
+use OpenSendForm\Update\UpdateChecker;
 use OpenSendForm\Update\UpgradePreflight;
 use OpenSendForm\Version;
 use PHPUnit\Framework\TestCase;
@@ -27,12 +30,14 @@ final class UpgradeHttpTest extends TestCase
 
     private ReleaseFixture $fixture;
     private FakeSession $session;
+    private FakeHttpClient $github;
     private App $app;
 
     protected function setUp(): void
     {
         $this->fixture = new ReleaseFixture();
         $this->session = new FakeSession();
+        $this->github = new FakeHttpClient(FakeHttpClient::releases([]));
         $this->app = $this->app();
         $this->post('/admin/login', ['email' => 'boss@example.com', 'password' => ReleaseFixture::PASSWORD], '/admin/login');
     }
@@ -264,6 +269,15 @@ final class UpgradeHttpTest extends TestCase
         $this->knownRelease(['latest_version' => Version::STRING, 'zip_url' => $zipUrl]);
         self::assertStringContainsString('already have this version', $this->get('/admin/status/upgrade'));
 
+        // Without GitHub's word for it, the page must not say there is nothing newer.
+        self::assertStringContainsString('nothing to upgrade right now', $this->get('/admin/status/upgrade'));
+        $this->github->answer = new HttpResponse(500, '');
+        $this->fixture->clock->advance(UpdateChecker::PAGE_MAX_AGE_SECONDS);
+        $page = $this->get('/admin/status/upgrade');
+        self::assertStringNotContainsString('nothing to upgrade right now', $page);
+        self::assertStringContainsString('could not check for a newer one', $page);
+        $this->github->answer = FakeHttpClient::releases([]);
+
         // Left over from before an upgrade, so of no use.
         $this->knownRelease(['latest_version' => '0.0.1', 'zip_url' => $zipUrl]);
         self::assertMatchesRegularExpression($toReleases, $this->get('/admin/status/upgrade'));
@@ -292,6 +306,15 @@ final class UpgradeHttpTest extends TestCase
         file_put_contents($this->fixture->paths->updateCheckPath(), json_encode($state));
     }
 
+    public function testOpeningThePageLooksForANewRelease(): void
+    {
+        $this->github->answer = FakeHttpClient::release('99.0.0');
+
+        self::assertStringContainsString('Download osf-php-v99.0.0.zip', $this->get('/admin/status/upgrade'));
+        $this->get('/admin/status/upgrade');
+        self::assertCount(1, $this->github->requests);
+    }
+
     public function testStatusLinksHere(): void
     {
         self::assertStringContainsString('href="/admin/status/upgrade"', $this->get('/admin/status/updates'));
@@ -316,7 +339,7 @@ final class UpgradeHttpTest extends TestCase
             $this->fixture->paths,
             new \OpenSendForm\Tests\Support\FakeDnsResolver(),
             null,
-            null,
+            $this->github,
             $this->fixture->upgrader($running, $config, $db)
         );
         $this->setPreflight(self::GOOD_INI);

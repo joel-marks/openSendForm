@@ -106,10 +106,12 @@ function osf_verify_required(): array
 }
 
 /**
- * The Upgrade page asks for an upload limit of the zip's size plus 1 MB, and
+ * The Upgrade page asks for an upload limit of the zip's size plus 0.5 MB, and
  * PHP's default limit is 2M. A bigger zip would block upgrades on such hosts.
+ * Before 0.5.1 the page asked for 1 MB on top, so installs that old need a zip
+ * under 1 MB or a raised limit.
  */
-const OSF_MAX_ZIP_BYTES = 1024 * 1024;
+const OSF_MAX_ZIP_BYTES = 1536 * 1024;
 
 function osf_verify_size(string $zipPath): ?string
 {

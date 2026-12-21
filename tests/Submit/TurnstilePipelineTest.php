@@ -208,7 +208,7 @@ final class TurnstilePipelineTest extends TestCase
         (new DeliveryService(
             new SubmissionRepository($this->db),
             $this->forms,
-            new MessageBuilder(),
+            new MessageBuilder(Config::fromEnvironment(['APP_ENV' => 'testing'])->hostName()),
             $mailer,
             Config::fromEnvironment(['APP_ENV' => 'testing']),
             $this->clock

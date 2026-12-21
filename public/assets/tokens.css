@@ -87,6 +87,16 @@
     --osf-radius:    6px;
     --osf-radius-lg: 12px;
 
+    /* --- Layout: Primer's values, GitHub's own design system ----------
+       @primer/react 38.50.0 PageLayout and @primer/css 22.3.5 page-layout.scss
+       agree on all of them (recorded per file in HISTORY.md, 0.5.1).
+       These are the values below 63.25rem; the block at the end of this file
+       raises them at that breakpoint. */
+    --osf-layout-max:    80rem;  /* content width, gutters not included */
+    --osf-layout-gutter: 1rem;   /* space left and right of the content */
+    --osf-layout-gap:    1rem;   /* between the sub-nav and the content */
+    --osf-subnav-width:  16rem;  /* used from 48rem; full width below */
+
     /* Fixed quiet-zone for QR codes: a QR needs a light background in ANY
        theme, so this token is intentionally not re-themed below. */
     --osf-qr-bg: #ffffff;
@@ -135,4 +145,13 @@
 
     /* Dropdown/menu elevation (the account menu panel). */
     --osf-shadow-dropdown: 0 8px 24px rgba(31, 35, 40, 0.15);
+}
+
+/* Primer's "large" breakpoint. */
+@media (min-width: 63.25rem) {
+    :root {
+        --osf-layout-gutter: 1.5rem;
+        --osf-layout-gap:    1.5rem;
+        --osf-subnav-width:  18.5rem;
+    }
 }

@@ -166,6 +166,9 @@ If putting the files in place, updating the database or the final check fails,
 the old version is put back for you, and the database too if it had been changed.
 The page then says which step failed.
 
+The release zip is kept under 1.5 MB, so it fits hosts with PHP's default 2 MB upload
+limit. The Upgrade page checks your host's limits against the size of the actual zip.
+
 Checking the signature uses PHP's `sodium` extension. If your host has it turned
 off, openSendForm uses a built-in fallback, so there is nothing to change.
 
@@ -245,14 +248,15 @@ is a security release, even when the newest one isn't. The dot in the account
 menu follows the same colours and stays until you upgrade. Nothing is
 downloaded or installed for you, and no email is ever sent about updates.
 
-- **When it checks.** At most once a day, as part of the `monitor:run` cron job
-  you already have. Without that cron job, use *Check now* on the *Status* tab
-  or run `php bin/osf update:check`.
+- **When it checks.** Every 6 hours, as part of the `monitor:run` cron job you
+  already have, and when you open *Status > Updates* or *Status > Upgrade* if the
+  last check is more than 5 minutes old. You can also press *Check now* on the
+  *Updates* page or run `php bin/osf update:check`.
 - **What it sends.** One request to GitHub's public API (`api.github.com`).
   GitHub sees your server's IP address and the installed openSendForm version,
   nothing about your forms, submissions or administrators.
-- **If it fails.** The error appears on the *Status* tab only, and it tries
-  again the next day.
+- **If it fails.** The error appears on the *Updates* page only, and it tries
+  again 6 hours later, or when you next open one of those pages.
 - **Turning it off.** Set `UPDATE_CHECK_ENABLED` to `false`: add
   `'UPDATE_CHECK_ENABLED' => 'false',` to the list in `var/config.php`, or set
   it as an environment variable. Nothing is fetched and no banner or dot is shown.
@@ -452,7 +456,8 @@ Each submission arrives as an HTML email with a plain-text alternative: a
 "New message from {form name}" heading, a table of fields in the order they
 were submitted, a reply hint when an `email` field is present, and a small
 footer with the site, the time (UTC), a spam check line when Turnstile verified
-the submission, and "Sent via openSendForm" with a plain link to
+the submission, "Relayed by" with this installation's host name (from
+`MONITOR_BASE_URL`), and "Powered by openSendForm" with a plain link to
 https://opensendform.com (no tracking). Turnstile tokens are never relayed.
 
 ## Admin panel
@@ -697,7 +702,7 @@ rate limiter and the IP stored with each submission.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `UPDATE_CHECK_ENABLED` | `true` | Check GitHub daily for a newer release. `false` means nothing is fetched. |
+| `UPDATE_CHECK_ENABLED` | `true` | Check GitHub for a newer release (every 6 hours, and when you open the Updates or Upgrade page). `false` means nothing is fetched. |
 | `UPDATE_REPO` | `joel-marks/openSendForm` | The GitHub repository (`owner/name`) to check. |
 
 ### TLS / HTTPS

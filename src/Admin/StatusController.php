@@ -27,8 +27,9 @@ use Psr\Http\Message\ServerRequestInterface;
  * view probes only what its own page shows. The Upgrade page in the same
  * section belongs to UpgradeController.
  *
- * Viewing is read-only: it probes and shapes, and writes nothing. The one action
- * is "Check now", which asks GitHub for the latest release.
+ * Viewing is read-only: it probes and shapes, and writes nothing, except that the
+ * Updates page first asks GitHub for the latest release when the last answer is
+ * more than a few minutes old. "Check now" asks at once.
  */
 final class StatusController
 {
@@ -70,6 +71,10 @@ final class StatusController
             self::selectorFrom($request->getQueryParams())
         );
 
+        if ($slug === 'updates') {
+            self::updates($c)->checkIfDue(UpdateChecker::PAGE_MAX_AGE_SECONDS);
+        }
+
         $vars = match ($slug) {
             'environment'     => ['env' => $report->environment()],
             'security'        => ['sec' => $report->security()],
@@ -78,6 +83,7 @@ final class StatusController
             'updates'         => ['updates' => self::updates($c)->state() + [
                 'enabled'   => self::updates($c)->enabled(),
                 'available' => self::updates($c)->updateAvailable(),
+                'current'   => self::updates($c)->isCurrent(),
                 'installed' => Version::STRING,
             ]],
             'monitoring'      => ['mon' => $report->monitoring()],

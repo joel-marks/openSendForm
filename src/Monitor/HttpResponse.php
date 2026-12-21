@@ -5,16 +5,21 @@ declare(strict_types=1);
 namespace OpenSendForm\Monitor;
 
 /**
- * An HTTP response the monitor received: status code plus raw body.
+ * An HTTP response: status code, raw body and headers.
  *
  * Deliberately tiny — the monitor only needs the status (to tell an ok
- * submission from an honest error) and the body (to parse the token JSON).
+ * submission from an honest error) and the body (to parse the token JSON). The
+ * update check also reads a header.
  */
 final class HttpResponse
 {
+    /**
+     * @param array<string, string> $headers Lower-case name => value.
+     */
     public function __construct(
         public readonly int $status,
-        public readonly string $body
+        public readonly string $body,
+        public readonly array $headers = []
     ) {
     }
 

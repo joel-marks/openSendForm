@@ -67,7 +67,7 @@ async function containerWidth(page) {
 
 async function run() {
   const browser = await firefox.launch();
-  // A viewport narrower than .container's 60rem max-width, so the scrollbar
+  // A viewport narrower than .container's max-width, so the scrollbar
   // gutter actually competes for space against the content instead of being
   // absorbed by slack outside the capped container.
   const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 900, height: 700 } });

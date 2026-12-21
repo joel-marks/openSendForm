@@ -589,7 +589,8 @@ would have called differently.
    slim/psr7 were updated and `composer audit` is clean. PHPMailer went to a new major
    version (7), because the fixes exist only there.
 
-2. **Little room left in the zip.** Upgrades on hosts with a 2M upload limit need the zip
+2. **Resolved in 0.5.1 (cap raised to 1.5 MB, zip trimmed; see 0.5.1 below).** Little room
+   left in the zip. Upgrades on hosts with a 2M upload limit need the zip
    to stay under 1 MB (1,048,576 bytes); 0.5.0 is about 997,000 bytes. `verify-release` now fails above that, which would
    also stop a release. Unused parts of sodium_compat (post-quantum code, about 46 KB)
    could go next, or the preflight's 1 MB margin could be lowered for later versions.
@@ -598,3 +599,19 @@ would have called differently.
    elsewhere often accepts any recipient. Telling those apart needs a second RCPT TO
    with a made-up address, which was not specified and can trip a host's
    dictionary-attack protection, so it was not built. Flag if wanted.
+
+## 0.5.1: layout, update checks, zip cap (2026-12-21) - non-blocking
+
+1. **Conditional requests do not save rate limit here.** The task expected unchanged
+   answers not to count. GitHub grants that only to requests with a token; ours have none.
+   Measured on 2026-12-21: three 304 answers in a row took `x-ratelimit-remaining` from 57
+   to 54. ETags are built anyway and save the download. The limit is 60 requests an hour per IP
+   address, shared with other sites on the same server, and one install uses 4 a day plus
+   at most 12 an hour while someone keeps opening the update pages. A refusal shows as
+   "Last error" and is retried. Flag if that is not enough.
+
+2. **A zip over 1 MB blocks older installs on 2M hosts.** The Upgrade page asked for the zip
+   size plus 1 MB, so a 1.5 MB cap alone would not have fitted 2M. The margin is now 0.5 MB,
+   but the installed version does the asking: 0.5.0 and older still want 1 MB on top. At
+   930,000 bytes nothing is affected today. Before a release passes 1 MB, decide whether
+   those installs should go through a smaller version first.

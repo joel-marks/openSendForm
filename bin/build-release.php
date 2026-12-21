@@ -164,8 +164,9 @@ function osf_build_install_txt(string $version): string
     NOTIFICATION EMAIL
     ------------------
     Each submission arrives as a tidy HTML email with a plain-text version:
-    the submitted fields, then the site and time, and "Sent via openSendForm"
-    with a link to https://opensendform.com. Turnstile tokens are never relayed.
+    the submitted fields, then the site and time, "Relayed by" with this
+    installation's host name, and "Powered by openSendForm" with a link to
+    https://opensendform.com. Turnstile tokens are never relayed.
 
     THE SERVICE MAILBOX
     -------------------
@@ -192,9 +193,9 @@ function osf_build_install_txt(string $version): string
 
     The admin dashboard tells you when a newer version is out, and a dot appears
     beside your name and beside Upgrade (red for a security update). To know that, the
-    monitoring cron job asks GitHub once a day. GitHub sees your server's IP
-    address and your openSendForm version, nothing else, and nothing is
-    installed automatically. To turn it off, add this line to the list in
+    monitoring cron job asks GitHub every 6 hours, and so do the Updates and Upgrade
+    pages when you open them. GitHub sees your server's IP address and your
+    openSendForm version, nothing else, and nothing is installed automatically. To turn it off, add this line to the list in
     var/config.php:
 
         'UPDATE_CHECK_ENABLED' => 'false',
@@ -202,7 +203,8 @@ function osf_build_install_txt(string $version): string
     UPGRADE (from version 0.4.0 or newer)
     -------------------------------------
     1. Sign in to the admin panel and open Status -> Upgrade (it is also in the
-       menu under your name). Fix anything marked "Action needed".
+       menu under your name). Fix anything marked "Action needed". The release zip
+       is kept under 1.5 MB, so it fits hosts with PHP's usual 2 MB upload limit.
     2. Download the file with the page's download button. Do not unzip it.
     3. Choose the zip, enter your password
        and press "Upload and check". Then press "Upgrade now".
@@ -276,8 +278,10 @@ function osf_build_vendor_htaccess(): string
 }
 
 /**
- * Drop what libraries ship but the app never loads: their documentation, tests
- * and PHPMailer's translations (the app uses its built-in English). Licences
+ * Drop what libraries ship but the app never loads: their documentation, tests,
+ * PHPMailer's translations (the app uses its built-in English), and from
+ * sodium_compat the post-quantum algorithms and the namespaced class aliases (the
+ * app only verifies ed25519 signatures, through ParagonIE_Sodium_Compat). Licences
  * stay. This keeps the zip small enough for hosts with a 2M upload limit, which
  * bin/verify-release.php checks.
  */
@@ -285,10 +289,18 @@ function osf_prune_vendor(string $vendor): void
 {
     $unused = array_merge(
         glob($vendor . '/*/*/{docs,tests}', GLOB_BRACE | GLOB_ONLYDIR) ?: [],
-        [$vendor . '/phpmailer/phpmailer/language']
+        [
+            $vendor . '/phpmailer/phpmailer/language',
+            $vendor . '/paragonie/sodium_compat/namespaced',
+            $vendor . '/paragonie/sodium_compat/src/Core/MLDSA',
+            $vendor . '/paragonie/sodium_compat/src/Core/MLDSA44.php',
+            $vendor . '/paragonie/sodium_compat/src/Core/MLKem',
+            $vendor . '/paragonie/sodium_compat/src/Core/MLKEM768.php',
+            $vendor . '/paragonie/sodium_compat/src/Core/XWing.php',
+        ]
     );
-    foreach ($unused as $dir) {
-        osf_rrmdir($dir);
+    foreach ($unused as $path) {
+        osf_rrmdir($path);
     }
 
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($vendor, FilesystemIterator::SKIP_DOTS));

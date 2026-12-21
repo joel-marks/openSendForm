@@ -226,7 +226,7 @@ final class AppFactory
         $delivery = $mailer === null ? null : new DeliveryService(
             $submissions,
             $forms,
-            new MessageBuilder(),
+            new MessageBuilder($config->hostName()),
             $mailer,
             $config,
             $clock

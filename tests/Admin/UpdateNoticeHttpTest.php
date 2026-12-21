@@ -35,6 +35,7 @@ final class UpdateNoticeHttpTest extends TestCase
     private Database $db;
     private FakeHttpClient $http;
     private FakeSession $session;
+    private FixedClock $clock;
     private App $app;
 
     protected function setUp(): void
@@ -52,6 +53,7 @@ final class UpdateNoticeHttpTest extends TestCase
 
         $this->http = new FakeHttpClient(FakeHttpClient::release('99.0.0'));
         $this->session = new FakeSession();
+        $this->clock = new FixedClock();
         $this->app = $this->buildApp();
         $this->post('/admin/login', ['email' => 'boss@example.com', 'password' => self::PASSWORD], '/admin/login');
     }
@@ -65,11 +67,42 @@ final class UpdateNoticeHttpTest extends TestCase
         rmdir($this->base);
     }
 
-    public function testViewingPagesNeverContactsGithub(): void
+    public function testOnlyTheUpdatesAndUpgradePagesContactGithub(): void
     {
-        self::assertStringNotContainsString('is available', $this->get('/admin'));
-        self::assertStringContainsString('Not known yet', $this->get('/admin/status/updates'));
+        foreach (['/admin', '/admin/forms', '/admin/status/environment', '/admin/email/settings'] as $path) {
+            self::assertStringNotContainsString('99.0.0', $this->get($path));
+        }
         self::assertSame([], $this->http->requests);
+
+        // The answer is on the page that asked for it, and one answer serves both pages.
+        self::assertStringContainsString('Update available', $this->get('/admin/status/updates'));
+        self::assertStringContainsString('osf-php-v99.0.0.zip', $this->get('/admin/status/upgrade'));
+        self::assertCount(1, $this->http->requests);
+
+        $this->clock->advance(299);
+        $this->get('/admin/status/updates');
+        self::assertCount(1, $this->http->requests);
+
+        $this->clock->advance(1);
+        $this->http->answer = FakeHttpClient::release('99.1.0');
+        self::assertStringContainsString('osf-php-v99.1.0.zip', $this->get('/admin/status/upgrade'));
+        self::assertCount(2, $this->http->requests);
+    }
+
+    public function testUpToDateIsOnlySaidOnAFreshAnswer(): void
+    {
+        $this->http->answer = FakeHttpClient::release(Version::STRING);
+        self::assertStringContainsString('Up to date', $this->get('/admin/status/updates'));
+
+        $this->clock->advance(300);
+        $this->http->answer = new HttpTransportException('timed out');
+        $page = $this->get('/admin/status/updates');
+        self::assertStringNotContainsString('Up to date', $page);
+        self::assertStringContainsString('timed out', $page);
+
+        // A failing GitHub does not slow down every visit.
+        $this->get('/admin/status/updates');
+        self::assertCount(2, $this->http->requests);
     }
 
     public function testCheckNowThenBannerThenDismiss(): void
@@ -218,7 +251,7 @@ final class UpdateNoticeHttpTest extends TestCase
             Config::fromValues($config + ['APP_ENV' => 'dev', 'APP_SECRET' => 'update-notice-secret']),
             $this->db,
             null,
-            new FixedClock(),
+            $this->clock,
             null,
             null,
             $this->session,

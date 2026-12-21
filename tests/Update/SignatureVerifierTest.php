@@ -103,6 +103,40 @@ final class SignatureVerifierTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider implementations
+     */
+    public function testTheExtensionAndTheFallbackAgree(bool $native): void
+    {
+        [$otherPublic] = $this->keyPair();
+        $signature = osf_sign_bytes('contents', $this->secret);
+        $malformed = base64_encode(str_repeat("\xff", 64));
+        // Otherwise the library would hand the work to the extension.
+        \ParagonIE_Sodium_Compat::$disableFallbackForUnitTests = !$native;
+
+        try {
+            $verifier = new SignatureVerifier([$otherPublic, $this->public], $native);
+            self::assertTrue($verifier->verify('contents', $signature));
+            self::assertFalse($verifier->verify('contents!', $signature));
+            self::assertFalse($verifier->verify('contents', $malformed));
+            self::assertFalse($verifier->verify('contents', 'short'));
+            self::assertFalse((new SignatureVerifier([$otherPublic], $native))->verify('contents', $signature));
+
+            osf_sign_file($this->zip, $this->secret);
+            self::assertNull(osf_verify_signature($this->zip, true, $verifier));
+        } finally {
+            \ParagonIE_Sodium_Compat::$disableFallbackForUnitTests = false;
+        }
+    }
+
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function implementations(): array
+    {
+        return ['sodium extension' => [true], 'sodium_compat' => [false]];
+    }
+
     public function testMissingFilesAreRefused(): void
     {
         $verifier = new SignatureVerifier([$this->public]);

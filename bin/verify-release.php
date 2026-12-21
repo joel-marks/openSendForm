@@ -33,6 +33,11 @@ require_once __DIR__ . '/release_lib.php';
 require_once dirname(__DIR__) . '/src/Update/ReleaseKeys.php';
 require_once dirname(__DIR__) . '/src/Update/SignatureVerifier.php';
 require_once dirname(__DIR__) . '/src/Update/ReleaseManifest.php';
+// Without the sodium extension signatures are checked by paragonie/sodium_compat,
+// from this checkout's vendor/ and never from the zip being checked.
+if (!extension_loaded('sodium') && is_file(dirname(__DIR__) . '/vendor/autoload.php')) {
+    require_once dirname(__DIR__) . '/vendor/autoload.php';
+}
 
 /**
  * Paths (relative to the osf-php/ root) that must NOT appear in a release.
@@ -81,6 +86,8 @@ function osf_verify_required(): array
         'public/embed/osf.js',
         'public/.htaccess',
         'vendor/autoload.php',
+        // Checks signatures on hosts without the sodium extension.
+        'vendor/paragonie/sodium_compat/autoload.php',
         'bin/osf',
         'LICENSE',
         'INSTALL.txt',

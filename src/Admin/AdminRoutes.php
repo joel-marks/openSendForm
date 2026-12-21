@@ -86,6 +86,8 @@ final class AdminRoutes
                 ->add($auth);
             $group->post('/mail/test', self::handler($container, [MailController::class, 'test']))
                 ->add($auth);
+            $group->post('/mail/check', self::handler($container, [MailController::class, 'checkMailbox']))
+                ->add($auth);
             $group->post('/mail/enable', self::handler($container, [MailController::class, 'enable']))
                 ->add($auth);
             $group->post('/mail/cron-done', self::handler($container, [MailController::class, 'markCronDone']))

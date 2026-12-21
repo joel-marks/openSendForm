@@ -19,8 +19,8 @@
          installer's step label in place of the (absent) tab strip. */ ?>
 <?= appbar(['variant' => 'chrome-only', 'stepLabel' => $stepLabel ?? '']) ?>
 <main class="container">
-    <?php foreach (($flashes ?? []) as $message): ?>
-        <p class="osf-flash osf-flash--error" role="alert"><?= h($message) ?></p>
+    <?php foreach (($flashes ?? []) as $flash): ?>
+        <p class="osf-flash osf-flash--<?= h($flash['type']) ?>" role="<?= $flash['type'] === 'error' ? 'alert' : 'status' ?>"><?= h($flash['message']) ?></p>
     <?php endforeach; ?>
     <?= $content /* already-escaped view output */ ?>
 </main>

@@ -8,6 +8,7 @@ use OpenSendForm\Admin\TemplateRenderer;
 use OpenSendForm\Auth\Csrf;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Config;
+use OpenSendForm\Mail\MailboxChecker;
 use OpenSendForm\Mail\MailerFactory;
 use OpenSendForm\Mail\MailSettingsForm;
 use OpenSendForm\Version;
@@ -287,6 +288,12 @@ final class InstallController
         }
 
         self::session($c)->set(self::S_MAIL, $changes);
+
+        // Advice only, shown on the next step: the mailbox can be made later.
+        /** @var MailboxChecker $checker */
+        $checker = $c->get(MailboxChecker::class);
+        $check = $checker->check(Config::fromValues($changes));
+        self::flash($c, $check->message(), $check->tone());
 
         return self::redirect($response, '/install/scheduled');
     }
@@ -756,17 +763,17 @@ final class InstallController
      * Queue a one-time notice for the next install page, backed by the session
      * (the installer's own tiny flash, independent of the admin Flash service).
      */
-    private static function flash(ContainerInterface $c, string $message): void
+    private static function flash(ContainerInterface $c, string $message, string $type = 'error'): void
     {
         $session = self::session($c);
         $queue = $session->get('install.flash');
         $queue = is_array($queue) ? $queue : [];
-        $queue[] = $message;
+        $queue[] = ['type' => $type, 'message' => $message];
         $session->set('install.flash', $queue);
     }
 
     /**
-     * @return array<int, string>
+     * @return array<int, array{type:string, message:string}>
      */
     private static function flashes(ContainerInterface $c): array
     {

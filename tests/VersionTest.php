@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.4.1 lets the canary through Turnstile. This guards against
+        // 0.4.2 adds the sodium fallback and the mailbox check. This guards against
         // an accidental revert of the version bump.
-        self::assertSame('0.4.1', Version::STRING);
+        self::assertSame('0.4.2', Version::STRING);
     }
 }

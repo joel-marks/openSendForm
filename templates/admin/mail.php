@@ -21,6 +21,7 @@ use function OpenSendForm\Admin\icon;
  * @var array<int, string> $shadowed
  * @var bool   $offerEnable
  * @var string $testRecipient
+ * @var string $serviceAddress The saved From address.
  * @var string $csrf
  * @var string $cronMonitorCmd
  * @var string $cronRetryCmd
@@ -111,6 +112,19 @@ use function OpenSendForm\Admin\icon;
             </form>
         </div>
     <?php endif; ?>
+</section>
+
+<!-- ================= Service mailbox ================= -->
+<section>
+    <h2>Check the From address</h2>
+    <p><small>The hourly self-check sends a test message to
+        <strong><?= h($serviceAddress) ?></strong>, so it must be a real mailbox that
+        accepts mail. This asks your mail server whether it does; no message is
+        sent. It also runs each time you save the settings above.</small></p>
+    <form method="post" action="/admin/mail/check">
+        <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
+        <button type="submit" class="secondary">Check</button>
+    </form>
 </section>
 
 <!-- ================= Scheduled tasks (cron) ================= -->

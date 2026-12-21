@@ -2699,3 +2699,49 @@ and operator-approved.
     release's page. The brief covered only "no check result".
   - The "Back to Status" link on the Upgrade page is gone: the sub-navigation replaces it.
   - A Lucide `database` icon was added to the vendored set.
+
+## 2026-12-21 - GitHub layout widths, sub-nav marker, email footer, update checks (0.5.1)
+- Branch: feature/github-layout-polish (off main).
+- **Task 1, Primer values.** Read from the published npm packages @primer/react 38.50.0,
+  @primer/css 22.3.5 and @primer/primitives 11.10.1. The React and CSS versions of
+  PageLayout agree on every value used:
+
+  | Value | Below 768px | From 768px | From 1012px | Source |
+  | --- | --- | --- | --- | --- |
+  | Breakpoints | - | 48rem | 63.25rem | primitives `dist/css/functional/size/breakpoints.css` (medium, large); css `support/variables/layout.scss` (`$width-md`, `$width-lg`) |
+  | Max content width | 1280px | 1280px | 1280px | react `src/PageLayout/PageLayout.module.css` (`data-width='xlarge'`), the default in `dist/PageLayout/PageLayout.js`; css `layout/container.scss` (`.container-xl`) |
+  | Gutter left and right | 16px | 16px | 24px | react `PageLayout.module.css` (`--spacing-normal`, the default padding); css `layout/page-layout.scss` (`.PageLayout--outerSpacing-normal`) |
+  | Sub-nav width | full, stacked | 256px | 296px | react `PageLayout.module.css` (`--pane-width-medium`), the default width; css `support/variables/layout.scss` (`$sidebar-width` md, lg) |
+  | Sub-nav to content | 16px (rows) | 16px | 24px | react `PageLayout.module.css` (`--spacing-normal`, default columnGap and rowGap); css `page-layout.scss` (`.PageLayout--columnGap-normal`, `--rowGap-normal`) |
+
+  The React source was read from the source map shipped in the package
+  (`dist/PageLayout/PageLayout-12d37225.css.map`). In rem: 80, 1 / 1.5, 16 / 18.5, 1 / 1.5.
+  As in Primer's PageLayout the gutters come on top of the 1280px. Nothing in Primer changes at
+  1280px or 1400px for these values. `.container` is still the one rule for both header
+  rows and the body of every page.
+- **Task 2:** the active sub-nav marker uses `--osf-accent-emphasis`; the tab stays orange.
+- **Task 3:** "Relayed by {host}" and "Powered by openSendForm" in both parts of the email.
+- **Task 4:** checks every 6 hours with If-None-Match, and on opening Updates or Upgrade
+  when the last attempt is 5 minutes old. "Up to date" and "nothing to upgrade" now
+  need a successful answer from the last 5 minutes.
+- **Task 5:** zip 997 KB to 930,268 bytes, by leaving out sodium_compat's post-quantum
+  algorithms (ML-DSA, ML-KEM, X-Wing) and its namespaced aliases. Cap 1.5 MB.
+- **Task 6:** version 0.5.1, README, INSTALL.txt.
+- **Test results:** full PHPUnit suite green - 962 tests, 5822 assertions. Also run on the
+  unpacked zip: 22 pages in Firefox at 14 widths from 320 to 1920px (alignment, widths,
+  gaps, no horizontal scroll); a form submission and the canary through Mailpit;
+  `update:check` against GitHub; and a real release signature checked with PHP's sodium
+  extension off.
+- **Not tested:** a real cPanel host; GitHub's signed-in settings page (it needs an account, so
+  the published packages are the only source).
+- **Deviations / notes:**
+  - **The missing newline in `update:check` could not be reproduced.** Every release since
+    the command was added (0.3.0) writes each line with its own newline, and the live output
+    has them. The likely cause is the terminal or the copy. The text now comes from
+    `UpdateChecker::report()`, with a test for the exact lines.
+  - **GitHub counts 304 answers** for requests without a token (QUESTIONS.md).
+  - The preflight's margin went from 1 MB to 0.5 MB, or the new cap would not have fitted a
+    2M limit (QUESTIONS.md).
+  - The two-factor setup page scrolled sideways on phones, from before this sprint. Fixed
+    under 1e: long inline code now wraps and the six code boxes can shrink.
+  - The sub-nav now stands beside the content from 768px, as on GitHub; before, from 896px.

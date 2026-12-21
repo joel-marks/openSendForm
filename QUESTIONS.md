@@ -578,8 +578,7 @@ would have called differently.
    schema, both for automatic and manual rollback. Otherwise a rollback would throw
    away submissions for no gain. Flag if it should always be restored.
 
-4. **Backups are never pruned.** `var/backups/` keeps a copy per upgrade, including
-   submissions that retention has since removed from the live database. The README
-   says to delete old ones. Should upgrades keep only the last few?
+4. **Resolved in 0.4.1: backups are pruned.** A successful upgrade keeps the 3 most
+   recent database copies in `var/backups/` (`-before-rollback` copies count).
 
 5. **Resolved from U1, item 2:** the check now looks at every newer release.

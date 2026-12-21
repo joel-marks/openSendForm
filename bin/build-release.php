@@ -154,17 +154,33 @@ function osf_build_install_txt(string $version): string
     NOTIFICATION EMAIL
     ------------------
     Each submission arrives as a tidy HTML email with a plain-text version:
-    the submitted fields, then the site and time. Turnstile tokens are never
-    relayed.
+    the submitted fields, then the site and time, and "Sent via openSendForm"
+    with a link to https://opensendform.com. Turnstile tokens are never relayed.
+
+    THE SERVICE MAILBOX
+    -------------------
+    The hourly self-check sends a small message to your From address, so that
+    address must be a real mailbox that accepts mail. openSendForm checks this
+    when you save the email settings, and when you press "Check" on the Email tab.
+
+    To keep the mailbox empty, in cPanel:
+    1. Email Accounts: create the address if it does not exist.
+    2. Email Filters -> Manage Filters -> Create a New Filter, with the rule
+       From / contains / @ and the action Discard Message.
+
+    That filter deletes everything sent to the address. If you also read mail
+    there, use the rule Body / contains / [openSendForm monitor] instead.
 
     NEW VERSIONS
     ------------
     Download releases only from:
         https://github.com/joel-marks/openSendForm/releases
+    Get the file named osf-php-vX.Y.Z.zip. Do not use the "Source code" downloads.
     Each zip is signed: the .sig file beside it is the signature, and SHA256SUMS
     lists checksums. README.md explains how to check them.
 
-    The admin dashboard tells you when a newer version is out. To know that, the
+    The admin dashboard tells you when a newer version is out, and a dot appears
+    beside your name (red for a security update). To know that, the
     monitoring cron job asks GitHub once a day. GitHub sees your server's IP
     address and your openSendForm version, nothing else, and nothing is
     installed automatically. To turn it off, add this line to the list in
@@ -174,15 +190,17 @@ function osf_build_install_txt(string $version): string
 
     UPGRADE (from version 0.4.0 or newer)
     -------------------------------------
-    1. Download the new zip (see NEW VERSIONS above). Do not unzip it.
-    2. Sign in to the admin panel and open Status -> Upgrade openSendForm.
-    3. Fix anything marked "Action needed", choose the zip, enter your password
+    1. Sign in to the admin panel, open the menu under your name and choose
+       Upgrade. Fix anything marked "Action needed".
+    2. Download the file the page names. Do not unzip it.
+    3. Choose the zip, enter your password
        and press "Upload and check". Then press "Upgrade now".
 
     The page checks the signature, pauses your forms for a moment, backs up the
     database to var/backups/, puts the new files in place, updates the database
     and checks the result. If a step fails, the old version is put back for you.
-    Everything in var/ (settings, database) is kept.
+    Everything in var/ (settings, database) is kept. If your host has PHP's sodium
+    extension turned off, a built-in fallback checks the signature instead.
 
     You can go back to the version before from the same page until you upgrade
     again. If the upgrade changed the database, going back also restores the

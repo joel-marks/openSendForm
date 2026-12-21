@@ -72,9 +72,9 @@ contents you deploy.
 **Releases are signed.** Next to the zip you will find `osf-php-vX.Y.Z.zip.sig`,
 an ed25519 signature made by the project's release key, and `SHA256SUMS`. You
 don't need either to install. To check a download, compare its checksum
-(`sha256sum -c SHA256SUMS`), or verify the signature from a source checkout with
-the PHP `sodium` extension, keeping the `.sig` beside the zip. The checkout must
-be of the same version as the zip:
+(`sha256sum -c SHA256SUMS`), or verify the signature from a source checkout,
+keeping the `.sig` beside the zip. That needs the PHP `sodium` extension or a
+`composer install` first. The checkout must be of the same version as the zip:
 
 ```
 php bin/verify-release.php osf-php-vX.Y.Z.zip --require-signature
@@ -139,11 +139,14 @@ know or type an absolute path; you *discover* where things landed.
 From version 0.4.0 on, you upgrade from the admin panel. Coming from 0.3.0 or
 older? Do it once by hand (see *Upgrading by hand*); after that the page is there.
 
-1. **Download** the new `osf-php-vX.Y.Z.zip` from the releases page. Do not unzip
-   it. (Safari unzips downloads by itself: turn that off, or use another browser.)
-2. **Open *Status* → *Upgrade openSendForm***, or press *Upgrade* in the
-   dashboard banner. The page first checks that your hosting is ready and tells
-   you how to fix anything that isn't.
+1. **Open *Upgrade*** from the account menu (your name, top right). A dot beside
+   your name means that an update is waiting: amber for an ordinary one, red for a
+   security update. The page first checks that your hosting is ready and tells you
+   how to fix anything that isn't.
+2. **Download the file the page names,** `osf-php-vX.Y.Z.zip`, with its download
+   button. Do not use the "Source code" downloads on GitHub: they are not
+   installable. Do not unzip the file. (Safari unzips downloads by itself: turn
+   that off, or use another browser.)
 3. **Upload the zip** with your current password, plus a two-factor code if you
    use one. The file is only checked at this point; nothing changes yet.
 4. **Press *Upgrade now*.** You see each step as it happens. You can reload the
@@ -162,6 +165,9 @@ with every file unchanged, that is newer than what you have. Then it:
 If putting the files in place, updating the database or the final check fails,
 the old version is put back for you, and the database too if it had been changed.
 The page then says which step failed.
+
+Checking the signature uses PHP's `sodium` extension. If your host has it turned
+off, openSendForm uses a built-in fallback, so there is nothing to change.
 
 Your settings, database and everything else in `var/` are kept. Files of yours in
 `public/`, such as `.user.ini`, `.well-known/` or a site verification file, move
@@ -235,7 +241,8 @@ Use this from 0.3.0 or older, or when the page says your hosting can't do it.
 When a newer release is out, the admin dashboard shows a banner with *Upgrade*,
 *Download* and *Release notes* links. You can dismiss it, and it stays away until
 the next version. It is red and can't be dismissed if any release newer than yours
-is a security release, even when the newest one isn't. Nothing is
+is a security release, even when the newest one isn't. The dot in the account
+menu follows the same colours and stays until you upgrade. Nothing is
 downloaded or installed for you, and no email is ever sent about updates.
 
 - **When it checks.** At most once a day, as part of the `monitor:run` cron job
@@ -248,7 +255,7 @@ downloaded or installed for you, and no email is ever sent about updates.
   again the next day.
 - **Turning it off.** Set `UPDATE_CHECK_ENABLED` to `false`: add
   `'UPDATE_CHECK_ENABLED' => 'false',` to the list in `var/config.php`, or set
-  it as an environment variable. Nothing is fetched and no banner is shown.
+  it as an environment variable. Nothing is fetched and no banner or dot is shown.
 
 ## Development
 This repo is developed AI-assisted (Claude Code in a devcontainer)
@@ -342,7 +349,8 @@ probe is **dark**: its delivery is addressed to the service's own From/send
 address, never the form's real recipient, so the accepted message lands in your
 own service mailbox (carrying the `[openSendForm monitor]` marker) and reaches
 no one else. The SMTP transaction genuinely happening is the proof the pipeline
-works; nothing about the mail layer is faked. The synthetic submission is
+works; nothing about the mail layer is faked. That address must therefore be a
+real mailbox (see *The service mailbox* below). The synthetic submission is
 flagged (excluded from dashboard stats and the default submissions list - see
 the "synthetic" filter) and auto-purged after a couple of days. On an ok→fail
 or fail→ok transition of the canary it emails one alert (to
@@ -352,6 +360,10 @@ The canary also works on a form with Turnstile. It cannot solve the challenge, s
 it signs its submission with your server's `MONITOR_SECRET`. That signature works
 once, for that form, for 2 minutes, and skips only the Turnstile check; every
 other check still applies.
+
+When the canary's message can't be sent, the alert, the *Status* tab,
+`monitor:run` and `monitor:status` all say why, for example that the service
+address was rejected.
 
 **Passive per-form observation.** Every other form is covered by its real
 traffic, with no synthetic submissions sent on its behalf. A real submission
@@ -384,6 +396,25 @@ form's last real delivery outcome. The base URL, secret, retention, canary
 form, send timeout and alert recipient are all configurable via `MONITOR_*`
 settings (env or config file); the secret is generated and written back
 automatically on first run.
+
+### The service mailbox
+
+The canary sends its message to your **From address**, so that address must be a
+real mailbox that accepts mail. If it isn't, the mail server rejects the message
+and the canary reports a failure. openSendForm checks this when you save the email
+settings (in the installer too) and when you press *Check* on the *Email* tab. The
+check asks the mail server and stops there; no message is sent. A server that
+passes mail on to another one may accept any address, so an OK there is no proof.
+
+One small message an hour adds up. To keep the mailbox empty in cPanel:
+
+1. **Email Accounts** → *Create* the address, if it doesn't exist yet.
+2. **Email Filters** → *Manage Filters* for that address → *Create a New Filter*.
+3. Rule: *From* / *contains* / `@`. Action: *Discard Message*. Save.
+
+**That filter deletes everything sent to the address.** If you also read mail
+there, use the rule *Body* / *contains* / `[openSendForm monitor]` instead, which
+removes only the canary's messages.
 
 ## Cloudflare Turnstile (optional, per form)
 
@@ -420,8 +451,9 @@ token is invalid rejects it.
 Each submission arrives as an HTML email with a plain-text alternative: a
 "New message from {form name}" heading, a table of fields in the order they
 were submitted, a reply hint when an `email` field is present, and a small
-footer with the site, the time (UTC) and, when Turnstile verified the
-submission, a spam check line. Turnstile tokens are never relayed.
+footer with the site, the time (UTC), a spam check line when Turnstile verified
+the submission, and "Sent via openSendForm" with a plain link to
+https://opensendform.com (no tracking). Turnstile tokens are never relayed.
 
 ## Admin panel
 
@@ -448,7 +480,7 @@ top header bar (no sidebar); on narrow screens the links simply wrap.
   *Retry all due now* runs the whole due queue. The fields a visitor typed
   are never displayed (that content is the in-flight delivery payload; see
   the storage note above).
-- **Upgrade** (`/admin/upgrade`, linked from *Status*) - upload a new release and
+- **Upgrade** (`/admin/upgrade`, in the account menu) - upload a new release and
   install it, or go back to the previous version. See *Upgrading* above.
 - **Email** (`/admin/mail`) - the mail-setup wizard: SMTP settings, a test
   send, and an SPF/DKIM/DMARC deliverability checker (see *Setting up email*
@@ -586,7 +618,7 @@ already outranks the admin panel).
 ## Setting up email
 
 Open **Email** in the admin nav (`/admin/mail`) to turn a fresh install from
-"saving submissions" into "emailing them to you". The page has three parts and
+"saving submissions" into "emailing them to you". The page has these parts and
 you can come back to it any time.
 
 1. **Sending account (SMTP).** Enter the host, port, encryption, username and
@@ -597,6 +629,8 @@ you can come back to it any time.
    recipients will see, and the **Send emails for new submissions** switch.
    Settings are written to `var/config.php`; a server environment variable, if
    set, still overrides a saved value, and the page tells you when one does.
+   Saving also checks that the From address accepts mail, because the hourly
+   self-check needs it to; *Check* repeats that (see *The service mailbox*).
 2. **Send a test email.** This sends one message through your *saved* settings
    (defaulting to your own address). The email arriving is the proof it works -
    if it does and sending is still off, one click turns it on.
@@ -828,6 +862,12 @@ get an email when something changed: the canary started failing or recovered, a
 form's delivery state changed, or the retry sweep actually re-sent something. A
 problem that lasts is reported once, not on every run (from version 0.4.1). If you
 set up cron before this change, re-copy the commands from the *Email* tab.
+
+**"The service address ... rejected the check message"?** Your From address is not
+a mailbox that accepts mail. Create it as described under *The service mailbox*.
+
+**"This is GitHub's 'Source code' download" on the Upgrade page?** Download
+`osf-php-vX.Y.Z.zip` from the same release instead.
 
 **A visitor sees "Your message was not sent" and a 405 error?** The browser
 opened the submit URL as a page instead of posting the form. Check that the form

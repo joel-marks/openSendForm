@@ -56,7 +56,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   `public/.htaccess` are carried over.
 - The database backup is restored only when the upgrade changed the schema; the
   replaced database is kept as `var/backups/*-before-rollback.sqlite`.
-- Cleanup keeps the 3 newest database copies. Only the migrate step migrates in a web request.
+- Cleanup keeps the 3 newest database copies.
 - `Update\Maintenance`: `var/maintenance`, expires after 15 minutes. Sign-in and the
   upgrade pages stay open; cron jobs exit 0 quietly.
 
@@ -95,10 +95,8 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   (all escaping happens there). `MailerInterface::send` takes an optional
   `$htmlBody`; alert and test emails stay plain text.
 - Turnstile widget fields are never stored or emailed.
-- "Spam check: passed" needs a VALID verify (not fail-open), kept for retries in a
-  server-set `_osf_turnstile_verified` content key.
-- The footer ends with "Relayed by {host}" (`Config::hostName()`, from MONITOR_BASE_URL;
-  left out when that is no usable URL) and "Powered by openSendForm" with a link.
+- "Spam check: passed" needs a VALID verify (not fail-open).
+- The footer names the host (from MONITOR_BASE_URL) and links openSendForm.
 
 ## Monitoring — zero-noise dark canary
 **Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run`
@@ -127,10 +125,8 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   `/admin/{section}/{slug}`; routes and menu are built from it (`_subnav.php`).
 - `AdminRoutes::MOVED`: the 301s (GET only, no-store, query string kept).
 - 8-step installer. A Status page runs only its own `StatusReport` method.
-- Layout: `--osf-layout-*` and `--osf-subnav-width` in tokens.css are Primer's values
-  (sources in HISTORY, 0.5.1). One `.container` rule sizes both header rows and the body:
-  80rem of content plus gutters of 1rem, 1.5rem from 63.25rem. The sub-nav is 16rem from
-  48rem and 18.5rem from 63.25rem, stacked below 48rem.
+- Layout: Primer's values in tokens.css (sources in HISTORY, 0.5.1); one `.container` rule sizes
+  header and body. The sub-nav stacks below 48rem.
 - Colours only in `public/assets/tokens.css` (DesignSystemTest; email template exempt).
 - One send in-request, then always success (skipped when MAIL_ENABLED is off or SMTP_HOST
   empty). `retryDue` re-attempts due rows, up to 'dead' at MAIL_MAX_ATTEMPTS.
@@ -164,7 +160,6 @@ PHPMailer translations and sodium_compat's post-quantum and namespaced code.
 ## Open items
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
-- QUESTIONS.md: U2 items (MySQL, what the swap moves, when the database is restored)
-  and three open U1 items (security release names, back link, tests before release).
+- QUESTIONS.md, U1 and U2: MySQL, what the swap moves, release names, tests before release.
 - QUESTIONS.md, 0.5.2: no rate limit on re-authentication; double clicks without JavaScript.
 - QUESTIONS.md, 0.5.1: update checks and GitHub's rate limit, zips over 1 MB.

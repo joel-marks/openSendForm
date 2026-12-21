@@ -515,3 +515,21 @@ would have called differently.
    lookup may miss. Limits are documented in a comment on
    `DeliverabilityChecker::organizationalDomain()`. Flag if a vendored PSL is
    later wanted for completeness.
+
+## Notification email sprint (fix/email-layout-turnstile-strip) - non-blocking
+
+1. **Spam-check verdict storage.** Retried emails need to know Turnstile
+   verified the submission. It is kept as a server-set
+   `_osf_turnstile_verified` key inside the stored content JSON (unforgeable:
+   all `_osf_*` input is stripped; cleared with the content). The alternative,
+   a new column, would break storing on upgraded installs until
+   `bin/osf migrate` was run. Flag if a column is preferred.
+
+2. **Widget fields as token.** "Consumed by the verification stage" was read as:
+   `cf-turnstile-response` / `g-recaptcha-response` are accepted as the token
+   when `_osf_cf` is absent (still verified with Cloudflare). Flag if they
+   should be discarded only.
+
+3. **Existing em dashes in INSTALL.txt.** `bin/build-release.php` already had
+   em dashes in the generated INSTALL.txt (against the copy rule, and not
+   covered by NoEmDashTest). Left untouched as out of scope.

@@ -1,16 +1,16 @@
 # openSendForm — current state
 
-Last updated: 2026-10-20 (fix/version-bump-0-2-1, Claude Code)
+Last updated: 2026-12-21 (fix/email-layout-turnstile-strip, Claude Code)
 
 ## Status
-The service is end-to-end and release-ready as **v0.2.1**. A versioned v1 API
+The service is end-to-end and release-ready as **v0.2.2**. A versioned v1 API
 drives an ordered validation/abuse pipeline; passing submissions are stored and
 relayed by authenticated SMTP (in-request send + operator retry sweep). Full
 admin panel (auth, 2FA, forms/submissions CRUD, Email + Deliverability + Status
 tabs, an 8-step browser installer), a client-site embed with a no-JS fallback,
 dev tooling, migrations, guarded deletion, release packaging, **zero-noise
 monitoring + alerting**, and a defence-in-depth hardening layer are all built
-and green. Suite: **689 tests**. CI runs tests + a package build/verify on
+and green. Suite: **700 tests**. CI runs tests + a package build/verify on
 every PR/push.
 
 ## Product definition
@@ -47,7 +47,22 @@ method/body size -> field hygiene -> form lookup by URL key -> origin allowlist
 -> email (bounded MX/A) -> store -> delivery (terminal, always succeeds). Locked
 by SubmitPipelineOrderTest. Synthetic marking rides on the store stage only.
 
-## Monitoring — zero-noise dark canary (this sprint)
+## Notification email (this sprint)
+- Multipart HTML + plain text. `Mail\MessageBuilder` prepares one view of the
+  data for both parts; HTML comes from `templates/email/notification.php`
+  (all escaping happens there). `MailerInterface::send` takes an optional
+  `$htmlBody`; alert and test emails stay plain text.
+- That template is the ONE approved hex-colour exception to tokens.css
+  (exempted by path in DesignSystemTest).
+- Turnstile widget fields (`cf-turnstile-response`, `g-recaptcha-response`)
+  are never stored or emailed; either also serves as the token if `_osf_cf`
+  is absent. Older stored rows are filtered at render time.
+- "Spam check: passed" needs a VALID verify (not fail-open). It is carried to
+  retries by a server-set `_osf_turnstile_verified` key in the stored content
+  JSON (no migration).
+- Subject unchanged: `New form submission: {form name}`.
+
+## Monitoring — zero-noise dark canary
 **Doctrine: a HEALTHY system sends ZERO email, ever.** Any monitor-origin mail
 means "act now". `bin/osf monitor:run` (hourly cron) does two things:
 - **Dark canary.** One active form is exercised end to end against the REAL
@@ -73,7 +88,7 @@ means "act now". `bin/osf monitor:run` (hourly cron) does two things:
   `MONITOR_RETENTION_DAYS`, `MONITOR_SEND_TIMEOUT_SECONDS`, `MONITOR_ALERT_EMAIL`,
   `MONITOR_BASE_URL`.
 
-## Deliverability (this sprint: DMARC fallback)
+## Deliverability (DMARC fallback)
 `DeliverabilityChecker` checks SPF/DKIM/DMARC via the injected `DnsResolver`.
 DMARC now implements the RFC 7489 organizational-domain fallback: if
 `_dmarc.<from-domain>` is absent it also looks up `_dmarc.<org domain>` and
@@ -91,7 +106,7 @@ cron detection, per-form last real delivery outcome**, cron setup).
 
 ## Installer / admin UI
 8-step browser installer; one `.osf-appbar` header component; component-owned
-vertical rhythm. **This sprint:** the top-right "Skip" on the Email-sending and
+vertical rhythm. The top-right "Skip" on the Email-sending and
 Scheduled-tasks steps is a real secondary button (same component as Continue;
 primary stays accent-filled), wired to its form via the HTML `form=` attribute;
 Bot-protection keeps its bottom-row "Skip and complete" exception.
@@ -109,7 +124,7 @@ forbids hardcoded colour outside it (named colours too - even in comments).
 Nav tabs: Dashboard, Forms, Submissions, Email, Deliverability, Admins, Status.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.2.1). Zip's
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.2.2). Zip's
 single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
 stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
 

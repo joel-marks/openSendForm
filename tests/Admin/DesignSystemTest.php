@@ -349,6 +349,8 @@ final class DesignSystemTest extends TestCase
         self::assertStringContainsString('max-width: calc(var(--osf-layout-max) + 2 * var(--osf-layout-gutter));', $m[1][0]);
         self::assertStringContainsString('padding: 0 var(--osf-layout-gutter);', $m[1][0]);
         self::assertDoesNotMatchRegularExpression('/font-size:\s*[\d.]+px/', $css);
+        // The two-factor setup address used to scroll the whole page sideways on phones.
+        self::assertMatchesRegularExpression('/^code \{[^}]*overflow-wrap: break-word;/m', $css);
     }
 
     // --- Tab bar: architect-supplied active-tab orange ---------------------

@@ -81,6 +81,7 @@ code {
     border: 1px solid var(--osf-border-muted);
     border-radius: var(--osf-radius);
     padding: 0.1rem var(--osf-space-1);
+    overflow-wrap: break-word;   /* long addresses never widen the page */
 }
 
 pre {
@@ -1107,6 +1108,7 @@ input[type="checkbox"].osf-switch:focus-visible {
 
 .osf-code-boxes input {
     width: 3rem;
+    min-width: 0;   /* shrink to fit the narrowest phones */
     text-align: center;
     font-size: 1.4rem;
     padding: var(--osf-space-2) 0;

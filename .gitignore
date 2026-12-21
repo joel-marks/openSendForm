@@ -13,6 +13,9 @@
 .env
 .env.*
 
+# Release-signing secret key (belongs in the maintainer's home folder)
+*.key
+
 # Databases
 *.sqlite
 *.sqlite3

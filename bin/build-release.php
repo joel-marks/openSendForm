@@ -60,6 +60,8 @@ function osf_build_exclusions(): array
         'bin/build-release.php',
         'bin/verify-release.php',
         'bin/release_lib.php',
+        'bin/release-keygen.php',
+        'bin/sign-release.php',
     ];
 }
 

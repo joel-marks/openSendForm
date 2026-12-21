@@ -140,7 +140,9 @@ function osf_build_install_txt(string $version): string
        mail - an email from one of these jobs then means something needs
        attention. Monitoring is zero-noise: when every form is healthy it sends
        no mail at all, and its hourly check never emails the people who submit
-       your forms. Hourly is the recommended schedule; a lower-powered shared
+       your forms. A problem that lasts is reported once, when it starts, and
+       once more when it is over. The check also works on forms that use
+       Turnstile. Hourly is the recommended schedule; a lower-powered shared
        host can run the monitoring job less often (every few hours) by choosing
        a different schedule - each run does a single quick check.
 
@@ -185,6 +187,9 @@ function osf_build_install_txt(string $version): string
     You can go back to the version before from the same page until you upgrade
     again. If the upgrade changed the database, going back also restores the
     backup made just before it, so submissions received since then are lost.
+
+    Backups contain your submissions. After a successful upgrade only the 3 most
+    recent ones in var/backups/ are kept; older ones are deleted.
 
     MySQL: the database is NOT backed up for you. Make a backup in cPanel first.
     Rolling back restores the app but not the database.

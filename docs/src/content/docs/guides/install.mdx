@@ -1,0 +1,399 @@
+---
+title: Install on cPanel shared hosting
+description: Install openSendForm on cPanel shared hosting with File Manager and your browser, then send your first test submission.
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+At the end you will have openSendForm running at its own address, such as `https://forms.example.com`. You will also have one working form that sends its submissions to your inbox.
+
+You do not need the command line. In the examples, replace `example.com` with your own domain.
+
+Hosting companies can rename, move or hide some cPanel tools. If you cannot find one, search in cPanel or ask your host.
+
+## Before you start
+
+Check that you have:
+
+- **A domain on your hosting account,** and permission to add a subdomain to it.
+- **PHP 8.1 or newer** on your hosting.
+- **The PHP extensions** `pdo_sqlite`, `openssl`, `mbstring` and `curl`. Also `zip`, for upgrading from the admin panel later.
+- **HTTPS.** Most hosts provide free certificates.
+- **A real mailbox to send from,** such as `forms@example.com`. You create it in cPanel under **Email Accounts**, with the **Create** button. Write down its password.
+
+### Use a subdomain, not a subfolder
+
+openSendForm needs its own domain or subdomain. It does not work in a subfolder of a website, such as `example.com/forms`.
+
+A subdomain is the simplest choice. This guide uses `forms.example.com`. One installation can handle the forms on all your websites.
+
+## Step 1: Download openSendForm
+
+1. Open the [latest release](https://github.com/joel-marks/openSendForm/releases/latest) on GitHub.
+2. Under **Assets**, download the file named `osf-php-vX.Y.Z.zip`. The version number replaces `X.Y.Z`.
+3. Keep the file as a zip. Safari can unzip downloads by itself. If it does, use another browser.
+
+Do not use the **Source code** links. Those files leave out parts that the app needs, and the site only shows an error.
+
+**Result:** you have one zip file on your computer.
+
+## Step 2: Create the subdomain
+
+Each subdomain has a **document root**. That is the folder whose files visitors can open.
+
+1. In cPanel, open **Domains**.
+2. Click **Create a New Domain**.
+3. If you are asked for a type, select **Registered Domain**.
+4. In **Domain**, enter `forms.example.com`.
+5. Clear **Share document root with "example.com"**.
+6. In **Document Root (File System Location)**, enter `osf-php/public`.
+7. Click **Submit**.
+8. In the list of domains, find your subdomain and read its **Document Root**. Write it down.
+
+**Result:** the document root ends in `osf-php/public`. It is one of these:
+
+| Document Root | Upload the zip to |
+| --- | --- |
+| `/osf-php/public` | your home directory |
+| `/public_html/osf-php/public` | `public_html` |
+
+Many hosts only allow folders inside `public_html`. Both work.
+
+**Why it must end in `public`:** only that folder is meant for visitors. Your settings, submissions and email password are stored beside it, in `var`. If the document root were `osf-php`, those folders would be part of the website.
+
+## Step 3: Upload and extract
+
+The zip contains one folder, `osf-php`. It must end up exactly where the document root expects it.
+
+1. In cPanel, open **File Manager**.
+2. Go to the folder from the table in step 2: your home directory or `public_html`. You may see an `osf-php` folder there already. That is fine.
+3. Click **Upload** and choose the zip file.
+4. When the upload is finished, go back to the same folder and reload the list.
+5. Select the zip file and click **Extract**.
+6. Extract it into the same folder, not into `osf-php`.
+7. Open the `osf-php` folder and compare it with the layout below.
+8. Delete the zip file from the server.
+
+<FileTree>
+
+- osf-php
+  - bin/
+  - migrations/
+  - **public/** the document root points here
+    - assets/
+    - embed/
+    - index.php
+    - .htaccess hidden file
+  - src/
+  - templates/
+  - var/ your settings and data
+  - vendor/
+  - INSTALL.txt
+  - LICENSE
+  - README.md
+  - ...
+
+</FileTree>
+
+To see `.htaccess`, click **Settings** in File Manager and select **Show Hidden Files (dotfiles)**.
+
+**Result:** `public` is directly inside `osf-php`. If you see `osf-php/osf-php`, move the contents of the inner folder up one level.
+
+:::danger[If osf-php is inside public_html]
+Then your main website could reach the private folders too. openSendForm blocks this with `.htaccess` files. Check that your host obeys them **before you go on**. Open this address, with your main domain:
+
+`https://example.com/osf-php/migrations/001_create_schema_migrations.sql`
+
+You must get **Forbidden** or another error. If you see text that contains `CREATE TABLE`, stop. Your private files would be public. Ask your host to put the document root outside `public_html`.
+:::
+
+## Step 4: Set the PHP version and extensions
+
+1. In cPanel, open **MultiPHP Manager**.
+2. Select the checkbox beside `forms.example.com`.
+3. In the **PHP Version** menu, choose 8.1 or newer.
+4. Click **Apply**.
+
+**Result:** the list shows the new version beside your subdomain.
+
+Some hosts have **Select PHP Version** instead. Choose the version there, and tick the extensions `pdo_sqlite`, `openssl`, `mbstring`, `curl` and `zip` under **Extensions**.
+
+If you have no list of extensions, continue. The common ones are usually on, and the installer checks most of them. It does not check `mbstring`. If you are unsure, ask your host. Without it, submissions are saved but not emailed.
+
+If you extract the zip again later, repeat this step. cPanel can store the PHP version in a file that the zip replaces.
+
+## Step 5: Check that HTTPS works
+
+Do this before you open the installer, because you will type passwords there.
+
+1. In cPanel, open **SSL/TLS Status**.
+2. Find `forms.example.com`. It needs a valid certificate. If there is none and cPanel offers to run AutoSSL, do that and wait a few minutes.
+3. Open `https://forms.example.com/embed/osf.js` in your browser.
+
+**Result:** you see a page of JavaScript code and no security warning. This also shows that the document root is right.
+
+A new subdomain does not always work at once. If the address is not found, wait and try again. It can take from minutes to a day or two.
+
+## Step 6: Run the installer
+
+:::caution
+Until setup is finished, anyone who opens the address can run it. Go through all the steps in one sitting.
+:::
+
+Open `https://forms.example.com`. Check that the address starts with `https://`. You are sent to the first of seven steps.
+
+### 1. Setup
+
+This page only explains what will happen.
+
+1. Press **Get started**.
+
+### 2. Hosting check
+
+The installer checks your PHP version, extensions, folders and HTTPS.
+
+1. Look for **Action needed**. You must fix those before you can continue. The page says how.
+2. Read any **Heads up**. You can continue with these, but fix **Secure connection (HTTPS)** first if it is listed.
+3. Press **Continue**.
+
+**Result:** nothing says **Action needed**. A **Heads up** for MySQL is fine.
+
+### 3. Database
+
+1. Leave **Built-in database (SQLite)** selected. There is nothing to create.
+2. Press **Test and continue**.
+
+Do not choose MySQL. It does not work in the current version.
+
+**Result:** you go straight to the next step.
+
+### 4. Administrator account
+
+This is the account you sign in with.
+
+1. Enter your name in **Account name**.
+2. Enter your **Email address**.
+3. Enter a **Password** of at least 12 characters, and repeat it in **Confirm password**.
+4. Press **Continue**.
+
+**Result:** the page **Set up email sending** opens.
+
+### 5. Email sending
+
+openSendForm sends email through your mailbox, like an email program does. The details are in cPanel.
+
+1. In another tab, open **Email Accounts** in cPanel.
+2. Click **Connect Devices** beside the mailbox you send from.
+3. Find **Secure SSL/TLS Settings**.
+4. Fill in the installer from that list:
+
+   | In the installer | From cPanel |
+   | --- | --- |
+   | **Username** | **Username**, the full email address |
+   | **Password** | the mailbox's password |
+   | **SMTP host** | **Outgoing Server** |
+   | **Encryption** | **SSL/TLS - port 465** |
+   | **Port** | the **SMTP Port**, normally 465 |
+
+5. In **From address**, enter the mailbox's own address.
+6. In **From name**, enter the name that people see, such as `Example website forms`.
+7. In **Send a test to (optional)**, enter an address at another provider. A test to your own server can succeed even when mail to others does not.
+8. Press **Send test email**.
+9. Check that inbox, and the spam folder.
+10. Press **Save and continue**.
+
+**Result:** the installer says "Test email sent to", followed by the address, and the email arrives. After you save, it also tells you whether the mail server accepts mail for your From address.
+
+**Can you skip it?** Yes, with **Skip**. Submissions are then saved but not emailed. You can do it later under **Email > Settings**.
+
+### 6. Scheduled tasks
+
+The page shows two commands. Keep it open and do [step 7](#step-7-add-the-scheduled-tasks) now. Then press **I've set these up**.
+
+**Can you skip it?** Yes, with **Skip**. The dashboard reminds you, and you find the commands later under **Email > Settings**.
+
+### 7. Bot protection
+
+There is nothing to fill in. It tells you about Cloudflare Turnstile, an optional extra spam check.
+
+1. Press **Finish setup**. **Skip and complete** does the same.
+
+**Result:** you see **openSendForm is installed**, with a list of what is set up. The installer is now locked.
+
+## Step 7: Add the scheduled tasks
+
+Two small jobs run in the background. One checks that your forms work, and emails you if something breaks. The other sends emails again that failed the first time.
+
+The installer gives you both commands with the right paths filled in. They look like this:
+
+```text
+/usr/local/bin/php /home/username/osf-php/bin/osf monitor:run --quiet
+/usr/local/bin/php /home/username/osf-php/bin/osf mail:retry --quiet
+```
+
+Always copy your own. Yours have other paths.
+
+1. In cPanel, open **Cron Jobs**.
+2. Under **Add New Cron Job**, open **Common Settings** and choose **Once Per Hour (0 * * * *)**.
+3. Paste the first command into **Command**.
+4. Check the [PHP path](#find-the-php-path) at the start of the command.
+5. Click **Add New Cron Job**.
+6. Add the second command in the same way, but change **Minute** from `0` to `5`. Then the two do not run at the same moment.
+
+**Result:** both jobs are listed under **Current Cron Jobs**. Within about an hour, **Status > Monitoring** in the admin panel shows **Last canary run** and **Passed**.
+
+Once an hour is right for most sites. On a slow host, you can run the first job every few hours instead.
+
+The hourly check sends a small message to your From address. If you only use that mailbox for sending, you will want to empty it now and then.
+
+### Find the PHP path
+
+The first part of each command is the path to PHP. The installer fills in the one that your website uses, but that is not always right for cron jobs.
+
+- If it ends in `/php`, try it as it is.
+- If it ends in something else, such as `php-fpm`, `php-cgi` or `lsphp`, replace that whole path with `/usr/local/bin/php`.
+- If that does not work either, look for a PHP example on the **Cron Jobs** page, or ask your host for "the path to the PHP 8.1 (or newer) command line".
+
+If a path is wrong, the job fails and **Status > Monitoring** still says "The hourly canary has not run yet." cPanel can also email you the error, if you enter your address under **Cron Email**.
+
+## Step 8: Check that it works
+
+### Sign in
+
+1. Press **Go to your dashboard**, or open `https://forms.example.com/admin/login`.
+2. Enter the email address and password from the installer, and press **Sign in**.
+
+**Result:** you see the **Dashboard**.
+
+### Create a form
+
+1. Open **Forms** and press **New form**.
+2. Enter a **Name**, such as `Contact`.
+3. In **Recipient email**, enter the address that should get the messages.
+4. In **Allowed origins (one per line)**, enter the address of the website that will show the form, such as `https://www.example.com`. Do not add a page name. If your site also works without `www`, add `https://example.com` on its own line.
+5. Press **Create form**.
+
+**Result:** the form's page opens, with **Embed code** at the bottom.
+
+### Put it on your website
+
+1. Press **Copy embed code**.
+2. Paste the code into the HTML of a page on your website, where the form should be.
+3. Upload the page.
+
+Keep the `<form>` tag and the `<script>` line as they are. You can change the fields between them.
+
+### Send a test
+
+1. Open the page on your website. Use its public address, not the file on your computer.
+2. Wait a few seconds. A form that is sent within three seconds is treated as spam.
+3. Fill in the form with a real email address and press **Send**.
+4. Check the recipient's inbox, and the spam folder.
+
+**Result:** the page says **Message sent**, and an email arrives with the subject "New form submission: Contact". In the admin panel, **Submissions** shows the message as **sent**.
+
+You are done.
+
+### Recommended: turn on two-factor sign-in
+
+The installer does not ask for this. It protects your account if somebody learns your password.
+
+1. On the **Dashboard**, open **Set up two-factor authentication**.
+2. Scan the QR code with an authenticator app on your phone.
+3. Enter the 6-digit code and press **Enable two-factor authentication**.
+4. Save the ten recovery codes with **Copy all** or **Download (.txt)**. They are shown only once. You need one if you lose your phone.
+
+## If something goes wrong
+
+### You see a list of files, or a 404 error on /install
+
+**Cause:** the document root is one level too high, or `public/.htaccess` is missing.
+
+**Fix:**
+
+1. Open **Domains** in cPanel. The document root must end in `osf-php/public`. If it does not, click **Manage**, correct it and click **Update**.
+2. Check that `.htaccess` is in the `public` folder. If it is missing, [extract the zip again](#step-3-upload-and-extract).
+
+### You see a 500 error or an empty page
+
+**Cause:** PHP stopped before it could show a page. The reason is in the error log. In File Manager, look for `logs/php.error.log` in your home directory, or for **Errors** in cPanel.
+
+| The log says | Fix |
+| --- | --- |
+| `Your Composer dependencies require a PHP version` | Choose PHP 8.1 or newer in [step 4](#step-4-set-the-php-version-and-extensions) |
+| `could not find driver` | Turn on the `pdo_sqlite` extension, or ask your host to |
+| `unable to open database file` | The `var/data` folder has the wrong permissions. See below |
+| `vendor/autoload.php` | Files are missing. Use the right zip from [step 1](#step-1-download-opensendform) and extract it again |
+
+### "The folder must be writable", or wrong permissions
+
+**Cause:** some hosts change the permissions when they extract a zip.
+
+**Fix:**
+
+1. In File Manager, select the `var` folder and click **Permissions**.
+2. Set it to `0755`.
+3. Do the same for `var/data`.
+4. Reload the page.
+
+All folders should be `0755` and all files `0644`. Never use `0777`.
+
+### The hosting check says an extension is missing
+
+**Cause:** the extension is turned off for your PHP version.
+
+**Fix:** tick it under **Select PHP Version > Extensions**. If you do not have that tool, ask your host to turn it on. Then reload the page. `pdo_mysql` is not needed.
+
+### Your host does not let you change the document root
+
+**Symptom:** there is no field for the document root, or it cannot end in `osf-php/public`.
+
+**Cause:** the host has turned it off. cPanel also never lets you change it for the main domain of your account.
+
+**Fix:** use a subdomain, not the main domain. If the field is still missing, ask your host: "Please set the document root of forms.example.com to osf-php/public." Do not move the files around instead. The app does not work without this.
+
+### The installer stopped part-way
+
+**Symptom:** you closed the browser, or see "Your session expired. Please try again."
+
+**Cause:** the installer only remembers your answers for a while, and saves the settings at the end.
+
+**Fix:**
+
+1. Open `https://forms.example.com` again and start from the first step.
+2. If you see "An administrator with that email address already exists.", your account was made the first time. In File Manager, delete `opensendform.sqlite` in `var/data`, and start again.
+
+Only delete that file before your **first** setup is finished. Later, it contains your forms and submissions.
+
+### The test email could not be sent
+
+**Cause:** one of the email settings is wrong. The rest of the message says more.
+
+**Fix:**
+
+1. Compare every field with **Connect Devices** in cPanel.
+2. Check that the username is the full email address.
+3. Type the password again. It is the mailbox's password, not your cPanel password.
+
+### The website says "Message sent", but no email arrives
+
+Open **Submissions** in the admin panel and look at the newest line.
+
+| What you see | Cause and fix |
+| --- | --- |
+| Nothing new | The form was sent within three seconds. Wait a little and try again |
+| **received** | Sending is off, or PHP lacks `mbstring`. Turn on **Send emails for new submissions** under **Email > Settings**, and check the extension |
+| **failed** or **dead** | The mail server refused it. Read **Last error**, fix the settings, then retry it from the same page |
+| **sent** | Your mail server accepted it. Look in the spam folder, then open **Email > Deliverability** and follow the advice there |
+
+### The website says "Could not reach the server"
+
+**Cause:** usually, the website's address is not among the form's allowed origins.
+
+**Fix:** compare the address bar with **Allowed origins (one per line)**. `https://example.com` and `https://www.example.com` are different.
+
+## What next
+
+- [Add Cloudflare Turnstile](/guides/turnstile/) if you get spam.
+- [Test forms locally](/guides/local-testing/) while you build a website.
+- [Reinstall openSendForm](/guides/reinstall/) if you ever need to start again.

@@ -303,6 +303,21 @@ and need a running app with a throwaway admin; point them at a scratch
 database rather than your own data. `2fa-double-submit.mjs` needs the server
 started with higher sign-in limits; the command is at the top of the script.
 
+### The website (docs/)
+
+The site at https://opensendform.com, with the user guides, is built from `docs/`
+with Astro Starlight. It is not part of the release zip. To run it locally:
+
+```
+cd docs
+npm ci
+npm run dev       # http://localhost:4321, updates as you edit
+```
+
+Search only works in the built site: `npm run build`, then `npm run preview`.
+`npm run check` looks for broken links and third-party requests in the build.
+Changes on `main` are published automatically.
+
 ### End-to-end local test (submission → email)
 
 Drive a real submission all the way to a captured email. Point SMTP at

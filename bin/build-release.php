@@ -63,6 +63,8 @@ function osf_build_exclusions(): array
         'package.json',
         'package-lock.json',
         'node_modules',
+        // The website (opensendform.com), published from this repo by docs.yml.
+        'docs',
         // The build tooling itself is dev-only (needs git + composer) and has
         // no purpose inside a shipped release, so it prunes itself out.
         'bin/build-release.php',

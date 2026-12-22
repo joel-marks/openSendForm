@@ -65,12 +65,34 @@ function osf_verify_exclusions(): array
         'package.json',
         'package-lock.json',
         'node_modules',
+        'docs',
         'bin/build-release.php',
         'bin/verify-release.php',
         'bin/release_lib.php',
         'bin/release-keygen.php',
         'bin/sign-release.php',
     ];
+}
+
+/**
+ * Node tooling anywhere in the release, not only at the top: production has none.
+ *
+ * @return array<int, string> Problems, empty when all is well.
+ */
+function osf_verify_no_node_tooling(string $root): array
+{
+    $problems = [];
+    $tree = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::SELF_FIRST
+    );
+    foreach ($tree as $path => $entry) {
+        if (in_array($entry->getFilename(), ['node_modules', 'package.json'], true)) {
+            $problems[] = 'Node tooling present: ' . substr((string) $path, strlen($root) + 1);
+        }
+    }
+
+    return $problems;
 }
 
 /**
@@ -268,6 +290,10 @@ function osf_verify_main(array $argv): int
             if (file_exists($root . '/' . $rel)) {
                 $failures[] = "excluded path present: {$rel}";
             }
+        }
+
+        foreach (osf_verify_no_node_tooling($root) as $problem) {
+            $failures[] = $problem;
         }
 
         // 2. Required paths present.

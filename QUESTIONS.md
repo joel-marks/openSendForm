@@ -673,3 +673,68 @@ would have called differently.
    one go** (TOTP codes are single use and the engines share a 30 second window). Each engine
    passes alone. Left unchanged.
 
+
+## Docs site foundation (feature/docs-site-foundation, 2026-12-22)
+
+App behaviour found while checking the guides. Nothing in the app was changed.
+
+1. **A wrong Turnstile secret key silently turns the check off.** Cloudflare answers an
+   invalid secret with HTTP 400 and `{"success":false,"error-codes":["invalid-input-secret"]}`
+   (seen on 2026-12-22). `CurlTurnstileVerifier` maps every non-2xx answer to UNAVAILABLE, so
+   the submission is let through with no warning in the admin panel. The fail-open rule is meant
+   for outages. The guide tells people to look for "Spam check: passed" in the email. Suggested:
+   treat `invalid-input-secret` as a configuration error and show it on the form or Status page.
+2. **Without PHP's `curl`, a Turnstile form crashes.** The hosting check marks a
+   missing `curl` as "Heads up" and says openSendForm still works, but the verifier calls
+   `curl_init()` without checking that it exists. Confirmed: every submission gets a 500.
+3. **`mbstring` is needed but not checked.** The dashboard, submissions page and mail code call
+   `mb_*` functions, and no polyfill ships. The installer's hosting check does not test for it.
+   Confirmed: without it, submissions answer `{"ok":true}` but stay "received" and are never emailed,
+   with no error shown (`DeliveryStage` swallows the exception).
+   The landing page lists it as required.
+4. **MySQL** (known, U2 item 1). The installer and README offer it; the install guide says that it
+   does not work in the current version. Change that line when it is ruled on.
+5. **"Use test settings" fills in host `mailpit`,** a container name that no longer resolves since
+   development went native. The guide says to change it to `localhost`. Suggested: change admin.js
+   and the hint in `mail_fields.php`.
+6. **A default port in an allowed origin never matches.** `https://example.com:443` is accepted and
+   stored with the port, but browsers leave it out of the Origin header.
+7. **README statements that differ from the code** (README left as it is):
+   - Installing: "Email comes after first login". The installer has an email step.
+   - Installing: the steps listed leave out email, scheduled tasks and bot protection.
+   - cPanel walk-through: "The final screen gives you the two cron commands". They are on the
+     Scheduled tasks step, and later under Email > Settings.
+   - Re-running the installer: does not say that settings are replaced, that the same admin
+     email is refused, or that anyone can run the setup until it is finished.
+   - Theming: names the docs site "osf-php.com"; it is opensendform.com.
+   - Theming: "All colour pairs meet WCAG AA". In light mode the accent, warning and danger
+     colours on their own `-subtle` backgrounds do not (4.2 to 4.4), nor does `--osf-text-subtle` on
+     the dark background (about 4.1). The docs site avoids these pairs.
+8. **npm audit** reports 6 moderate findings in docs/, all from `svgo`, a dependency of Astro. npm
+   offers only a forced downgrade. It runs at build time only and ships nowhere.
+9. **Favicon.** The app has none, so the site builds one from the app's envelope icon and
+   `--osf-accent`. Replace it if a real logo exists.
+
+## Install guide (feature/docs-site-foundation, 2026-12-22)
+
+Found by installing the release zip and causing each failure. The app was not changed.
+
+1. **The "shared public_html" layout does not work.** INSTALL.txt (step 4b) and README describe moving
+   the contents of `osf-php/` into `public_html`. With Apache and the real files, `/` then shows a list of
+   files and `/install` is a 404, because the app's root has no index file or rewrite rule. A comment in
+   `public/.htaccess` says such a request is sent on into `public/`, but that file is not read there. The
+   guide leaves this layout out and tells people to ask their host. Fix it or remove it from the docs?
+2. **The hosting check cannot show two of the problems it looks for.** `AppFactory::create` opens the
+   database before the installer runs, so a missing `pdo_sqlite` or an unwritable `var/data` gives an
+   empty 500 page. The rows for them, and "choose MySQL instead", are never reached.
+3. **cPanel can force document roots into `public_html`.** Its current documentation says that a new
+   domain's document root cannot be outside it. `osf-php/` then sits inside the main site's web root and
+   only the deny `.htaccess` files protect `var/`. Checked with Apache: the private folders are
+   refused; `README.md`, `INSTALL.txt`, `composer.json` and `MANIFEST.json` can be read, which shows the version.
+   The guide has a check for this. A deny rule at the top of `osf-php/` that excepts `public/` would help.
+4. **The cron commands use `PHP_BINARY`** as the web server sees it. Under PHP-FPM or LiteSpeed that is
+   probably not the command line PHP. Not testable here. The page mentions a fallback; the guide too.
+5. **The embed panel says the form "still works if JavaScript is off".** By default it does not:
+   "Allow submissions without JavaScript" is off, and the visitor gets an error page.
+6. **"Select PHP Version"** is named in the installer's advice. It is not in cPanel's own documentation,
+   which has MultiPHP Manager, so some users will not have it.

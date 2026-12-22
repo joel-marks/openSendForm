@@ -1,6 +1,6 @@
 # openSendForm — current state
 
-Last updated: 2026-12-22 (fix/config-writer-symlink, Claude Code)
+Last updated: 2026-12-22 (feature/docs-site-foundation, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
@@ -9,7 +9,7 @@ pipeline, storage and authenticated SMTP relay with retry, the admin panel, a br
 installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. **New in 0.5.3:** every password/code
 re-entry for a sensitive admin action shares login's rate limit.
-Suite: **1039 tests**. CI runs tests + a package
+Suite: **1052 tests**. CI runs tests + a package
 build/verify on every PR/push. **MySQL does not work, see Open items.**
 
 ## Dev environment (native macOS, since the devcontainer was retired)
@@ -20,6 +20,20 @@ build/verify on every PR/push. **MySQL does not work, see Open items.**
 - Browser checks in `tests/browser/` pass natively against a scratch DB.
   `2fa-double-submit.mjs` runs all three engines in one go if the server has raised sign-in
   limits (the command is in the script header); each engine uses a fresh TOTP window.
+
+## Website and docs (docs/, new)
+- https://opensendform.com: landing page + guides (`/guides/`, reinstall, turnstile,
+  local-testing, install). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
+- `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
+  The first deploy happens when feature/docs-site-foundation is merged.
+- `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
+  Only its folder and docs/ are readable by the dev server (var/ is not).
+- `docs/scripts/check-dist.mjs`: links, anchors, third-party requests. `tests/Docs/DocsSiteTest`:
+  every docs URL in the app has a page, no hardcoded colours, no em dashes (no Node needed).
+- Release: `docs` is on both exclusion lists; the verifier also refuses `node_modules` and
+  `package.json` at any depth.
+- The install guide was written from a real installation of the zip. It says MySQL does not work,
+  and that hosts may force the document root into `public_html`.
 
 ## Decisions locked
 - PHP 8.1+ / Slim 4 / Composer / PHPMailer / SQLite default (MySQL optional via
@@ -46,45 +60,29 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 
 ## Upgrades (U2)
 - `Update\Upgrader` is the one engine behind `/admin/status/upgrade` (`UpgradeController`,
-  `public/assets/upgrade.js`) and `bin/osf upgrade | upgrade:status |
-  upgrade:rollback`. `ReleasePackage` refuses bad zips before extracting anything;
-  `ReleaseManifest` is shared with the build and verify scripts; `UpgradePreflight`
-  checks the host.
-- Steps: maintenance_on, backup_db, swap_code, migrate, health_check,
-  maintenance_off, cleanup. A failure at swap/migrate/health rolls back.
-- **`var/upgrade/state.json` (schema_version 1) is a STABLE CONTRACT**: old code
-  writes it, the NEXT version finishes from it. Documented in `UpgradeState`, frozen
-  by a fixture in UpgraderTest. After the swap the new code must also be able to
-  sign in an admin on the OLD schema.
-- **The browser page outlives the code swap.** An upgrade from 0.4.x still posts to
-  `/admin/upgrade/step`: `MaintenanceMiddleware` answers 303 to the new page (no route
-  exists). After a rollback the old code answers, so `upgrade.js` and `UpgradeController`
-  land on `/admin/upgrade/progress`, which every version knows. Keep both.
-- Only openSendForm's own top-level entries move (a shared public_html may hold
-  other sites). Foreign files in `public/` and cPanel's PHP block in
-  `public/.htaccess` are carried over.
-- The database backup is restored only when the upgrade changed the schema; the
-  replaced database is kept as `var/backups/*-before-rollback.sqlite`.
-- Cleanup keeps the 3 newest database copies.
-- `Update\Maintenance`: `var/maintenance`, expires after 15 minutes. Sign-in and the
-  upgrade pages stay open; cron jobs exit 0 quietly.
+  `upgrade.js`) and `bin/osf upgrade | upgrade:status | upgrade:rollback`. `ReleasePackage` refuses
+  bad zips before extracting; `UpgradePreflight` checks the host.
+- Steps: maintenance_on, backup_db, swap_code, migrate, health_check, maintenance_off, cleanup.
+  A failure at swap/migrate/health rolls back.
+- **`var/upgrade/state.json` (schema_version 1) is a STABLE CONTRACT**: old code writes it, the NEXT
+  version finishes from it (`UpgradeState`, frozen by a fixture). After the swap the new code must
+  also be able to sign in an admin on the OLD schema.
+- **The browser page outlives the code swap.** Keep the 303 for `/admin/upgrade/step`
+  (`MaintenanceMiddleware`) and the landing on `/admin/upgrade/progress`, known to every version.
+- Only openSendForm's own top-level entries move. Foreign files in `public/` and cPanel's PHP block
+  in `public/.htaccess` are carried over.
+- The database backup is restored only when the upgrade changed the schema; the replaced one is kept
+  as `var/backups/*-before-rollback.sqlite`. Cleanup keeps the 3 newest copies.
+- `Update\Maintenance`: `var/maintenance`, expires after 15 minutes; cron jobs exit 0 quietly.
 
 ## Signed releases + update notice (U1, extended in U2)
-- `Update\ReleaseKeys::TRUSTED`: trusted ed25519 public keys (several allowed for
-  rotation). `Update\SignatureVerifier` fails closed; it uses the sodium extension,
-  else `paragonie/sodium_compat` (needs 64-bit PHP). A release has a detached
-  `.zip.sig` and, inside the zip, `MANIFEST.json` + `.sig` (what upgrades check).
-- `Update\UpdateChecker`: GitHub `releases?per_page=100`, 5s timeout, state in
-  `var/update-check.json`. `checkIfDue()` runs from `monitor:run` (one attempt per 6h,
-  failures included; silent, never affects the exit code) and, with a 5-minute limit, when
-  Status > Updates or Upgrade is opened. `check()` backs `bin/osf update:check` and "Check
-  now". Other pages only read the cache. "Up to date" is shown only when `isCurrent()`.
-- The request carries If-None-Match, but **GitHub still counts a 304 against the limit** (60 an
-  hour per IP address) because it has no token.
-- Dashboard banner when latest > installed, dismissible per version. Red and permanent if ANY newer release has "security" in its NAME.
-  `UpdateChecker::tone()` drives the dot (account menu, Upgrade sub-nav item): same rule,
-  not dismissible.
-- Config: `UPDATE_CHECK_ENABLED` (true; off = no fetch, no banner), `UPDATE_REPO`.
+- `Update\ReleaseKeys::TRUSTED`: ed25519 public keys. `SignatureVerifier` fails closed; sodium, else
+  `paragonie/sodium_compat`. A detached `.zip.sig`, and `MANIFEST.json` + `.sig` inside the zip.
+- `Update\UpdateChecker`: GitHub releases, cached in `var/update-check.json`. Runs from `monitor:run`
+  (every 6h) and when Status > Updates or Upgrade opens (5-minute limit). Other pages read the cache.
+  GitHub counts a 304 against its limit (60 an hour per IP address).
+- Dashboard banner and account-menu dot; red and permanent if ANY newer release has "security" in
+  its NAME. Config: `UPDATE_CHECK_ENABLED`, `UPDATE_REPO`.
 
 ## MAINTAINER: release flow
 1. Done: key pair and `OSF_RELEASE_SIGNING_KEY` repository secret. Keep a backup.
@@ -99,34 +97,21 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
    one release signed with the OLD key, then switch the GitHub secret.
 
 ## Notification email
-- Multipart HTML + plain text. `Mail\MessageBuilder` prepares one view of the
-  data for both parts; HTML comes from `templates/email/notification.php`
-  (all escaping happens there). `MailerInterface::send` takes an optional
-  `$htmlBody`; alert and test emails stay plain text.
-- Turnstile widget fields are never stored or emailed.
-- "Spam check: passed" needs a VALID verify (not fail-open).
-- The footer names the host (from MONITOR_BASE_URL) and links openSendForm.
+- `Mail\MessageBuilder` prepares HTML + plain text; escaping happens in
+  `templates/email/notification.php`. Alert and test emails are plain text.
+- Turnstile fields are never stored or emailed. "Spam check: passed" needs a VALID verify.
 
 ## Monitoring — zero-noise dark canary
-**Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run`
-(hourly cron) does two things, plus the update check:
-- **Dark canary.** One active form is exercised end to end against the REAL public
-  endpoints; `DeliveryService` addresses the synthetic row to the service's own
-  `MAIL_FROM_ADDRESS`, so SMTP is genuinely proven and no human is mailed. The row
-  is flagged + auto-purged. One alert per ok<->fail transition. A failed delivery is
-  explained from `submissions.last_error` by `Mail\DeliveryError`.
-- **The From address must be a real mailbox.** `Mail\MailboxChecker` (over `SmtpSession`)
-  asks the server with MAIL FROM + RCPT TO and never sends: on saving Email settings,
-  the installer's Email step and "Check" under Email > Settings. Advice only, never blocks.
-- **Turnstile forms:** the probe carries `_osf_monitor_stamp`, `Security\MonitorStamp`:
-  HMAC-SHA256(MONITOR_SECRET, form key + timestamp + nonce), 120 seconds, single use
-  (nonces in `rate_counters`, so no migration). Stamped = always synthetic.
-- **`--quiet`** prints only when `state_changed` (canary or passive transition), so a
-  lasting failure prints once. Plain runs print every time. `MonitorService::headline()`
-  words the first line from what really changed.
+**Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run` (hourly cron):
+- **Dark canary.** One active form is exercised end to end against the REAL public endpoints; the
+  synthetic row is addressed to the service's own `MAIL_FROM_ADDRESS`, flagged and auto-purged. One
+  alert per ok<->fail transition, explained by `Mail\DeliveryError`.
+- **The From address must be a real mailbox.** `Mail\MailboxChecker` asks the server (MAIL FROM +
+  RCPT TO) and never sends. Advice only, never blocks.
+- **Turnstile forms:** `Security\MonitorStamp`, an HMAC with MONITOR_SECRET, 120 seconds, single use.
+- **`--quiet`** prints only when the state changed.
 - **Passive per-form observation.** One alert each when real delivery first fails, dies, recovers.
-- State: `monitor_checks` (`kind` = `canary` | `form`). The dashboard failure banner
-  follows `form` state. Alerts go to `MONITOR_ALERT_EMAIL`, else the first admin.
+- State: `monitor_checks`. Alerts go to `MONITOR_ALERT_EMAIL`, else the first admin.
 
 ## Admin UI, installer, delivery
 - One `.osf-appbar` header component. Tabs: Dashboard, Forms, Submissions, Email, Admins,
@@ -141,59 +126,31 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   empty). `retryDue` re-attempts due rows, up to 'dead' at MAIL_MAX_ATTEMPTS.
 
 ## Two-factor authentication
-- `Auth\TotpVerifier` is the only place a code is accepted (enrol, sign-in, regenerate, disable,
-  upgrade upload and rollback): current step +/- 1, each code once across all flows.
-  `TotpCheck::message()` has the wording for "incorrect" and "already used".
-- `AuthService::reauthenticate()`: current password, then a code. Fields: `_reauth.php`.
-- Recovery codes: 10, stored as hashes, removed when used, shown only when created.
-- **Forms that take a code carry `data-submit-once`** (admin.js). Without it the auto-submitting
-  code boxes plus a click send the form twice, and the page with the new codes is lost.
-  Checked by `tests/browser/2fa-double-submit.mjs` (not in CI).
-
-## Re-authentication rate limiting (0.5.3)
-- `AuthService::reauthenticate()` (password + optional code) and the new
-  `reauthenticatePassword()` (password only) hit the SAME rate-limit buckets as login:
-  `adminlogin:ip:`/`adminlogin:email:` for the password, `admintotp:admin:`/`admintotp:ip:`
-  for the code. A failure on any of these pages and at login add up together; the message
-  (`AuthService::RATE_LIMITED_MESSAGE`) and the 15-minute window are identical to login's.
-  A success resets nothing beyond what a successful login already resets (nothing - the
-  counter just expires with its window).
-- Six flows go through one of the two methods: regenerate recovery codes, disable 2FA,
-  upgrade upload, upgrade rollback (all password+code, via `reauthenticate()`), and
-  change account email, change account password, delete another admin (password only,
-  via `reauthenticatePassword()`; none of these three ever collected a code, 2FA on or
-  off, and that did not change).
-- The four flows that already render a page with a status code answer 429 for the shared
-  lockout (matching login/TOTP's own 429), 401 otherwise. The account email/password
-  screen uses flash + redirect either way, as before, so it carries no status code.
-
-## Atomic writes
-`ConfigWriter` and `InstallerService` compare the temp file's folder with `realpath()` of the
-target folder, so a symlinked path works and a temp file that fell back elsewhere is still
-rejected and removed. `tests/Install/SymlinkedFolderTest.php` makes its own symlink.
+- `Auth\TotpVerifier` is the only place a code is accepted: current step +/- 1, each code once
+  across all flows. Recovery codes: 10, stored as hashes, shown only when created.
+- **Forms that take a code carry `data-submit-once`** (admin.js), or the page with new recovery
+  codes can be lost. Checked by `tests/browser/2fa-double-submit.mjs` (not in CI).
+- Re-entering a password or code (`AuthService::reauthenticate()`, `reauthenticatePassword()`) shares
+  login's rate-limit buckets, message and 15-minute window.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.3). Zip's
-single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
-stamped (dirs 755, files 644, bin/osf 755) and verified. INSTALL.txt generated.
-**The zip must stay under 1.5 MB** (verified; 0.5.1 is about 930,000 bytes): the preflight
-wants zip + 0.5 MB and PHP's default limit is 2M. Installs older than 0.5.1 want zip + 1 MB,
-so over 1 MB blocks them on such hosts. `osf_prune_vendor` drops library docs, tests,
-PHPMailer translations and sodium_compat's post-quantum and namespaced code.
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.3). Top-level folder `osf-php/`,
+file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
+1.5 MB** (verified; now about 935,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
+installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app never loads.
+- Atomic config writes compare `realpath()` of the target folder, so symlinked paths work.
 
 ## Known gaps / not built (by design)
 - No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).
 - Password reset by email, roles, audit log, file uploads, redirect success URLs.
 - Not unit-tested (behind seams): live MySQL, NativeSession, real SMTP/DNS/HTTP
   sockets, osf.js DOM behaviour. The Firefox browser checks are non-CI.
-- Docs site links (opensendform.com/guides/...) are permanent; the site is not live.
+- Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
+- QUESTIONS.md, docs site: a wrong Turnstile secret key silently turns the check off; missing `curl`,
+  `mbstring` or `pdo_sqlite` is handled badly; the "shared public_html" layout does not work; README.
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
-- QUESTIONS.md, U1 and U2: MySQL, what the swap moves, release names, tests before release.
-- QUESTIONS.md, 0.5.2: double clicks without JavaScript (accepted as is).
-- QUESTIONS.md, 0.5.1: update checks and GitHub's rate limit, zips over 1 MB.
-- QUESTIONS.md, 0.5.3: two password-re-entry flows found beyond the task's named list
-  (account email/password, admin delete) share only the password counters, no code; flag
-  if they should also demand one.
+- QUESTIONS.md also has: U1 and U2 (what the swap moves, release names, tests before release), 0.5.1
+  (GitHub's rate limit, zips over 1 MB), 0.5.3 (two password-only re-entry flows without a code).

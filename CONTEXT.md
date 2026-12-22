@@ -15,8 +15,7 @@ build/verify on every PR/push. **MySQL does not work, see Open items.**
 ## Dev environment (native macOS, since the devcontainer was retired)
 - Intel Mac, MacPorts PHP 8.3, native Mailpit (SMTP localhost:1025, inbox localhost:8025),
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
-- `composer test` needs no TMPDIR setting. `_to-delete/` is gitignored and excluded by
-  build/verify-release.
+- `_to-delete/` is gitignored and excluded by build/verify-release.
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
 
 ## Website and docs (docs/)
@@ -76,18 +75,15 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   also be able to sign in an admin on the OLD schema.
 - **The browser page outlives the code swap.** Keep the 303 for `/admin/upgrade/step`
   (`MaintenanceMiddleware`) and the landing on `/admin/upgrade/progress`, known to every version.
-- Only openSendForm's own top-level entries move. Foreign files in `public/` and cPanel's PHP block
-  in `public/.htaccess` are carried over.
-- The database backup is restored only when the upgrade changed the schema; the replaced one is kept
-  as `var/backups/*-before-rollback.sqlite`. Cleanup keeps the 3 newest copies.
+- Foreign files in `public/` and cPanel's PHP block in `public/.htaccess` are carried over.
+- The database backup is restored only when the upgrade changed the schema. The 3 newest copies are kept.
 - `Update\Maintenance`: `var/maintenance`, expires after 15 minutes; cron jobs exit 0 quietly.
 
 ## Signed releases + update notice (U1, extended in U2)
 - `Update\ReleaseKeys::TRUSTED`: ed25519 public keys. `SignatureVerifier` fails closed; sodium, else
   `paragonie/sodium_compat`. A detached `.zip.sig`, and `MANIFEST.json` + `.sig` inside the zip.
-- `Update\UpdateChecker`: GitHub releases, cached in `var/update-check.json`. Runs from `monitor:run`
-  (every 6h) and when Status > Updates or Upgrade opens (5-minute limit). Other pages read the cache.
-  GitHub counts a 304 against its limit (60 an hour per IP address).
+- `Update\UpdateChecker`: GitHub releases, cached in `var/update-check.json`; runs from `monitor:run` (every
+  6h) and when Status > Updates or Upgrade opens (5-minute limit).
 - Dashboard banner and account-menu dot; red and permanent if ANY newer release has "security" in
   its NAME. Config: `UPDATE_CHECK_ENABLED`, `UPDATE_REPO`.
 
@@ -133,8 +129,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## Two-factor authentication
 - `Auth\TotpVerifier` is the only place a code is accepted: current step +/- 1, each code once
   across all flows. Recovery codes: 10, stored as hashes, shown only when created.
-- **Forms that take a code carry `data-submit-once`** (admin.js), or the page with new recovery
-  codes can be lost. Checked by `tests/browser/2fa-double-submit.mjs` (not in CI).
+- **Forms that take a code carry `data-submit-once`** (admin.js), or new recovery codes can be lost.
 - Re-entering a password or code (`AuthService::reauthenticate()`, `reauthenticatePassword()`) shares
   login's rate-limit buckets, message and 15-minute window.
 
@@ -143,7 +138,6 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
 1.5 MB** (verified; now about 943,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
 installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app never loads.
-- Atomic config writes compare `realpath()` of the target folder, so symlinked paths work.
 
 ## Known gaps / not built (by design)
 - No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).

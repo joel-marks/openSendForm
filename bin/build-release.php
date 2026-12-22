@@ -115,17 +115,15 @@ function osf_build_install_txt(string $version): string
        This sets directories to 755, files to 644 and the command-line tool
        bin/osf to 755 - the safe modes the app expects on shared hosting.
 
-    4. POINT THE DOCUMENT ROOT AT public/. Two supported layouts:
+    4. POINT THE DOCUMENT ROOT AT public/. This is required. In cPanel ->
+       Domains, give openSendForm its own subdomain, and set its Document Root
+       to the "public" folder INSIDE the extracted folder (it must end in
+       osf-php/public). Everything else then stays outside the website.
 
-       a) Dedicated document root (RECOMMENDED). In cPanel -> Domains (or
-          "Addon/Subdomains"), set the domain's Document Root to the "public"
-          folder INSIDE the extracted folder (e.g. .../osf-php/public).
-          Only public/ is ever web-served; everything else stays private.
-
-       b) Shared public_html. If you cannot change the document root, move the
-          CONTENTS of "osf-php/" into public_html so that public_html
-          holds "bin", "public", "src", "var", etc. The bundled .htaccess files
-          then keep the non-public folders private on Apache hosts.
+       openSendForm does not work in a subfolder of a website, or with its files
+       moved into public_html. If you cannot set the document root, ask your
+       host to. The install guide shows every step:
+           https://opensendform.com/guides/install
 
     5. VERIFY HTTPS. Make sure the domain has a valid certificate before you
        finish setup (cPanel -> SSL/TLS Status, or "AutoSSL" - run it and wait
@@ -258,12 +256,12 @@ function osf_build_install_txt(string $version): string
 function osf_build_vendor_htaccess(): string
 {
     return <<<TXT
-    # Block all web access to this directory (fallback layout only).
+    # Block all web access to this directory (extra protection).
     #
     # vendor/ holds third-party PHP libraries and must never be served over
-    # HTTP. Under the recommended layout (document root at public/) it already
-    # sits outside the web root; this file is the safety net for hosts where the
-    # whole osf-php/ folder is the document root.
+    # HTTP. The document root must be public/, so it is no part of that website;
+    # this file is for hosts where osf-php/ itself still lies inside another
+    # site's web root, such as public_html.
 
     # Apache 2.4 and newer: deny every request.
     <IfModule mod_authz_core.c>

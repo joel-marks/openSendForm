@@ -117,7 +117,7 @@ function osf_verify_required(): array
         'src/Version.php',
         'src/Update/ReleaseKeys.php',
         'MANIFEST.json',
-        // The fallback-layout deny .htaccess set.
+        // The deny .htaccess set.
         'src/.htaccess',
         'templates/.htaccess',
         'migrations/.htaccess',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Storage;
 
+use Closure;
 use PDO;
 use PDOStatement;
 
@@ -14,17 +15,27 @@ use PDOStatement;
  * - Only exposes prepared-statement execution; callers never build SQL
  *   with interpolated values.
  * - Supports sqlite and mysql DSNs.
+ * - Can put off connecting until the first query (see lazy()).
  */
 final class Database
 {
-    private PDO $pdo;
+    /**
+     * @param PDO|Closure(): PDO $pdo A connection, or what makes it on first use.
+     */
+    public function __construct(private PDO|Closure $pdo)
+    {
+        if ($pdo instanceof PDO) {
+            self::configure($pdo);
+        }
+    }
 
-    public function __construct(PDO $pdo)
+    private static function configure(PDO $pdo): PDO
     {
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
-        $this->pdo = $pdo;
+
+        return $pdo;
     }
 
     /**
@@ -38,11 +49,24 @@ final class Database
         ?string $username = null,
         ?string $password = null
     ): self {
+        return new self(self::open($dsn, $username, $password));
+    }
+
+    /**
+     * Like connect(), but connects on first use. A database that cannot be
+     * reached then fails the request that needs it, inside the app's error
+     * handling, and never the installer's hosting check, which needs none.
+     */
+    public static function lazy(string $dsn, ?string $username = null, ?string $password = null): self
+    {
+        return new self(static fn (): PDO => self::open($dsn, $username, $password));
+    }
+
+    private static function open(string $dsn, ?string $username, ?string $password): PDO
+    {
         self::ensureSqliteDirectory($dsn);
 
-        $pdo = new PDO($dsn, $username, $password);
-
-        return new self($pdo);
+        return new PDO($dsn, $username, $password);
     }
 
     /**
@@ -52,7 +76,7 @@ final class Database
      */
     public function execute(string $sql, array $params = []): PDOStatement
     {
-        $statement = $this->pdo->prepare($sql);
+        $statement = $this->pdo()->prepare($sql);
         $statement->execute($params);
 
         return $statement;
@@ -84,6 +108,10 @@ final class Database
 
     public function pdo(): PDO
     {
+        if ($this->pdo instanceof Closure) {
+            $this->pdo = self::configure(($this->pdo)());
+        }
+
         return $this->pdo;
     }
 
@@ -92,7 +120,7 @@ final class Database
      */
     public function driver(): string
     {
-        return (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        return (string) $this->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME);
     }
 
     /**
@@ -113,7 +141,8 @@ final class Database
 
         $directory = dirname($path);
         if ($directory !== '' && !is_dir($directory)) {
-            mkdir($directory, 0775, true);
+            // Connecting reports the problem if this fails.
+            @mkdir($directory, 0775, true);
         }
     }
 }

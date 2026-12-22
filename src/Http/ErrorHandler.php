@@ -30,6 +30,8 @@ use Throwable;
  * code and a generic human message. In development ($displayErrorDetails true)
  * the real message and trace are shown to aid debugging.
  *
+ * The cause of a 5xx goes to PHP's error log.
+ *
  * The signature matches Slim's error-handler contract, so this is registered
  * via ErrorMiddleware::setDefaultErrorHandler().
  */
@@ -47,6 +49,17 @@ final class ErrorHandler
         bool $logErrorDetails
     ): ResponseInterface {
         $status = $this->statusFor($exception);
+        if ($logErrors && $status >= 500) {
+            // The page shows no cause, so the host's error log must. No trace: its
+            // arguments could hold a password or a visitor's message.
+            error_log(sprintf(
+                'openSendForm error: %s: %s in %s:%d',
+                $exception::class,
+                $exception->getMessage(),
+                $exception->getFile(),
+                $exception->getLine()
+            ));
+        }
         $response = $this->responseFactory->createResponse($status);
 
         if ($this->wantsHtml($request)) {

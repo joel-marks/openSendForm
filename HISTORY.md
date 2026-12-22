@@ -2863,3 +2863,17 @@ and operator-approved.
   left as written.
 - Defect found (not fixed, out of scope): see QUESTIONS.md.
 
+
+## 2026-12-22 - Config writes through symlinked folders, 2FA browser check
+- Branch: fix/config-writer-symlink
+- Tasks: `ConfigWriter::atomicWrite` and the same code in `InstallerService::atomicWrite` now
+  compare against `realpath()` of the target folder, with a clear error if it cannot be
+  resolved; `tests/Install/SymlinkedFolderTest.php` added; TMPDIR removed from `composer test`;
+  `2fa-double-submit.mjs` waits for an unused TOTP window; three QUESTIONS.md items resolved.
+  Searched the other tempnam, realpath and path-prefix code: no other instance of the defect.
+- Test results: full suite OK on macOS without TMPDIR (1039 tests, 6402 assertions).
+  Browser check: all three engines passed, two runs back to back.
+- Deviations: waiting for a fresh window alone could not make the browser check pass. The
+  shared login and re-authentication limit (0.5.3) stops the second browser, so the script
+  header now tells you to start the test server with raised RATE_LOGIN_*/RATE_TOTP_* limits.
+  The README line about running one browser at a time was updated to match.

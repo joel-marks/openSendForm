@@ -678,28 +678,28 @@ would have called differently.
 
 App behaviour found while checking the guides. Nothing in the app was changed.
 
-1. **A wrong Turnstile secret key silently turns the check off.** Cloudflare answers an
+1. **A wrong Turnstile secret key silently turns the check off. RESOLVED (2026-12-22, 0.5.4).** Cloudflare answers an
    invalid secret with HTTP 400 and `{"success":false,"error-codes":["invalid-input-secret"]}`
    (seen on 2026-12-22). `CurlTurnstileVerifier` maps every non-2xx answer to UNAVAILABLE, so
    the submission is let through with no warning in the admin panel. The fail-open rule is meant
    for outages. The guide tells people to look for "Spam check: passed" in the email. Suggested:
    treat `invalid-input-secret` as a configuration error and show it on the form or Status page.
-2. **Without PHP's `curl`, a Turnstile form crashes.** The hosting check marks a
+2. **Without PHP's `curl`, a Turnstile form crashes. RESOLVED (2026-12-22, 0.5.4).** The hosting check marks a
    missing `curl` as "Heads up" and says openSendForm still works, but the verifier calls
    `curl_init()` without checking that it exists. Confirmed: every submission gets a 500.
-3. **`mbstring` is needed but not checked.** The dashboard, submissions page and mail code call
+3. **`mbstring` is needed but not checked. RESOLVED (2026-12-22, 0.5.4).** The dashboard, submissions page and mail code call
    `mb_*` functions, and no polyfill ships. The installer's hosting check does not test for it.
    Confirmed: without it, submissions answer `{"ok":true}` but stay "received" and are never emailed,
    with no error shown (`DeliveryStage` swallows the exception).
    The landing page lists it as required.
 4. **MySQL** (known, U2 item 1). The installer and README offer it; the install guide says that it
    does not work in the current version. Change that line when it is ruled on.
-5. **"Use test settings" fills in host `mailpit`,** a container name that no longer resolves since
+5. **RESOLVED (2026-12-22, 0.5.4).** **"Use test settings" fills in host `mailpit`,** a container name that no longer resolves since
    development went native. The guide says to change it to `localhost`. Suggested: change admin.js
    and the hint in `mail_fields.php`.
-6. **A default port in an allowed origin never matches.** `https://example.com:443` is accepted and
+6. **A default port in an allowed origin never matches. RESOLVED (2026-12-22, 0.5.4).** `https://example.com:443` is accepted and
    stored with the port, but browsers leave it out of the Origin header.
-7. **README statements that differ from the code** (README left as it is):
+7. **README statements that differ from the code. RESOLVED (2026-12-22, 0.5.4).** (README left as it was then):
    - Installing: "Email comes after first login". The installer has an email step.
    - Installing: the steps listed leave out email, scheduled tasks and bot protection.
    - cPanel walk-through: "The final screen gives you the two cron commands". They are on the
@@ -719,12 +719,12 @@ App behaviour found while checking the guides. Nothing in the app was changed.
 
 Found by installing the release zip and causing each failure. The app was not changed.
 
-1. **The "shared public_html" layout does not work.** INSTALL.txt (step 4b) and README describe moving
+1. **The "shared public_html" layout does not work. RESOLVED (2026-12-22, 0.5.4): not supported in v1.** INSTALL.txt (step 4b) and README describe moving
    the contents of `osf-php/` into `public_html`. With Apache and the real files, `/` then shows a list of
    files and `/install` is a 404, because the app's root has no index file or rewrite rule. A comment in
    `public/.htaccess` says such a request is sent on into `public/`, but that file is not read there. The
    guide leaves this layout out and tells people to ask their host. Fix it or remove it from the docs?
-2. **The hosting check cannot show two of the problems it looks for.** `AppFactory::create` opens the
+2. **The hosting check cannot show two of the problems it looks for. RESOLVED (2026-12-22, 0.5.4).** `AppFactory::create` opens the
    database before the installer runs, so a missing `pdo_sqlite` or an unwritable `var/data` gives an
    empty 500 page. The rows for them, and "choose MySQL instead", are never reached.
 3. **cPanel can force document roots into `public_html`.** Its current documentation says that a new
@@ -732,9 +732,22 @@ Found by installing the release zip and causing each failure. The app was not ch
    only the deny `.htaccess` files protect `var/`. Checked with Apache: the private folders are
    refused; `README.md`, `INSTALL.txt`, `composer.json` and `MANIFEST.json` can be read, which shows the version.
    The guide has a check for this. A deny rule at the top of `osf-php/` that excepts `public/` would help.
-4. **The cron commands use `PHP_BINARY`** as the web server sees it. Under PHP-FPM or LiteSpeed that is
+4. **RESOLVED (2026-12-22, 0.5.4).** **The cron commands use `PHP_BINARY`** as the web server sees it. Under PHP-FPM or LiteSpeed that is
    probably not the command line PHP. Not testable here. The page mentions a fallback; the guide too.
-5. **The embed panel says the form "still works if JavaScript is off".** By default it does not:
+5. **The embed panel says the form "still works if JavaScript is off". RESOLVED (2026-12-22, 0.5.4).** By default it does not:
    "Allow submissions without JavaScript" is off, and the visitor gets an error page.
-6. **"Select PHP Version"** is named in the installer's advice. It is not in cPanel's own documentation,
+6. **RESOLVED (2026-12-22, 0.5.4).** **"Select PHP Version"** is named in the installer's advice. It is not in cPanel's own documentation,
    which has MultiPHP Manager, so some users will not have it.
+
+## 0.5.4: hosting and Turnstile reliability (2026-12-22) - non-blocking
+
+1. **The installer has no Turnstile keys to check.** The sprint asked for the check on saving "in the admin
+   panel, installer or CLI". The installer's Bot protection step only explains Turnstile, so the check is in
+   the admin panel and the CLI, which share `Turnstile\TurnstileKeys`.
+2. **The Turnstile alert email waits for the hourly monitor.** The dashboard and form warnings appear with the
+   first affected submission; the email follows within the hour, and only if the cron job is set up. Sending it
+   during a visitor's request would slow that request and repeat the alert logic. Is that right?
+3. **A wrong secret saved by an older version is noticed at the next submission,** not at the upgrade: the
+   upgrade contacts nobody but GitHub.
+4. **Docs and release order.** main deploys the guides at once, so they describe 0.5.4 for the few minutes
+   between the merge and the published release. Accept, or deploy docs from release tags?

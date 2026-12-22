@@ -337,10 +337,16 @@ final class InstallerService
             throw new InstallerException('The folder "' . $dir . '" is not writable.');
         }
 
+        // tempnam returns a symlink-resolved path, so compare like with like.
+        $realDir = realpath($dir);
+        if ($realDir === false) {
+            throw new InstallerException('Could not resolve the folder "' . $dir . '".');
+        }
+
         $tmp = @tempnam($dir, '.osf-');
         // tempnam falls back to the system temp dir on failure; reject anything
         // not landing in our target directory so the rename stays atomic.
-        if ($tmp === false || dirname($tmp) !== rtrim($dir, '/')) {
+        if ($tmp === false || dirname($tmp) !== $realDir) {
             if (is_string($tmp) && is_file($tmp)) {
                 @unlink($tmp);
             }

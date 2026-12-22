@@ -53,6 +53,22 @@ site owner.
 - Its pages are listed in `src/Admin/SubNav.php`; the routes and the menu are
   built from that list. On narrow screens it stacks above the content.
 
+## The website and documentation (docs/)
+- `docs/` is the public site https://opensendform.com: Astro Starlight, with its
+  own `package.json`. Pages are in `docs/src/content/docs/`; the sidebar is in
+  `docs/astro.config.mjs` and lists only pages that exist.
+- Commands, run in `docs/`: `npm ci`, `npm run dev`, `npm run build`,
+  `npm run check` (links and third-party requests), `npm test`.
+- The app's code is the source of truth. Check every step, label, path and
+  command against it; log a mismatch with README or INSTALL.txt in QUESTIONS.md.
+- A sprint that changes user-visible behaviour updates the matching guide.
+- main deploys immediately (`.github/workflows/docs.yml`). Docs for an unreleased
+  feature wait until the release that contains it.
+- Colours come only from `public/assets/tokens.css`, mapped in
+  `docs/src/styles/bridge.css`. Never copy the tokens or write a colour in docs/.
+- The site makes no third-party requests: no web fonts, analytics or embeds.
+- `docs/` never goes into the release zip.
+
 ## Project state files — maintain every sprint
 These files are read by the project architect between sprints. Keeping
 them accurate is part of every task, not optional housekeeping.

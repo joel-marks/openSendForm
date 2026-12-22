@@ -2877,3 +2877,26 @@ and operator-approved.
   shared login and re-authentication limit (0.5.3) stops the second browser, so the script
   header now tells you to start the test server with raised RATE_LOGIN_*/RATE_TOTP_* limits.
   The README line about running one browser at a time was updated to match.
+
+
+## 2026-12-22 - Docs site foundation and go-live
+- Branch: feature/docs-site-foundation
+- Tasks: Astro Starlight site in docs/ (astro 7.5.3, @astrojs/starlight 0.43.4, sharp 0.35.6);
+  `bridge.css` maps Starlight's variables to the app's tokens; landing page; guides overview,
+  reinstall, turnstile and local-testing; `check-dist.mjs` with its own tests; `DocsSiteTest`
+  (docs URLs in the app, colours, em dashes) and `ReleaseContentsTest`; `docs` on both release
+  exclusion lists, and the verifier refuses `node_modules` and `package.json` at any depth;
+  `docs.yml` builds on PRs and deploys from main; CLAUDE.md and README sections.
+- How the guides were checked: labels and paths read from the code; the "keep your forms"
+  reinstall was carried out on a scratch installation (form key and old admin kept, same email
+  refused, config replaced); Cloudflare's current documentation read, and its verify API called
+  with test and invalid secrets.
+- Test results: full PHPUnit suite OK (1052 tests, was 1039). Docs build and check OK, 17 checker
+  tests OK. Release zip built and verified (934,799 bytes, nothing from docs/). Playwright at 375px
+  and 1280px, dark and light: no overflow, all text at least 4.5:1, no third-party requests.
+- Deviations:
+  - The landing page lists SQLite only and says that MySQL does not work (QUESTIONS.md, U2).
+  - Local testing also covers Mailpit, because the app's link sits beside "Use test settings".
+  - The app has no favicon; the site builds one from the app's icon and `--osf-accent`.
+  - In light mode, aside titles use the text colour: the status colours fail AA on their tints.
+- Findings about the app are in QUESTIONS.md; no app behaviour was changed.

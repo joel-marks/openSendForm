@@ -673,3 +673,42 @@ would have called differently.
    one go** (TOTP codes are single use and the engines share a 30 second window). Each engine
    passes alone. Left unchanged.
 
+
+## Docs site foundation (feature/docs-site-foundation, 2026-12-22)
+
+App behaviour found while checking the guides. Nothing in the app was changed.
+
+1. **A wrong Turnstile secret key silently turns the check off.** Cloudflare answers an
+   invalid secret with HTTP 400 and `{"success":false,"error-codes":["invalid-input-secret"]}`
+   (seen on 2026-12-22). `CurlTurnstileVerifier` maps every non-2xx answer to UNAVAILABLE, so
+   the submission is let through with no warning in the admin panel. The fail-open rule is meant
+   for outages. The guide tells people to look for "Spam check: passed" in the email. Suggested:
+   treat `invalid-input-secret` as a configuration error and show it on the form or Status page.
+2. **Without PHP's `curl`, a Turnstile form would probably crash.** The hosting check marks a
+   missing `curl` as "Heads up" and says openSendForm still works, but the verifier calls
+   `curl_init()` without checking that it exists. Read in the code, not tested.
+3. **`mbstring` is needed but not checked.** The dashboard, submissions page and mail code call
+   `mb_*` functions, and no polyfill ships. The installer's hosting check does not test for it.
+   The landing page lists it as required.
+4. **MySQL** (known, U2 item 1). The installer and README offer it; the landing page says that it
+   does not work in the current version. Change that line when it is ruled on.
+5. **"Use test settings" fills in host `mailpit`,** a container name that no longer resolves since
+   development went native. The guide says to change it to `localhost`. Suggested: change admin.js
+   and the hint in `mail_fields.php`.
+6. **A default port in an allowed origin never matches.** `https://example.com:443` is accepted and
+   stored with the port, but browsers leave it out of the Origin header.
+7. **README statements that differ from the code** (README left as it is):
+   - Installing: "Email comes after first login". The installer has an email step.
+   - Installing: the steps listed leave out email, scheduled tasks and bot protection.
+   - cPanel walk-through: "The final screen gives you the two cron commands". They are on the
+     Scheduled tasks step, and later under Email > Settings.
+   - Re-running the installer: does not say that settings are replaced, that the same admin
+     email is refused, or that anyone can run the setup until it is finished.
+   - Theming: names the docs site "osf-php.com"; it is opensendform.com.
+   - Theming: "All colour pairs meet WCAG AA". In light mode the accent, warning and danger
+     colours on their own `-subtle` backgrounds do not (4.2 to 4.4), nor does `--osf-text-subtle` on
+     the dark background (about 4.1). The docs site avoids these pairs.
+8. **npm audit** reports 6 moderate findings in docs/, all from `svgo`, a dependency of Astro. npm
+   offers only a forced downgrade. It runs at build time only and ships nowhere.
+9. **Favicon.** The app has none, so the site builds one from the app's envelope icon and
+   `--osf-accent`. Replace it if a real logo exists.

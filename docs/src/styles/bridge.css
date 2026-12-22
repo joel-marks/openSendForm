@@ -1,0 +1,111 @@
+/*
+ * Maps Starlight's variables to the app's --osf-* design tokens.
+ *
+ * No colours are defined here: they live in public/assets/tokens.css, which is
+ * dark by default and light under [data-theme="light"], the same attribute that
+ * Starlight sets. One mapping therefore serves both modes, except where noted.
+ * Screen only, so that printing keeps Starlight's own light print colours.
+ */
+@media screen {
+	:root,
+	:root[data-theme='light'],
+	::backdrop {
+		/* Text, strongest to weakest. --osf-text-subtle fails AA, so it is not used. */
+		--sl-color-white: var(--osf-text);
+		--sl-color-gray-1: var(--osf-text);
+		--sl-color-gray-2: var(--osf-text);
+		--sl-color-gray-3: var(--osf-text-muted);
+		--sl-color-gray-4: var(--osf-text-muted);
+		--sl-color-text: var(--osf-text);
+		--sl-color-text-accent: var(--osf-accent);
+		--sl-color-text-invert: var(--osf-bg);
+
+		/* Borders */
+		--sl-color-gray-5: var(--osf-border);
+		--sl-color-hairline-light: var(--osf-border);
+		--sl-color-hairline: var(--osf-border-muted);
+		--sl-color-hairline-shade: var(--osf-border);
+
+		/* Surfaces */
+		--sl-color-gray-6: var(--osf-bg-raised);
+		--sl-color-gray-7: var(--osf-bg-raised);
+		--sl-color-black: var(--osf-bg);
+		--sl-color-bg: var(--osf-bg);
+		--sl-color-bg-nav: var(--osf-bg-inset);
+		--sl-color-bg-sidebar: var(--osf-bg);
+		--sl-color-bg-inline-code: var(--osf-bg-raised);
+		--sl-color-bg-accent: var(--osf-accent);
+		--sl-color-backdrop-overlay: var(--osf-bg-overlay);
+
+		/* Accent */
+		--sl-color-accent-low: var(--osf-accent-subtle);
+		--sl-color-accent: var(--osf-accent-emphasis);
+		--sl-color-accent-high: var(--osf-accent);
+
+		/* Asides, cards and badges. Purple is Starlight's "tip". */
+		--sl-color-blue-low: var(--osf-info-subtle);
+		--sl-color-blue: var(--osf-info);
+		--sl-color-blue-high: var(--osf-info);
+		--sl-color-purple-low: var(--osf-success-subtle);
+		--sl-color-purple: var(--osf-success);
+		--sl-color-purple-high: var(--osf-success);
+		--sl-color-green-low: var(--osf-success-subtle);
+		--sl-color-green: var(--osf-success);
+		--sl-color-green-high: var(--osf-success);
+		--sl-color-orange-low: var(--osf-warning-subtle);
+		--sl-color-orange: var(--osf-warning);
+		--sl-color-orange-high: var(--osf-warning);
+		--sl-color-red-low: var(--osf-danger-subtle);
+		--sl-color-red: var(--osf-danger);
+		--sl-color-red-high: var(--osf-danger);
+
+		/* Elevation: the app has one shadow */
+		--sl-shadow-sm: none;
+		--sl-shadow-md: var(--osf-shadow-dropdown);
+		--sl-shadow-lg: var(--osf-shadow-dropdown);
+	}
+}
+
+:root {
+	--sl-font: var(--osf-font-body);
+	--sl-font-mono: var(--osf-font-mono);
+}
+
+h1,
+h2,
+h3,
+h4 {
+	font-family: var(--osf-font-heading);
+}
+
+/* Shape */
+.card,
+.sl-link-card,
+.sl-link-button,
+.starlight-aside,
+button[data-open-modal] {
+	border-radius: var(--osf-radius);
+}
+
+/* Focus ring */
+:focus-visible {
+	outline: 0.125rem solid var(--osf-focus-ring);
+	outline-offset: 0.125rem;
+}
+
+/* The status colours fail AA on their own tinted backgrounds in light mode, so
+   the text in an aside uses the text colour and only the icon is coloured. */
+.starlight-aside__title,
+.starlight-aside__content a {
+	color: var(--osf-text);
+}
+
+.starlight-aside__icon {
+	color: var(--sl-color-asides-border);
+}
+
+/* Every card icon in the accent colour; Starlight cycles through four. */
+.card.card {
+	--sl-card-border: var(--osf-border);
+	--sl-card-bg: var(--osf-accent-subtle);
+}

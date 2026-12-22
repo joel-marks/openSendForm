@@ -1,0 +1,72 @@
+---
+title: openSendForm
+description: A free, open-source form-to-email service. Install it once on cPanel hosting and use it for the forms on all your websites.
+template: splash
+editUrl: false
+hero:
+  title: Contact forms for static sites, on hosting you already have.
+  tagline: openSendForm is a free, open-source form-to-email service. Install it once on cPanel hosting and use it for the forms on all your websites.
+  actions:
+    - text: Download
+      link: https://github.com/joel-marks/openSendForm/releases/latest
+      icon: download
+      variant: primary
+    - text: Read the docs
+      link: /guides/
+      icon: right-arrow
+      variant: secondary
+---
+
+import { Card, CardGrid, Steps } from '@astrojs/starlight/components';
+
+## How it works
+
+<Steps>
+
+1. **Install it on your hosting.** Upload one zip file, point a domain or subdomain at it, and follow the setup pages in your browser.
+
+2. **Create a form and paste the snippet into your site.** The admin panel gives you a short piece of HTML and one script line. Change the fields to suit.
+
+3. **Submissions arrive by email.** They are sent through your own mailbox, to the address you choose for each form.
+
+</Steps>
+
+## Who it is for
+
+People who run static sites or client sites, and want working forms without a third-party form service.
+
+## What you get
+
+<CardGrid>
+	<Card title="One installation, many sites" icon="server">
+		Create a form for each website. They all use the same installation and the same admin panel.
+	</Card>
+	<Card title="Allowed origins per form" icon="padlock">
+		Each form has its own list of website addresses. Submissions from any other origin are refused.
+	</Card>
+	<Card title="Spam protection" icon="puzzle">
+		A hidden trap field, signed tokens and rate limits work from the start. You can add [Cloudflare Turnstile](/guides/turnstile/) to any form.
+	</Card>
+	<Card title="Retries and failure alerts" icon="email">
+		If an email cannot be sent, openSendForm tries again later, with five attempts in total by default. You get an alert when delivery fails. Both use cron jobs that you add in cPanel.
+	</Card>
+	<Card title="Two-factor sign-in" icon="phone">
+		Admins can protect their account with an authenticator app and recovery codes.
+	</Card>
+	<Card title="Signed releases" icon="approve-check">
+		The admin panel tells you when a new version is out. The upgrade page checks the signature before it installs anything.
+	</Card>
+</CardGrid>
+
+## Requirements
+
+- **PHP** 8.1 or newer.
+- **PHP extensions:** `pdo_sqlite`, `openssl` and `mbstring`. Also `curl` for Turnstile, monitoring and update notices, and `zip` for upgrades from the admin panel.
+- **Database:** SQLite, which is a file that openSendForm creates for you. The setup pages also offer MySQL, but it does not work in the current version.
+- **cPanel hosting** where you can upload files, point a domain or subdomain at a folder, and add cron jobs.
+- **A mailbox** to send from, with its SMTP details.
+- **HTTPS** is strongly recommended. The setup pages warn you if it is missing.
+
+---
+
+openSendForm is released under the MIT licence. The source code is [on GitHub](https://github.com/joel-marks/openSendForm).

@@ -1,0 +1,125 @@
+---
+title: Add Cloudflare Turnstile
+description: Create a Turnstile widget in Cloudflare, add its keys to an openSendForm form, and check that it works.
+---
+
+Turnstile is a free service from Cloudflare that checks whether a visitor is a person. Most visitors only see a small box that ticks itself.
+
+**You do not have to use it.** openSendForm already has a hidden trap field, signed tokens and rate limits. Add Turnstile if spam still gets through.
+
+You turn it on for one form at a time. There is nothing to fill in during setup.
+
+## Before you start
+
+You need:
+
+- a Cloudflare account (the free plan is enough, and your website does not have to use Cloudflare)
+- a form in openSendForm that already works
+- the current embed code on your website, including its script line
+
+Turnstile needs JavaScript. A visitor without JavaScript cannot send a form that uses it, even if **Allow submissions without JavaScript** is on.
+
+## 1. Create a widget in Cloudflare
+
+1. Sign in to the [Cloudflare dashboard](https://dash.cloudflare.com/) and go to **Turnstile**.
+2. Select **Add widget**.
+3. Enter a **Widget name**. Only you see it.
+4. If you are asked for a **Region**, choose **Rest of World**, unless you have arranged Turnstile for China with Cloudflare.
+5. Under **Hostname management**, add your website. See [which hostnames to add](#which-hostnames-to-add).
+6. For **Widget mode**, choose **Managed**. Cloudflare recommends it.
+7. Leave **Pre-clearance support** off. openSendForm does not use it.
+8. Select **Create**.
+9. Copy the **site key** and the **secret key**.
+
+The site key is public. The secret key is private: never put it in your website's code.
+
+### Which hostnames to add
+
+Add the website **where the form is shown**. Do not add the address of your openSendForm installation, unless it is the same.
+
+| Your form is on | Add |
+| --- | --- |
+| `https://example.com/contact` | `example.com` |
+| `https://www.example.com` and `https://example.com` | `example.com` |
+| only `https://shop.example.com` | `shop.example.com` |
+
+- Leave out `https://`, ports and paths.
+- A hostname also covers its subdomains. `example.com` covers `www.example.com`, but not the other way round.
+- The free plan allows 10 hostnames per widget.
+
+This list is separate from **Allowed origins** in openSendForm. Your website must be in both.
+
+## 2. Add the keys to your form
+
+1. In the openSendForm admin panel, open **Forms**.
+2. Press **Edit** beside the form.
+3. Find **Cloudflare Turnstile (optional)**.
+4. Paste the site key into **Site key**.
+5. Paste the secret key into **Secret key**.
+6. Press **Save changes**.
+
+The list of forms now shows **on** in the **Turnstile** column. You do not need to change the snippet on your website.
+
+The secret key is never shown again. To keep it when you edit the form later, leave **Secret key** blank.
+
+## 3. Check that it works
+
+1. Open the page with your form and reload it. The Turnstile box appears above the send button.
+2. Fill in the form and send it.
+3. Open the email that arrives. Near the end, look for this line:
+
+   ```text
+   Spam check: passed (Cloudflare Turnstile)
+   ```
+
+:::caution[Always look for that line]
+If the email arrives **without** it, Turnstile is not protecting your form. The usual cause is a wrong secret key. openSendForm lets messages through when Cloudflare does not give it a clear answer, so that a fault there does not cost you real messages.
+:::
+
+## Turn it off
+
+1. Open the form and clear **Site key**.
+2. Leave **Secret key** blank.
+3. Press **Save changes**.
+
+## Troubleshooting
+
+### The widget does not appear
+
+- Check that the **Turnstile** column says **on** in the list of forms.
+- Check that the script line from the embed code is on your page. The snippet does not work with Turnstile without it. Press **Copy embed code** on the form's page to get it again.
+- Your website may have a Content Security Policy that blocks Turnstile. Allow `https://challenges.cloudflare.com` in both `script-src` and `frame-src`.
+- An ad blocker or privacy extension may block it. Try another browser.
+
+### The widget shows an error
+
+Open your browser's developer tools and look in the console for a Turnstile error code.
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `110200` | The website is not on the widget's list | Add it under **Hostname management** in Cloudflare |
+| `110100`, `110110` or `400020` | The site key is wrong | Copy it again from Cloudflare |
+| `400070` | The site key is turned off | Check the widget in Cloudflare |
+| starts with `300` or `600` | Cloudflare thinks the visitor is a bot | Try again, or try another browser or network |
+
+### "The Turnstile challenge response is missing."
+
+The form was sent before the check was finished, or the widget did not load. Wait for the tick. If there is no widget, see [above](#the-widget-does-not-appear).
+
+### "The Turnstile challenge could not be verified. Please try again."
+
+Cloudflare refused the answer. Each one works once, for five minutes, so try again first. If it keeps happening, check that the site key and secret key are from the same widget.
+
+### "Turnstile needs both a site key and a secret, or clear both to disable it."
+
+You filled in only one of the two. Enter both.
+
+### The email has no "Spam check" line
+
+Copy the secret key from Cloudflare again, paste it into the form and save. If the line is still missing, your hosting may block outgoing connections to `challenges.cloudflare.com`. Ask your host.
+
+## Testing on your own computer
+
+Cloudflare has special keys for this. See [Turnstile on localhost](/guides/local-testing/#turnstile-on-localhost).
+
+For more about the Cloudflare side, see [Cloudflare's Turnstile documentation](https://developers.cloudflare.com/turnstile/).

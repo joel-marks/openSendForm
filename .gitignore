@@ -43,3 +43,8 @@
 Thumbs.db
 # Reports and temporary files for the maintainer (never shipped)
 /_to-delete/
+
+# The website in docs/ (Astro)
+/docs/node_modules/
+/docs/dist/
+/docs/.astro/

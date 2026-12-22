@@ -9,7 +9,7 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'openSendForm',
-			description: 'A free, open-source form-to-email service for cPanel hosting.',
+			description: 'A free, open-source form-to-email service for cPanel shared hosting.',
 			locales: { root: { label: 'English', lang: 'en-GB' } },
 			favicon: '/favicon.svg',
 			social: [
@@ -28,6 +28,7 @@ export default defineConfig({
 					label: 'Guides',
 					items: [
 						{ label: 'Overview', slug: 'guides' },
+						'guides/install',
 						'guides/turnstile',
 						'guides/local-testing',
 						'guides/reinstall',

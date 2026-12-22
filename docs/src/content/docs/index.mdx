@@ -1,18 +1,18 @@
 ---
 title: openSendForm
-description: A free, open-source form-to-email service. Install it once on cPanel hosting and use it for the forms on all your websites.
+description: Free, open-source contact forms for static sites, built for cPanel shared hosting. Install it once and use it for the forms on all your websites.
 template: splash
 editUrl: false
 hero:
-  title: Contact forms for static sites, on hosting you already have.
-  tagline: openSendForm is a free, open-source form-to-email service. Install it once on cPanel hosting and use it for the forms on all your websites.
+  title: Contact forms for static sites, built for cPanel shared hosting.
+  tagline: openSendForm is a free, open-source form-to-email service designed for ordinary cPanel shared hosting. Install it once and use it for the forms on all your websites.
   actions:
     - text: Download
       link: https://github.com/joel-marks/openSendForm/releases/latest
       icon: download
       variant: primary
-    - text: Read the docs
-      link: /guides/
+    - text: Installation guide
+      link: /guides/install/
       icon: right-arrow
       variant: secondary
 ---
@@ -23,13 +23,20 @@ import { Card, CardGrid, Steps } from '@astrojs/starlight/components';
 
 <Steps>
 
-1. **Install it on your hosting.** Upload one zip file, point a domain or subdomain at it, and follow the setup pages in your browser.
+1. **Install it on your hosting.** Give it a subdomain, such as forms.example.com, and follow the setup pages.
 
 2. **Create a form and paste the snippet into your site.** The admin panel gives you a short piece of HTML and one script line. Change the fields to suit.
 
 3. **Submissions arrive by email.** They are sent through your own mailbox, to the address you choose for each form.
 
 </Steps>
+
+## Designed for cPanel shared hosting
+
+- You install it with cPanel File Manager and an installer in your browser.
+- It stores its data in SQLite, so there is no database to create.
+- Its scheduled tasks run from cPanel Cron Jobs.
+- Installing it needs no root access, Docker, Node.js or command line.
 
 ## Who it is for
 
@@ -38,8 +45,8 @@ People who run static sites or client sites, and want working forms without a th
 ## What you get
 
 <CardGrid>
-	<Card title="One installation, many sites" icon="server">
-		Create a form for each website. They all use the same installation and the same admin panel.
+	<Card title="One admin panel" icon="server">
+		Manage the forms for every website in one place. Each form has its own recipient.
 	</Card>
 	<Card title="Allowed origins per form" icon="padlock">
 		Each form has its own list of website addresses. Submissions from any other origin are refused.
@@ -48,7 +55,7 @@ People who run static sites or client sites, and want working forms without a th
 		A hidden trap field, signed tokens and rate limits work from the start. You can add [Cloudflare Turnstile](/guides/turnstile/) to any form.
 	</Card>
 	<Card title="Retries and failure alerts" icon="email">
-		If an email cannot be sent, openSendForm tries again later, with five attempts in total by default. You get an alert when delivery fails. Both use cron jobs that you add in cPanel.
+		If an email cannot be sent, openSendForm tries again later, with five attempts in total by default. You get an alert when delivery fails.
 	</Card>
 	<Card title="Two-factor sign-in" icon="phone">
 		Admins can protect their account with an authenticator app and recovery codes.
@@ -62,9 +69,8 @@ People who run static sites or client sites, and want working forms without a th
 
 - **PHP** 8.1 or newer.
 - **PHP extensions:** `pdo_sqlite`, `openssl` and `mbstring`. Also `curl` for Turnstile, monitoring and update notices, and `zip` for upgrades from the admin panel.
-- **Database:** SQLite, which is a file that openSendForm creates for you. The setup pages also offer MySQL, but it does not work in the current version.
-- **cPanel hosting** where you can upload files, point a domain or subdomain at a folder, and add cron jobs.
-- **A mailbox** to send from, with its SMTP details.
+- **A domain or subdomain** of its own, whose document root you can choose.
+- **A mailbox** to send from.
 - **HTTPS** is strongly recommended. The setup pages warn you if it is missing.
 
 ---

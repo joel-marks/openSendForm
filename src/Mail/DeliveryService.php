@@ -8,6 +8,7 @@ use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Submission\SubmissionRepository;
+use OpenSendForm\Text;
 
 /**
  * Drives one delivery attempt per call and, separately, the operator's
@@ -54,7 +55,18 @@ final class DeliveryService
     }
 
     /**
+     * Whether PHP can build the email. Without mbstring it cannot.
+     */
+    public static function canBuildMessages(): bool
+    {
+        return function_exists('mb_substr');
+    }
+
+    /**
      * Attempt to deliver a single stored submission.
+     *
+     * While mbstring is missing nothing is attempted: the submission stays as it
+     * is and stays due, so the sweep sends it once the extension is back.
      *
      * On success: status 'sent', attempts incremented, last_attempt_at set;
      * the stored content is then cleared unless the form's store_content is
@@ -70,6 +82,10 @@ final class DeliveryService
     {
         $submission = $this->submissions->findById($submissionId);
         if ($submission === null) {
+            return self::RESULT_SKIPPED;
+        }
+
+        if (!self::canBuildMessages()) {
             return self::RESULT_SKIPPED;
         }
 
@@ -232,11 +248,6 @@ final class DeliveryService
 
     private function truncateError(string $message): string
     {
-        $message = trim($message);
-        if (mb_strlen($message) <= self::ERROR_CAP) {
-            return $message;
-        }
-
-        return mb_substr($message, 0, self::ERROR_CAP) . '…';
+        return Text::limit(trim($message), self::ERROR_CAP, '…');
     }
 }

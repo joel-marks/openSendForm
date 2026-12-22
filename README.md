@@ -25,36 +25,38 @@ Cloudflare Turnstile. Server-rendered admin panel with 2FA.
 ## Installing
 
 openSendForm is designed to install on ordinary shared cPanel/PHP hosting with
-no command line - just a file upload and a short browser wizard. Grab the
-release zip (`osf-php-vX.Y.Z.zip`) - see **Releases & upgrading** below for
-where to get it and how to upgrade later.
+no command line - just a file upload and a short browser wizard.
 
-1. **Upload and extract the zip** into a folder on your host, and point a
-   domain or subdomain at that folder's `public/` directory (its document
-   root). Everything the app needs is inside the zip - you never run Composer.
-2. **Visit your site in a browser.** Until it's set up, every page sends you to
-   the installer at `/install`.
-3. **Follow the steps:**
-   - *Hosting check* - the installer confirms your PHP version, required
-     extensions and that its folders are writable. Anything marked
-     “Action needed” must be fixed before you can continue; “Heads up” items
-     are optional.
-   - *Database* - choose the **built-in database (SQLite)** unless your host
-     told you to use MySQL. If you pick MySQL, enter the database details from
-     cPanel and the installer tests the connection for you.
-   - *Administrator* - create the account you'll sign in with (a name, email
-     and a password of at least 12 characters).
-   - *Finish* - the installer writes its settings and locks itself so it can't
-     be run again by accident.
+**Follow the [install guide](https://opensendform.com/guides/install).** It shows every
+step in cPanel, with fixes for what can go wrong. In short:
+
+1. **Download** `osf-php-vX.Y.Z.zip` from the
+   [latest release](https://github.com/joel-marks/openSendForm/releases/latest),
+   upload it to your hosting account and extract it. You never run Composer.
+2. **Point a subdomain at the `public/` folder** inside the extracted `osf-php/`
+   folder.
+3. **Open the site** and follow the installer: hosting check, database,
+   administrator, email sending, scheduled tasks and bot protection. The email and
+   scheduled tasks steps can be skipped and done later under *Email > Settings*;
+   until email is set up, submissions are saved but not sent.
 4. **Sign in** at `/admin/login` with the account you just created.
 
-**Email comes after first login.** A fresh install stores submissions but does
-not send email yet; you enable email delivery from the admin panel once you're
-signed in (see *Setting up email* below). Until then, submissions are safely
-saved and can be delivered once mail is set up.
+**The document root is required.** It must be the `public/` folder, on a domain or
+subdomain of its own. openSendForm does not work in a subfolder of a website, or
+with its files moved into `public_html`. If you cannot set the document root,
+ask your host to. Every folder beside `public/` also ships a deny-all `.htaccess`, as
+extra protection on hosts that only allow document roots inside `public_html`.
 
-**Re-running the installer** is deliberate: delete the file
-`var/install.lock` with your host's file manager, then reload `/install`.
+**Re-running the installer** is deliberate: delete the file `var/install.lock` with
+your host's file manager, then open `/install`. Before you do:
+
+- Anyone who opens the address can run the setup until you have finished it.
+- Your settings in `var/config.php` are replaced, so have your email settings ready.
+- If you keep the database, the administrator you create needs an email address
+  that no admin has yet.
+
+The [reinstall guide](https://opensendform.com/guides/reinstall) covers what to back up
+and what is kept.
 
 ## Releases & upgrading
 
@@ -83,50 +85,6 @@ php bin/verify-release.php osf-php-vX.Y.Z.zip --require-signature
 The trusted public keys are in `src/Update/ReleaseKeys.php`. The zip also holds a
 signed list of its own files (`MANIFEST.json` and `MANIFEST.json.sig`), which is
 what the Upgrade page checks.
-
-### Installing (cPanel walk-through)
-
-The friction-free order is **upload and extract first, then point the document
-root at the extracted `public/`** - not the other way around. You never need to
-know or type an absolute path; you *discover* where things landed.
-
-1. **Upload and extract first.** In the cPanel File Manager, upload
-   `osf-php-vX.Y.Z.zip` into your hosting account and **Extract** it there.
-   You get one folder, `osf-php/`, containing `bin`, `public`, `src`,
-   `var` and others.
-2. **Find where it landed - don't hard-code paths.** In File Manager, the
-   install is simply the folder that contains both `bin` and `public`. If you're
-   unsure where your host keeps sites, cPanel's own **Cron Jobs** page prints an
-   example path to your home directory - that's the shape your host uses.
-3. **Fix permissions.** Some hosts extract zips with loose or wrong modes. From
-   inside the `osf-php/` folder (File Manager's Terminal, or SSH), run:
-   ```
-   find . -type d -exec chmod 755 {} \;
-   find . -type f -exec chmod 644 {} \;
-   chmod 755 bin/osf
-   ```
-   This sets the safe modes the app expects on shared hosting (directories 755,
-   files 644, the `bin/osf` tool 755).
-4. **Point the document root at `public/`.** Two supported layouts:
-   - **Dedicated document root (recommended).** In *Domains* / *Subdomains*, set
-     the site's Document Root to the `public/` directory **inside** the
-     extracted `osf-php/` folder. Only `public/` is ever web-served;
-     everything else stays private.
-   - **Shared `public_html`.** If your host won't let you change the document
-     root, move the **contents** of `osf-php/` into `public_html` so it
-     holds `bin`, `public`, `src`, `var`, … The bundled `.htaccess` files then
-     keep the non-public folders private on Apache hosts. Every server-side
-     folder (`src/`, `templates/`, `migrations/`, `bin/`, `vendor/`, `var/`)
-     ships a deny-all `.htaccess`. (Deny-all rules are Apache-specific; the
-     recommended dedicated-`public/` layout does not depend on them.)
-5. **Verify the certificate (HTTPS).** Before finishing setup, confirm the
-   domain has a valid certificate - cPanel *SSL/TLS Status* / **AutoSSL**: run it
-   and wait for the padlock. Sessions and submit tokens are safest over HTTPS.
-6. **Run the installer.** Visit the site; every page redirects to `/install`
-   until setup is done. Follow it (hosting check → database → administrator →
-   email sending → finish), then sign in at `/admin/login`. The final screen
-   gives you the two cron commands to add (monitoring and email retry) with the
-   real paths already filled in.
 
 > **Testing email delivery honestly.** A test message sent to a mailbox **on the
 > same server** can bypass the SPF/DKIM/DMARC checks that real recipients apply,
@@ -223,8 +181,14 @@ Use this from 0.3.0 or older, or when the page says your hosting can't do it.
 1. **Make a backup,** then extract the new `osf-php-vX.Y.Z.zip` somewhere else.
 2. **Copy the new files over your existing installation, replacing everything
    *except* the `var/` folder.** `var/` is where your settings, database and
-   install lock live. If your host resets file permissions on upload, re-run the
-   three `chmod` commands from *Installing* step 3.
+   install lock live. If your host resets file permissions on upload, run
+   this inside the `osf-php/` folder:
+
+   ```
+   find . -type d -exec chmod 755 {} \;
+   find . -type f -exec chmod 644 {} \;
+   chmod 755 bin/osf
+   ```
 3. **Apply any new database migrations** by running
 
    ```
@@ -405,7 +369,8 @@ traffic, with no synthetic submissions sent on its behalf. A real submission
 that fails to deliver already enters `failed`/`dead` via the normal retry
 machinery; the monitor alerts once on a form's first entry into `failed` since
 its last healthy delivery, once if it reaches `dead`, and sends a recovery
-notice when a later delivery for that form succeeds. The dashboard and
+notice when a later delivery for that form succeeds. It does the same, once each
+way, when a form's Turnstile set-up stops working (see *Cloudflare Turnstile*). The dashboard and
 *Status > Monitoring* show each form's last real delivery outcome. No repeat alerts.
 
 Wire it to cron on cPanel, hourly, alongside `mail:retry`:
@@ -421,7 +386,7 @@ sweep, so a longer interval simply checks less often. There is no per-form
 scheduling to tune.
 
 With `--quiet` the job prints only when something changed since the last run: the
-canary started failing or recovered, or a form's delivery state changed. cPanel
+canary started failing or recovered, or a form's delivery or Turnstile state changed. cPanel
 emails any cron output, so a lasting problem gets you one email, not one every
 hour. To see the current state at any time, run `monitor:status` or open
 *Status > Monitoring*.
@@ -470,6 +435,11 @@ has *both* a sitekey and a secret stored; otherwise the challenge is skipped.
    endpoint advertises only the sitekey (`{"...","turnstile":{"sitekey":...}}`)
    so the embed JS can render the widget.
 
+A new secret is checked with Cloudflare when you save it, in the admin panel and on
+the command line. If Cloudflare says it is wrong, nothing is saved. If Cloudflare
+cannot be reached, it is saved and you are told that it could not be checked.
+Turnstile needs PHP's `curl` extension and cannot be turned on without it.
+
 The client sends the widget's token back in the reserved field **`_osf_cf`**.
 The fields the widget injects itself (`cf-turnstile-response`, and
 `g-recaptcha-response` in compatibility mode) are accepted as the token too.
@@ -480,6 +450,11 @@ and a token Cloudflare rejects with `turnstile_failed`. The policy is
 with malformed data the submission is allowed through (the honeypot, submit
 token and rate limits still apply) - only a response that positively says the
 token is invalid rejects it.
+
+A **mistake in the set-up** is not an outage: Cloudflare refuses the secret, or
+PHP has no `curl`. Submissions are still accepted, but the dashboard and the form's
+page show a warning until it is fixed, and the hourly monitor sends one email when
+the problem starts and one when it is over.
 
 ## The notification email
 
@@ -593,10 +568,13 @@ PHPUnit test forbids any hardcoded colour outside `tokens.css`.
 
 The palette values are the GitHub **Primer primitives** (`@primer/primitives`,
 MIT) vendored as resolved hex, each token annotated with the Primer source it
-maps from. All colour pairs meet WCAG AA contrast. The `data-palette`
+maps from. Most text meets WCAG AA contrast (4.5:1), but not every pair does:
+`--osf-text-subtle` reaches 3.8 to 4.5 on the dark backgrounds and 4.3 on the light raised
+one, and in the light palette the accent, warning and danger colours reach 4.2 to 4.4 on
+their own `-subtle` backgrounds. The `data-palette`
 attribute on `<html>` is reserved for alternative palettes; only `github` is
 implemented today. Because the token contract is shared verbatim with the docs
-site, the app and **osf-php.com** render in one visual language - the docs
+site, the app and **opensendform.com** render in one visual language - the docs
 site loads the same `tokens.css`.
 
 The theme toggle in the top nav cycles **Dark → Light → Auto** (Auto follows

@@ -175,6 +175,38 @@ final class FormRepositoryTest extends TestCase
         );
     }
 
+    public function testADefaultPortIsDroppedWhenSaving(): void
+    {
+        $form = $this->repo()->createForm('A', 'a@example.com', [
+            'https://example.com:443',
+            'https://example.com',
+            'http://example.com:80/',
+            'http://example.com:443',
+        ]);
+
+        self::assertSame(
+            ['https://example.com', 'http://example.com', 'http://example.com:443'],
+            $form['allowed_origins']
+        );
+    }
+
+    public function testAnOriginSavedWithADefaultPortByAnOlderVersionStillWorks(): void
+    {
+        $db = Database::connect('sqlite::memory:');
+        (new MigrationRunner($db, dirname(__DIR__, 2) . '/migrations'))->migrate();
+        $repo = new FormRepository($db);
+        $id = (int) $repo->createForm('A', 'a@example.com', ['https://example.com'])['id'];
+        $db->execute(
+            'UPDATE forms SET allowed_origins = :o WHERE id = :id',
+            ['o' => '["https://example.com:443","https://example.com","http://localhost:8080"]', 'id' => $id]
+        );
+
+        self::assertSame(
+            ['https://example.com', 'http://localhost:8080'],
+            $repo->findById($id)['allowed_origins']
+        );
+    }
+
     public function testRejectsOriginWithPath(): void
     {
         $this->expectException(InvalidArgumentException::class);

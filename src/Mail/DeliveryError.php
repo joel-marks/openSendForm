@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Mail;
 
+use OpenSendForm\Text;
+
 /**
  * Puts a stored SMTP error (submissions.last_error) into plain language.
  */
@@ -41,6 +43,6 @@ final class DeliveryError
     {
         $text = trim((string) preg_replace('/[\s\x00-\x1F\x7F]+/', ' ', $text));
 
-        return mb_strlen($text) > self::SUMMARY_CAP ? mb_substr($text, 0, self::SUMMARY_CAP) . '...' : $text;
+        return Text::limit($text, self::SUMMARY_CAP, '...');
     }
 }

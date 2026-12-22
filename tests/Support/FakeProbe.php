@@ -21,6 +21,7 @@ final class FakeProbe implements EnvironmentProbe
         'pdo_sqlite' => true,
         'pdo_mysql'  => true,
         'openssl'    => true,
+        'mbstring'   => true,
         'curl'       => true,
     ];
 

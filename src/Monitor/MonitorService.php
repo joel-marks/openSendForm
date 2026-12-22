@@ -13,6 +13,7 @@ use OpenSendForm\Mail\DeliveryError;
 use OpenSendForm\Mail\MailerInterface;
 use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Submission\SubmissionRepository;
+use OpenSendForm\Turnstile\TurnstileFaults;
 use Throwable;
 
 /**
@@ -40,6 +41,9 @@ use Throwable;
  *     alert: on the first entry into 'failed' since the last healthy delivery,
  *     one on 'dead', and a recovery notice when a later delivery succeeds. No
  *     synthetic traffic is generated for this - it is pure observation.
+ *
+ * A run also mails once when a form's Turnstile set-up turns out to be faulty and
+ * once when that is over (see TurnstileFaults; submissions discover it).
  *
  * All state lives in monitor_checks; nothing is kept in memory between runs.
  */
@@ -74,7 +78,8 @@ final class MonitorService
         private Config $config,
         private ConfigWriter $configWriter,
         private Clock $clock,
-        private Sleeper $sleeper
+        private Sleeper $sleeper,
+        private ?TurnstileFaults $turnstileFaults = null
     ) {
     }
 
@@ -94,6 +99,7 @@ final class MonitorService
      *   canary_detail: ?string,
      *   canary_form: ?string,
      *   passive_transitions: int,
+     *   turnstile_changes: int,
      *   state_changed: bool,
      *   alerts_sent: int,
      *   alert_error: ?string,
@@ -176,6 +182,30 @@ final class MonitorService
             $results[] = $this->resultRow('form', $formId, (string) $form['name'], $current === 'ok', $event . ': ' . $detail);
         }
 
+        // --- 3. Turnstile set-up -----------------------------------------
+        $turnstileChanges = 0;
+        foreach ($active as $form) {
+            $formId = (int) $form['id'];
+            if ($this->turnstileFaults?->changedSinceAlert($formId) !== true) {
+                continue;
+            }
+
+            $turnstileChanges++;
+            $fault = $this->turnstileFaults->current($formId)?->fault();
+            $detail = $fault ?? 'The problem with the Turnstile set-up is over.';
+            $this->tallyAlert(
+                $this->trySend(
+                    $form,
+                    gmdate('Y-m-d H:i:s', $this->clock->now()),
+                    $detail,
+                    $fault === null ? 'turnstile_recovered' : 'turnstile_off'
+                ),
+                $alertsSent,
+                $alertError
+            );
+            $results[] = $this->resultRow('form', $formId, (string) $form['name'], $fault === null, 'Turnstile: ' . $detail);
+        }
+
         return [
             'secret_generated'    => $secretGenerated,
             'purged'              => $purged,
@@ -185,7 +215,8 @@ final class MonitorService
             'canary_detail'       => $canaryDetail,
             'canary_form'         => $canaryForm,
             'passive_transitions' => $passiveTransitions,
-            'state_changed'       => $canaryChanged || $passiveTransitions > 0,
+            'turnstile_changes'   => $turnstileChanges,
+            'state_changed'       => $canaryChanged || $passiveTransitions > 0 || $turnstileChanges > 0,
             'alerts_sent'         => $alertsSent,
             'alert_error'         => $alertError,
             'elapsed_seconds'     => $this->clock->now() - $startedAt,
@@ -196,7 +227,7 @@ final class MonitorService
     /**
      * One sentence saying what a run found, for the top of its output.
      *
-     * @param array{canary_ran:bool, canary_ok:?bool, canary_changed:bool, passive_transitions:int} $summary From run().
+     * @param array{canary_ran:bool, canary_ok:?bool, canary_changed:bool, passive_transitions:int, turnstile_changes:int} $summary From run().
      */
     public static function headline(array $summary): string
     {
@@ -217,11 +248,18 @@ final class MonitorService
             default => '',
         };
 
-        if ($canary === '' && $forms === '') {
+        $changed = $summary['turnstile_changes'];
+        $turnstile = match (true) {
+            $changed <= 0  => '',
+            $changed === 1 => 'the Turnstile state of 1 form changed',
+            default        => "the Turnstile state of {$changed} forms changed",
+        };
+
+        if ($canary === '' && $forms === '' && $turnstile === '') {
             return 'Healthy - the canary delivered and no form delivery state changed.';
         }
 
-        return ucfirst(implode(', and ', array_filter([$canary, $forms]))) . ' - see the details below.';
+        return ucfirst(implode(', and ', array_filter([$canary, $forms, $turnstile]))) . ' - see the details below.';
     }
 
     /**
@@ -507,7 +545,7 @@ final class MonitorService
 
     /**
      * @param array<string, mixed> $form
-     * @param 'failing'|'dead'|'recovered' $event
+     * @param 'failing'|'dead'|'recovered'|'turnstile_off'|'turnstile_recovered' $event
      * @return bool|string True when the email was sent, else the error string.
      */
     private function trySend(array $form, string $checkedAt, string $detail, string $event): bool|string
@@ -517,7 +555,7 @@ final class MonitorService
 
             return true;
         } catch (Throwable $e) {
-            $label = $event === 'recovered' ? 'recovery' : 'alert';
+            $label = in_array($event, ['recovered', 'turnstile_recovered'], true) ? 'recovery' : 'alert';
 
             return 'could not send ' . $label . ' email for form "'
                 . (string) $form['name'] . '": ' . $e->getMessage();
@@ -526,7 +564,7 @@ final class MonitorService
 
     /**
      * @param array<string, mixed> $form
-     * @param 'failing'|'dead'|'recovered' $event
+     * @param 'failing'|'dead'|'recovered'|'turnstile_off'|'turnstile_recovered' $event
      *
      * @throws \RuntimeException when there is no recipient, or the mailer throws.
      */
@@ -556,6 +594,17 @@ final class MonitorService
             'recovered' => [
                 'RECOVERED',
                 'A form that was previously failing is working again.',
+                'No action needed; this is the all-clear from openSendForm monitoring.',
+            ],
+            'turnstile_off' => [
+                'TURNSTILE OFF',
+                'Cloudflare Turnstile is not protecting a form, because of its set-up.',
+                "Submissions still reach you, but without the Turnstile spam check. This is an\n"
+                    . 'automated alert from openSendForm monitoring.',
+            ],
+            'turnstile_recovered' => [
+                'RECOVERED',
+                'The Turnstile problem of a form is over.',
                 'No action needed; this is the all-clear from openSendForm monitoring.',
             ],
         };

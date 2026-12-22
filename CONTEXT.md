@@ -1,39 +1,32 @@
 # openSendForm — current state
 
-Last updated: 2026-12-22 (feature/docs-site-foundation, Claude Code)
+Last updated: 2026-12-22 (fix/hosting-and-turnstile-reliability, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end and release-ready as **v0.5.3**: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end and release-ready as **v0.5.4**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **New in 0.5.3:** every password/code
-re-entry for a sensitive admin action shares login's rate limit.
-Suite: **1052 tests**. CI runs tests + a package
+with rollback, and zero-noise monitoring. **New in 0.5.4:** hosting problems and
+Turnstile set-up faults are shown and explained instead of failing silently.
+Suite: **1116 tests**. CI runs tests + a package
 build/verify on every PR/push. **MySQL does not work, see Open items.**
 
 ## Dev environment (native macOS, since the devcontainer was retired)
 - Intel Mac, MacPorts PHP 8.3, native Mailpit (SMTP localhost:1025, inbox localhost:8025),
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
-- `composer test` needs no TMPDIR setting. `_to-delete/` is gitignored and excluded by
-  build/verify-release.
-- Browser checks in `tests/browser/` pass natively against a scratch DB.
-  `2fa-double-submit.mjs` runs all three engines in one go if the server has raised sign-in
-  limits (the command is in the script header); each engine uses a fresh TOTP window.
+- `_to-delete/` is gitignored and excluded by build/verify-release.
+- Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
 
-## Website and docs (docs/, new)
+## Website and docs (docs/)
 - https://opensendform.com: landing page + guides (`/guides/`, reinstall, turnstile,
   local-testing, install). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
-  The first deploy happens when feature/docs-site-foundation is merged.
 - `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
-  Only its folder and docs/ are readable by the dev server (var/ is not).
 - `docs/scripts/check-dist.mjs`: links, anchors, third-party requests. `tests/Docs/DocsSiteTest`:
   every docs URL in the app has a page, no hardcoded colours, no em dashes (no Node needed).
 - Release: `docs` is on both exclusion lists; the verifier also refuses `node_modules` and
   `package.json` at any depth.
-- The install guide was written from a real installation of the zip. It says MySQL does not work,
-  and that hosts may force the document root into `public_html`.
 
 ## Decisions locked
 - PHP 8.1+ / Slim 4 / Composer / PHPMailer / SQLite default (MySQL optional via
@@ -58,6 +51,19 @@ method/body size -> field hygiene -> form lookup by URL key -> origin allowlist
 by SubmitPipelineOrderTest. Synthetic marking rides on the store stage. One bypass
 exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 
+## When the host is broken (0.5.4)
+- **Database:** connects on first use (`Database::lazy`), so the hosting check works without a driver or a
+  writable `var/`. Once installed, a database or settings problem gives the plain error page and
+  `ErrorHandler` writes the cause (never a trace) to PHP's error log. `public/index.php` catches the rest.
+- **mbstring** is required. If it goes away, `DeliveryService` attempts nothing and uses up no retries, the
+  dashboard says why, and the sweep sends the rest later. Such pages use `Text::limit`, never `mb_*`.
+- **curl** is a "Heads up"; without it Turnstile can't be turned on and web requests fail normally.
+- **Turnstile faults** (`TurnstileResult::SECRET_REJECTED`, `CURL_MISSING`) are not outages, but fail open too.
+  `TurnstileFaults` keeps them per form in `monitor_checks` (own kinds, no migration): warnings in the admin
+  panel, one email from `monitor:run` at the start and one at the end. `TurnstileKeys` checks new secrets.
+- **Document root** must be `public/`; no shared public_html layout. The deny files stay as extra protection.
+- **Origins:** a default port is dropped on save and read. **Cron commands** never name a web-server PHP.
+
 ## Upgrades (U2)
 - `Update\Upgrader` is the one engine behind `/admin/status/upgrade` (`UpgradeController`,
   `upgrade.js`) and `bin/osf upgrade | upgrade:status | upgrade:rollback`. `ReleasePackage` refuses
@@ -69,18 +75,15 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   also be able to sign in an admin on the OLD schema.
 - **The browser page outlives the code swap.** Keep the 303 for `/admin/upgrade/step`
   (`MaintenanceMiddleware`) and the landing on `/admin/upgrade/progress`, known to every version.
-- Only openSendForm's own top-level entries move. Foreign files in `public/` and cPanel's PHP block
-  in `public/.htaccess` are carried over.
-- The database backup is restored only when the upgrade changed the schema; the replaced one is kept
-  as `var/backups/*-before-rollback.sqlite`. Cleanup keeps the 3 newest copies.
+- Foreign files in `public/` and cPanel's PHP block in `public/.htaccess` are carried over.
+- The database backup is restored only when the upgrade changed the schema. The 3 newest copies are kept.
 - `Update\Maintenance`: `var/maintenance`, expires after 15 minutes; cron jobs exit 0 quietly.
 
 ## Signed releases + update notice (U1, extended in U2)
 - `Update\ReleaseKeys::TRUSTED`: ed25519 public keys. `SignatureVerifier` fails closed; sodium, else
   `paragonie/sodium_compat`. A detached `.zip.sig`, and `MANIFEST.json` + `.sig` inside the zip.
-- `Update\UpdateChecker`: GitHub releases, cached in `var/update-check.json`. Runs from `monitor:run`
-  (every 6h) and when Status > Updates or Upgrade opens (5-minute limit). Other pages read the cache.
-  GitHub counts a 304 against its limit (60 an hour per IP address).
+- `Update\UpdateChecker`: GitHub releases, cached in `var/update-check.json`; runs from `monitor:run` (every
+  6h) and when Status > Updates or Upgrade opens (5-minute limit).
 - Dashboard banner and account-menu dot; red and permanent if ANY newer release has "security" in
   its NAME. Config: `UPDATE_CHECK_ENABLED`, `UPDATE_REPO`.
 
@@ -99,7 +102,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## Notification email
 - `Mail\MessageBuilder` prepares HTML + plain text; escaping happens in
   `templates/email/notification.php`. Alert and test emails are plain text.
-- Turnstile fields are never stored or emailed. "Spam check: passed" needs a VALID verify.
+- Turnstile fields are never stored or emailed.
 
 ## Monitoring — zero-noise dark canary
 **Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run` (hourly cron):
@@ -119,8 +122,6 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   `/admin/{section}/{slug}`; routes and menu are built from it (`_subnav.php`).
 - `AdminRoutes::MOVED`: the 301s (GET only, no-store, query string kept).
 - 8-step installer. A Status page runs only its own `StatusReport` method.
-- Layout: Primer's values in tokens.css (sources in HISTORY, 0.5.1); one `.container` rule sizes
-  header and body. The sub-nav stacks below 48rem.
 - Colours only in `public/assets/tokens.css` (DesignSystemTest; email template exempt).
 - One send in-request, then always success (skipped when MAIL_ENABLED is off or SMTP_HOST
   empty). `retryDue` re-attempts due rows, up to 'dead' at MAIL_MAX_ATTEMPTS.
@@ -128,17 +129,15 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## Two-factor authentication
 - `Auth\TotpVerifier` is the only place a code is accepted: current step +/- 1, each code once
   across all flows. Recovery codes: 10, stored as hashes, shown only when created.
-- **Forms that take a code carry `data-submit-once`** (admin.js), or the page with new recovery
-  codes can be lost. Checked by `tests/browser/2fa-double-submit.mjs` (not in CI).
+- **Forms that take a code carry `data-submit-once`** (admin.js), or new recovery codes can be lost.
 - Re-entering a password or code (`AuthService::reauthenticate()`, `reauthenticatePassword()`) shares
   login's rate-limit buckets, message and 15-minute window.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.3). Top-level folder `osf-php/`,
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.4). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
-1.5 MB** (verified; now about 935,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
+1.5 MB** (verified; now about 943,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
 installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app never loads.
-- Atomic config writes compare `realpath()` of the target folder, so symlinked paths work.
 
 ## Known gaps / not built (by design)
 - No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).
@@ -148,8 +147,10 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- QUESTIONS.md, docs site: a wrong Turnstile secret key silently turns the check off; missing `curl`,
-  `mbstring` or `pdo_sqlite` is handled badly; the "shared public_html" layout does not work; README.
+- **https://opensendform.com has no certificate of its own yet** (seen 2026-12-22), so links from the app
+  give a browser warning. Needs Joel: repository Settings > Pages.
+- QUESTIONS.md, docs site: npm audit, favicon, a deny rule for hosts that force document roots into
+  `public_html`. 0.5.4: when the Turnstile alert is sent, docs deploying before the release.
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
 - QUESTIONS.md also has: U1 and U2 (what the swap moves, release names, tests before release), 0.5.1

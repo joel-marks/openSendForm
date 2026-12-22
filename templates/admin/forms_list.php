@@ -4,6 +4,7 @@ use function OpenSendForm\Admin\icon;
 
 /**
  * @var array<int, array<string, mixed>> $forms
+ * @var array<int, string> $turnstileFaults Forms whose Turnstile cannot work, by id.
  * @var string $csrf
  */
 ?>
@@ -51,7 +52,9 @@ use function OpenSendForm\Admin\icon;
                         <?php endif; ?>
                     </td>
                     <td data-label="Turnstile">
-                        <?php if ($turnstile): ?>
+                        <?php if (isset($turnstileFaults[$id])): ?>
+                            <span class="osf-badge osf-badge--danger">not working</span>
+                        <?php elseif ($turnstile): ?>
                             <span class="osf-badge osf-badge--info">on</span>
                         <?php else: ?>
                             <span class="osf-badge osf-badge--muted">off</span>

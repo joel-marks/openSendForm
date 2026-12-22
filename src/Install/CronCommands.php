@@ -10,9 +10,9 @@ namespace OpenSendForm\Install;
  * the copy-paste command block shown both by the installer's Scheduled tasks
  * step and by the admin Email settings page post-install.
  *
- * The PHP CLI binary is PHP_BINARY when the SAPI gives us one, else the common
- * cPanel CLI path; callers note the fallback in case the baked value is a web
- * SAPI binary. bin/osf is resolved from the project root two levels up from
+ * The PHP CLI binary is PHP_BINARY when that names a command-line PHP. Under a web
+ * SAPI it is often php-fpm, php-cgi or lsphp, which cron cannot use; then it is
+ * the common cPanel path and the pages ask the user to confirm it. bin/osf is resolved from the project root two levels up from
  * this file, so the paths point at wherever the app was extracted with no
  * manual entry.
  *
@@ -22,12 +22,22 @@ namespace OpenSendForm\Install;
  */
 final class CronCommands
 {
-    /** The PHP CLI binary to bake into the cron commands. */
-    public static function phpBinary(): string
-    {
-        $binary = defined('PHP_BINARY') ? PHP_BINARY : '';
+    private const USUAL_BINARY = '/usr/local/bin/php';
 
-        return $binary !== '' ? $binary : '/usr/local/bin/php';
+    public function __construct(private string $binary = PHP_BINARY)
+    {
+    }
+
+    /** Whether the PHP path is known to be a command-line PHP, not a guess. */
+    public function detected(): bool
+    {
+        return preg_match('~/php(-cli)?[\d.]*$~D', $this->binary) === 1;
+    }
+
+    /** The PHP CLI binary to bake into the cron commands. */
+    public function phpBinary(): string
+    {
+        return $this->detected() ? $this->binary : self::USUAL_BINARY;
     }
 
     /** The installation's root directory (where the app was extracted). */
@@ -43,14 +53,14 @@ final class CronCommands
     }
 
     /** The synthetic-monitoring cron command, verbatim and copy-paste ready. */
-    public static function monitorCommand(): string
+    public function monitorCommand(): string
     {
-        return self::phpBinary() . ' ' . self::osfPath() . ' monitor:run --quiet';
+        return $this->phpBinary() . ' ' . self::osfPath() . ' monitor:run --quiet';
     }
 
     /** The mail-retry cron command, verbatim and copy-paste ready. */
-    public static function retryCommand(): string
+    public function retryCommand(): string
     {
-        return self::phpBinary() . ' ' . self::osfPath() . ' mail:retry --quiet';
+        return $this->phpBinary() . ' ' . self::osfPath() . ' mail:retry --quiet';
     }
 }

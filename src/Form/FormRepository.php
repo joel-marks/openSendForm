@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenSendForm\Form;
 
 use InvalidArgumentException;
+use OpenSendForm\Http\OriginMatcher;
 use OpenSendForm\Storage\Database;
 
 /**
@@ -322,7 +323,7 @@ final class FormRepository
      *
      * Each origin is reduced to scheme + host + optional port, with no
      * path, query, fragment or trailing slash. Scheme and host are
-     * lower-cased. Duplicates are removed while preserving order.
+     * lower-cased, and the scheme's default port is dropped. Duplicates are removed while preserving order.
      *
      * @param array<int, string> $origins
      * @return array<int, string>
@@ -388,7 +389,7 @@ final class FormRepository
             $result .= ':' . $parts['port'];
         }
 
-        return $result;
+        return OriginMatcher::withoutDefaultPort($result);
     }
 
     /**
@@ -400,13 +401,17 @@ final class FormRepository
     private function hydrate(array $row): array
     {
         $origins = json_decode((string) $row['allowed_origins'], true);
+        // Versions before 0.5.4 saved a default port as typed, which never matched.
+        $origins = is_array($origins)
+            ? array_values(array_unique(array_map([OriginMatcher::class, 'withoutDefaultPort'], $origins)))
+            : [];
 
         return [
             'id'              => (int) $row['id'],
             'form_key'        => (string) $row['form_key'],
             'name'            => (string) $row['name'],
             'recipient_email' => (string) $row['recipient_email'],
-            'allowed_origins' => is_array($origins) ? $origins : [],
+            'allowed_origins' => $origins,
             'store_content'   => (int) $row['store_content'],
             'retention_days'  => (int) $row['retention_days'],
             'is_active'       => (int) $row['is_active'],

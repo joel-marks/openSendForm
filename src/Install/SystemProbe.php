@@ -28,7 +28,10 @@ final class SystemProbe implements EnvironmentProbe
 
     public function hasExtension(string $name): bool
     {
-        return extension_loaded($name);
+        // Some hosts keep an extension but disable the functions it is needed for.
+        $needed = ['curl' => 'curl_exec', 'mbstring' => 'mb_substr'][$name] ?? null;
+
+        return extension_loaded($name) && ($needed === null || function_exists($needed));
     }
 
     public function isWritable(string $path): bool

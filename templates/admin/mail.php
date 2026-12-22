@@ -25,7 +25,7 @@ use function OpenSendForm\Admin\icon;
  * @var string $csrf
  * @var string $cronMonitorCmd
  * @var string $cronRetryCmd
- * @var string $cronPhp
+ * @var OpenSendForm\Install\CronCommands $cron
  * @var bool   $cronDone
  */
 ?>
@@ -154,9 +154,7 @@ use function OpenSendForm\Admin\icon;
         <button type="button" class="secondary outline" data-copy="<?= h($cronRetryCmd) ?>"><?= icon('copy') ?> Copy</button>
     </p>
 
-    <p><small>If cron reports that the PHP path (<code><?= h($cronPhp) ?></code>) does
-        not work, it is usually <code>/usr/local/bin/php</code> - replace the path
-        at the start of each command with that.</small></p>
+    <?php require __DIR__ . '/../_shared/cron_php_note.php'; ?>
 
     <?php if ($cronDone): ?>
         <p class="osf-flash osf-flash--success" role="status">

@@ -7,6 +7,7 @@ namespace OpenSendForm\Update;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Monitor\HttpClient;
+use OpenSendForm\Text;
 use OpenSendForm\Version;
 use RuntimeException;
 use Throwable;
@@ -334,7 +335,7 @@ final class UpdateChecker
 
     private function oneLine(string $message): string
     {
-        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message)), 0, 300);
+        return Text::limit(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message)), 300);
     }
 
     /**

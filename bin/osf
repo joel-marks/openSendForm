@@ -25,6 +25,9 @@ use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Install\Requirements;
 use OpenSendForm\Install\SystemProbe;
 use OpenSendForm\Submission\SubmissionRepository;
+use OpenSendForm\Turnstile\CurlTurnstileVerifier;
+use OpenSendForm\Turnstile\TurnstileFaults;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use OpenSendForm\Update\Maintenance;
 use OpenSendForm\Update\UpdateChecker;
 use OpenSendForm\Update\UpgradeException;
@@ -278,20 +281,37 @@ function cmdFormTurnstile(Database $db, array $args): int
     }
 
     $repo = new FormRepository($db);
-    // setTurnstile enforces both-or-neither; the validation above already
-    // guarantees a well-formed pair, so it will not throw here.
-    $updated = $disable
-        ? $repo->setTurnstile((int) $id, null, null)
-        : $repo->setTurnstile((int) $id, $sitekey, $secret);
-
-    if (!$updated) {
+    if ($repo->findById((int) $id) === null) {
         fwrite(STDERR, "No form found with ID {$id}\n");
         return 1;
+    }
+
+    $keys = new TurnstileKeys(new CurlTurnstileVerifier(), new TurnstileFaults($db, new SystemClock()), $repo);
+    $checked = true;
+    if ($disable) {
+        $keys->save((int) $id, null, null);
+    } else {
+        $sitekey = trim($sitekey);
+        $secret = trim($secret);
+        if ($sitekey === '' || $secret === '') {
+            fwrite(STDERR, "form:turnstile requires --sitekey and --secret (or --disable)\n\n" . usage());
+            return 1;
+        }
+        try {
+            $checked = $keys->check($secret);
+        } catch (InvalidArgumentException $e) {
+            fwrite(STDERR, $e->getMessage() . "\n");
+            return 1;
+        }
+        $keys->save((int) $id, $sitekey, $secret);
     }
 
     fwrite(STDOUT, $disable
         ? "Turnstile disabled for form #{$id}.\n"
         : "Turnstile enabled for form #{$id}.\n");
+    if (!$checked) {
+        fwrite(STDOUT, TurnstileKeys::NOT_CHECKED . "\n");
+    }
 
     return 0;
 }
@@ -325,6 +345,7 @@ function cmdFormDelete(Database $db, array $args): int
     // Cascade: submissions first so the count is known, then the form row.
     $deleted = $submissions->deleteAllForForm((int) $id);
     $forms->deleteForm((int) $id);
+    (new TurnstileFaults($db, new SystemClock()))->forget((int) $id);
 
     fwrite(STDOUT, sprintf(
         "Deleted form #%d \"%s\" (%s) and %d submission%s.\n",
@@ -585,6 +606,10 @@ function cmdMailRetry(Database $db, Config $config, array $args): int
             $summary[DeliveryService::RESULT_DEAD],
             $summary[DeliveryService::RESULT_SKIPPED]
         ));
+        if (!DeliveryService::canBuildMessages()) {
+            fwrite(STDERR, "The PHP \"mbstring\" extension is missing, so no email can be sent. Turn it on, or ask your "
+                . "host to. Waiting submissions are sent on the next run after that.\n");
+        }
     }
 
     return 0;
@@ -1301,7 +1326,8 @@ function buildMonitorService(Database $db, Config $config, Paths $paths): Monito
         $config,
         new ConfigWriter($paths->configPath),
         new SystemClock(),
-        new RealSleeper()
+        new RealSleeper(),
+        new TurnstileFaults($db, new SystemClock())
     );
 }
 

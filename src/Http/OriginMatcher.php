@@ -58,7 +58,8 @@ final class OriginMatcher
      * parse_url(), because PHP and browsers disagree on odd authorities (for
      * "https://evil.example\@good.example/" PHP sees good.example, a browser
      * goes to evil.example). Only a path, query or fragment may follow the
-     * origin, so credentials, backslashes and longer hosts never match.
+     * origin, so credentials, backslashes and longer hosts never match. The
+     * scheme's default port may be spelled out in the URL.
      *
      * @param array<int, string> $allowedOrigins Already-normalised origins.
      */
@@ -68,7 +69,14 @@ final class OriginMatcher
             return null;
         }
 
+        $spellings = $allowedOrigins;
         foreach ($allowedOrigins as $origin) {
+            if (preg_match('~:\d+$~D', $origin) !== 1) {
+                $spellings[] = $origin . (str_starts_with($origin, 'https:') ? ':443' : ':80');
+            }
+        }
+
+        foreach ($spellings as $origin) {
             $length = strlen($origin);
             if ($length > 0
                 && strncasecmp($url, $origin, $length) === 0
@@ -112,6 +120,15 @@ final class OriginMatcher
             $origin .= ':' . $parts['port'];
         }
 
-        return $origin;
+        return self::withoutDefaultPort($origin);
+    }
+
+    /**
+     * "https://example.com:443" and "https://example.com" are one origin, and
+     * browsers always send the short form. The same goes for http and port 80.
+     */
+    public static function withoutDefaultPort(string $origin): string
+    {
+        return (string) preg_replace('~^(https://[^/]+):443$|^(http://[^/]+):80$~D', '$1$2', $origin);
     }
 }

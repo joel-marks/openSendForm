@@ -13,6 +13,7 @@ use OpenSendForm\Install\CronCommands;
 use OpenSendForm\Mail\MailboxChecker;
 use OpenSendForm\Mail\MailerInterface;
 use OpenSendForm\Mail\MailSettingsForm;
+use OpenSendForm\Text;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -359,6 +360,7 @@ final class MailController
             ? (string) ($data['smtp_port'] ?? '')
             : ($mailConfigured ? (string) $config->smtpPort() : MailSettingsForm::defaultPortFor($encryption));
 
+        $cron = new CronCommands();
         $vars = [
             'title'          => 'Email settings',
             'error'          => $error,
@@ -381,9 +383,9 @@ final class MailController
             // The scheduled-tasks (cron) block: the two commands with real paths,
             // findable here post-install (the installer's Finish + dashboard both
             // point at it). "Mark as set up" clears the dashboard reminder.
-            'cronMonitorCmd' => CronCommands::monitorCommand(),
-            'cronRetryCmd'   => CronCommands::retryCommand(),
-            'cronPhp'        => CronCommands::phpBinary(),
+            'cron'           => $cron,
+            'cronMonitorCmd' => $cron->monitorCommand(),
+            'cronRetryCmd'   => $cron->retryCommand(),
             'cronDone'       => $config->cronSetup() === 'done',
         ];
 
@@ -439,7 +441,7 @@ final class MailController
             return 'unknown error.';
         }
 
-        return mb_strlen($message) > 300 ? mb_substr($message, 0, 300) . '…' : $message;
+        return Text::limit($message, 300, '…');
     }
 
     // --- Container accessors ----------------------------------------------

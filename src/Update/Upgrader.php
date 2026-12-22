@@ -11,6 +11,7 @@ use OpenSendForm\Config;
 use OpenSendForm\Install\Paths;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
+use OpenSendForm\Text;
 use OpenSendForm\Version;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -1017,6 +1018,6 @@ final class Upgrader
 
     private static function oneLine(string $message): string
     {
-        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message)), 0, 500);
+        return Text::limit(trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message)), 500);
     }
 }

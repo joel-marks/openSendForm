@@ -34,7 +34,7 @@ $mailpitPrefill = $mailpitPrefill ?? false;
         <a href="https://opensendform.com/guides/local-testing" target="_blank" rel="noopener"
            class="osf-help-link" aria-label="About local testing (opens in a new tab)"
            title="About local testing">?</a>
-        <br><small>Dev only. Sets host <code>mailpit</code>, port <code>1025</code>,
+        <br><small>Dev only. Sets host <code>localhost</code>, port <code>1025</code>,
             no encryption, no login and a test From address - all still editable.</small>
     </p>
 <?php endif; ?>

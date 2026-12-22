@@ -10,7 +10,7 @@ use OpenSendForm\Storage\Database;
  * Data access for the monitor_checks table (migrations 010 + 012).
  *
  * This table is the ONLY source of monitor state. Since the dark-canary
- * redesign it holds two kinds of row (see migration 012):
+ * redesign the monitor keeps two kinds of row in it (see migration 012):
  *
  *   'canary' - the hourly dark canary heartbeat (one row per run). Feeds the
  *              Status page's "last run" readout, the stale-cron detection and
@@ -18,6 +18,9 @@ use OpenSendForm\Storage\Database;
  *   'form'   - PASSIVE per-form delivery health, written only on a transition
  *              of a form's last real delivery outcome (ok/failed/dead). detail
  *              carries the state word so the next run can read it back.
+ *
+ * Two more kinds belong to OpenSendForm\Turnstile\TurnstileFaults, which writes
+ * and reads them itself.
  *
  * All access is through prepared statements; comparisons use the portable
  * lexicographically-sortable 'Y-m-d H:i:s' UTC text the rest of the app uses.
@@ -52,14 +55,14 @@ final class MonitorRepository
     }
 
     /**
-     * Whether ANY check has ever been recorded - evidence that the monitor cron
+     * Whether the monitor has ever recorded a check - evidence that the monitor cron
      * has actually run at least once. Used to auto-clear the dashboard's
-     * "scheduled tasks not set up" reminder. Any kind counts (the canary writes
-     * one row every run).
+     * "scheduled tasks not set up" reminder. The canary writes one row every
+     * run; Turnstile faults do not count, as submissions record those.
      */
     public function hasAnyCheck(): bool
     {
-        $row = $this->db->fetchOne('SELECT COUNT(*) AS c FROM monitor_checks');
+        $row = $this->db->fetchOne("SELECT COUNT(*) AS c FROM monitor_checks WHERE kind IN ('canary', 'form')");
 
         return (int) ($row['c'] ?? 0) > 0;
     }

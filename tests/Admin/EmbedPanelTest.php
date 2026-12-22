@@ -78,6 +78,37 @@ final class EmbedPanelTest extends TestCase
         self::assertStringContainsString('tabindex=&quot;-1&quot;', $body);
     }
 
+    /**
+     * @dataProvider withoutJavaScript
+     */
+    public function testThePanelSaysWhatHappensWithoutJavaScript(bool $allowed, bool $turnstile, string $expected): void
+    {
+        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], false, 30, true, $allowed);
+        if ($turnstile) {
+            $this->forms->setTurnstile((int) $form['id'], 'site', 'secret');
+        }
+        $this->login();
+
+        $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
+        $panel = (string) preg_replace('/\s+/', ' ', strip_tags((string) strstr($body, 'id="embed"')));
+
+        self::assertStringNotContainsString('still works if JavaScript is off', $panel);
+        self::assertStringContainsString($expected, $panel);
+        self::assertStringContainsString('Allow submissions without JavaScript', $panel);
+    }
+
+    /**
+     * @return array<string, array{bool, bool, string}>
+     */
+    public static function withoutJavaScript(): array
+    {
+        return [
+            'default'               => [false, false, 'cannot send this form: they see a page saying that it requires JavaScript'],
+            'allowed'               => [true, false, 'can send this form too, with less spam protection'],
+            'allowed but Turnstile' => [true, true, 'cannot send this form, because Turnstile needs JavaScript'],
+        ];
+    }
+
     public function testNewFormScreenHasNoEmbedPanel(): void
     {
         $this->login();

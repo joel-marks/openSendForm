@@ -2917,3 +2917,22 @@ and operator-approved.
 - Deviations: recovery codes are not shown during setup, so the guide covers two-factor sign-in after
   it. The landing page no longer mentions MySQL; the install guide does.
 - Not tested, needs a real cPanel: see QUESTIONS.md and the sprint summary.
+
+
+## 2026-12-22 - 0.5.4: hosting and Turnstile reliability
+- Branch: fix/hosting-and-turnstile-reliability (PR #54 was merged first, with Joel's approval, because this
+  sprint builds on its guides and findings)
+- Tasks: Turnstile secrets checked on saving; set-up faults told apart from outages, recorded, shown and
+  mailed once each way; missing curl and mbstring handled; hosting check reachable without a database; plain
+  error page and a log entry instead of empty 500 pages; default ports in origins; test settings, embed panel,
+  PHP version and cron wording; shared public_html layout removed from INSTALL.txt and README; README
+  mismatches corrected; guides updated; version 0.5.4.
+- Every defect was reproduced by a failing test first. Missing extensions are simulated in child processes
+  with `disable_functions`; broken hosts by running public/index.php under PHP's own web server.
+- Test results: full suite OK (1116 tests, was 1052). Docs build, link check and 17 checker tests OK. Release
+  zip built and verified (943,311 bytes). Upgrade on a scratch installation, from the published 0.5.3 zip
+  installed through its own installer: upgrade, rollback and second upgrade OK, forms and settings kept. The
+  new zip was signed with a throwaway key that only the scratch copies trusted.
+- Cloudflare's verify API was called with its test secrets and with invalid ones to record real answers.
+- Deviations: the installer has no Turnstile fields, so there was nothing to check there. The contrast claim
+  in QUESTIONS.md was measured again; more pairs than listed fall short, and the README names them.

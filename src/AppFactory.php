@@ -50,6 +50,8 @@ use OpenSendForm\Storage\Database;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Submit\SubmitPipeline;
 use OpenSendForm\Turnstile\CurlTurnstileVerifier;
+use OpenSendForm\Turnstile\TurnstileFaults;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use OpenSendForm\Turnstile\TurnstileVerifierInterface;
 use OpenSendForm\Update\Maintenance;
 use OpenSendForm\Update\UpdateChecker;
@@ -57,6 +59,9 @@ use OpenSendForm\Update\Upgrader;
 use OpenSendForm\Update\UpgradePreflight;
 use OpenSendForm\Validation\BoundedDnsChecker;
 use OpenSendForm\Validation\DnsChecker;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 use Slim\App;
 use Slim\Factory\AppFactory as SlimAppFactory;
 
@@ -75,8 +80,9 @@ final class AppFactory
      * Create a fully-configured Slim application.
      *
      * @param Config|null     $config Optional pre-built configuration.
-     * @param Database|null   $db     Optional database; defaults to a
-     *                                connection from the configured DSN.
+     * @param Database|null   $db     Optional database; defaults to one
+     *                                that connects to the configured DSN on
+     *                                first use.
      * @param DnsChecker|null $dns    Optional DNS checker; defaults to the
      *                                real system resolver.
      * @param Clock|null      $clock  Optional clock; defaults to the system
@@ -131,7 +137,7 @@ final class AppFactory
         ?SmtpSession $smtpSession = null
     ): App {
         $config ??= Config::fromEnvironment();
-        $db ??= Database::connect($config->dbDsn(), $config->dbUser(), $config->dbPass());
+        $db ??= Database::lazy($config->dbDsn(), $config->dbUser(), $config->dbPass());
         $dns ??= BoundedDnsChecker::fromSystem();
         $clock ??= new SystemClock();
         $turnstile ??= new CurlTurnstileVerifier();
@@ -150,6 +156,17 @@ final class AppFactory
 
         SlimAppFactory::setContainer($container);
         $app = SlimAppFactory::create();
+
+        // Once installed, nothing works without the database. Connecting here, inside
+        // the error middleware, gives every page the plain error page when it is
+        // down; before installation the hosting check must work without one.
+        if ($gateInstall && $installPaths->isInstalled()) {
+            $app->add(function (ServerRequestInterface $request, RequestHandlerInterface $handler) use ($db): ResponseInterface {
+                $db->pdo();
+
+                return $handler->handle($request);
+            });
+        }
 
         $app->addRoutingMiddleware();
 
@@ -241,6 +258,9 @@ final class AppFactory
             $container->set(DeliveryService::class, $delivery);
         }
         $container->set(TurnstileVerifierInterface::class, $turnstile);
+        $turnstileFaults = new TurnstileFaults($db, $clock);
+        $container->set(TurnstileFaults::class, $turnstileFaults);
+        $container->set(TurnstileKeys::class, new TurnstileKeys($turnstile, $turnstileFaults, $forms));
 
         // A transport for the admin mail wizard's test send. It always uses the
         // CURRENTLY SAVED config (fixed at build), independent of whether the
@@ -258,7 +278,7 @@ final class AppFactory
 
         $container->set(
             SubmitPipeline::class,
-            SubmitPipeline::create($config, $forms, $limiter, $tokens, $dns, $submissions, $delivery, $turnstile, new MonitorStamp($db, $clock, $config->monitorSecret()))
+            SubmitPipeline::create($config, $forms, $limiter, $tokens, $dns, $submissions, $delivery, $turnstile, new MonitorStamp($db, $clock, $config->monitorSecret()), $turnstileFaults)
         );
 
         // Admin authentication stack.

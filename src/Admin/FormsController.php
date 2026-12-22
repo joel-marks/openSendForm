@@ -8,7 +8,10 @@ use InvalidArgumentException;
 use OpenSendForm\Auth\Csrf;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Submission\SubmissionRepository;
+use OpenSendForm\Turnstile\TurnstileFaults;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use OpenSendForm\Version;
+use PDOException;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -31,9 +34,15 @@ final class FormsController
         ServerRequestInterface $request,
         ResponseInterface $response
     ): ResponseInterface {
+        $forms = self::forms($c)->listForms();
+
         return AdminView::renderPage($c, $response, 'forms_list', [
             'title' => 'Forms',
-            'forms' => self::forms($c)->listForms(),
+            'forms' => $forms,
+            'turnstileFaults' => array_filter(array_map(
+                static fn (array $form): ?string => self::turnstileFault($c, $form),
+                array_column($forms, null, 'id')
+            )),
         ], 'forms');
     }
 
@@ -62,6 +71,7 @@ final class FormsController
 
         try {
             $pair = self::resolveTurnstile($input['tsSitekey'], $input['tsSecret'], null);
+            $checked = $pair[1] === null || self::turnstileKeys($c)->check($pair[1]);
             $form = self::forms($c)->createForm(
                 $input['name'],
                 $input['recipient'],
@@ -71,12 +81,15 @@ final class FormsController
                 $input['isActive'],
                 $input['allowNojs']
             );
-            self::forms($c)->setTurnstile((int) $form['id'], $pair[0], $pair[1]);
+            self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
             return self::renderInvalid($c, $request, $response, null, $data, $e->getMessage(), 422);
         }
 
         self::flash($c)->success('Form "' . $form['name'] . '" created.');
+        if (!$checked) {
+            self::flash($c)->info(TurnstileKeys::NOT_CHECKED);
+        }
 
         // Land on the new form's own page, scrolled to its embed-code panel, so
         // the snippet to paste is immediately in front of the operator rather
@@ -129,6 +142,9 @@ final class FormsController
 
         try {
             $pair = self::resolveTurnstile($input['tsSitekey'], $input['tsSecret'], $form['turnstile_secret']);
+            $checked = $pair[1] === null
+                || $pair[1] === $form['turnstile_secret']
+                || self::turnstileKeys($c)->check($pair[1]);
             self::forms($c)->updateForm(
                 (int) $form['id'],
                 $input['name'],
@@ -139,12 +155,15 @@ final class FormsController
                 $input['isActive'],
                 $input['allowNojs']
             );
-            self::forms($c)->setTurnstile((int) $form['id'], $pair[0], $pair[1]);
+            self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
             return self::renderInvalid($c, $request, $response, $form, $data, $e->getMessage(), 422);
         }
 
         self::flash($c)->success('Form "' . $input['name'] . '" updated.');
+        if (!$checked) {
+            self::flash($c)->info(TurnstileKeys::NOT_CHECKED);
+        }
 
         return self::redirect($response, '/admin/forms');
     }
@@ -251,6 +270,7 @@ final class FormsController
         // then the form row itself.
         $submissionsDeleted = self::submissions($c)->deleteAllForForm($id);
         self::forms($c)->deleteForm($id);
+        self::turnstileFaults($c)->forget($id);
 
         self::flash($c)->success(sprintf(
             'Deleted form "%s" and its %d stored submission%s.',
@@ -403,6 +423,7 @@ final class FormsController
             'allowNojs'         => (int) $form['allow_nojs'] === 1,
             'turnstileSitekey'  => (string) ($form['turnstile_sitekey'] ?? ''),
             'turnstileSecretSet' => ($form['turnstile_secret'] ?? null) !== null,
+            'turnstileFault'    => self::turnstileFault($c, $form),
             'error'             => '',
         ];
     }
@@ -438,6 +459,7 @@ final class FormsController
             'turnstileSitekey'   => (string) ($data['turnstile_sitekey'] ?? ''),
             // Never echo the secret; keep the existing set/not-set state.
             'turnstileSecretSet' => $form !== null && ($form['turnstile_secret'] ?? null) !== null,
+            'turnstileFault'     => $form === null ? null : self::turnstileFault($c, $form),
             'error'              => $message,
             // The embed panel only renders for an existing form (it needs a key).
             'installUrl'         => $form === null ? '' : self::installUrl($request),
@@ -471,6 +493,22 @@ final class FormsController
         return $scheme . '://' . $authority;
     }
 
+    /**
+     * Why Turnstile is not protecting this form, or null when nothing is known
+     * to be wrong.
+     *
+     * @param array<string, mixed> $form
+     */
+    private static function turnstileFault(ContainerInterface $c, array $form): ?string
+    {
+        // Mid-upgrade the table may lack a column; the dashboard says so then.
+        try {
+            return self::turnstileFaults($c)->current((int) $form['id'])?->fault();
+        } catch (PDOException) {
+            return null;
+        }
+    }
+
     // --- Container accessors & tiny helpers -------------------------------
 
     private static function forms(ContainerInterface $c): FormRepository
@@ -487,6 +525,22 @@ final class FormsController
         $r = $c->get(SubmissionRepository::class);
 
         return $r;
+    }
+
+    private static function turnstileKeys(ContainerInterface $c): TurnstileKeys
+    {
+        /** @var TurnstileKeys $k */
+        $k = $c->get(TurnstileKeys::class);
+
+        return $k;
+    }
+
+    private static function turnstileFaults(ContainerInterface $c): TurnstileFaults
+    {
+        /** @var TurnstileFaults $f */
+        $f = $c->get(TurnstileFaults::class);
+
+        return $f;
     }
 
     private static function csrf(ContainerInterface $c): Csrf

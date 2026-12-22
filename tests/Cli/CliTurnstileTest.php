@@ -6,6 +6,7 @@ namespace OpenSendForm\Tests\Cli;
 
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Storage\Database;
+use OpenSendForm\Tests\Support\WithoutExtension;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -18,6 +19,8 @@ final class CliTurnstileTest extends TestCase
 {
     private string $dbPath;
     private string $osf;
+    /** What the stand-in for Cloudflare answers: a TurnstileResult case. */
+    private string $turnstile = 'INVALID';
 
     protected function setUp(): void
     {
@@ -57,6 +60,50 @@ final class CliTurnstileTest extends TestCase
         $disabled = $this->repo()->findById($id);
         self::assertNull($disabled['turnstile_sitekey']);
         self::assertNull($disabled['turnstile_secret']);
+    }
+
+    public function testASecretThatCloudflareRefusesIsNotSaved(): void
+    {
+        $this->osf('form:create', '--name=Contact', '--recipient=owner@example.com', '--origin=https://example.com');
+        $id = $this->onlyFormId();
+
+        $this->turnstile = 'SECRET_REJECTED';
+        $result = $this->osf('form:turnstile', (string) $id, '--sitekey=0xSITE', '--secret=0xWRONG');
+
+        self::assertSame(1, $result['code']);
+        self::assertStringContainsString('Cloudflare does not accept this', $result['stderr']);
+        self::assertStringNotContainsString('0xWRONG', $result['stdout'] . $result['stderr']);
+        self::assertNull($this->repo()->findById($id)['turnstile_secret']);
+    }
+
+    public function testASecretThatCannotBeCheckedIsSavedAndSaysSo(): void
+    {
+        $this->osf('form:create', '--name=Contact', '--recipient=owner@example.com', '--origin=https://example.com');
+        $id = $this->onlyFormId();
+
+        $this->turnstile = 'UNAVAILABLE';
+        $result = $this->osf('form:turnstile', (string) $id, '--sitekey=0xSITE', '--secret=0xSECRET');
+
+        self::assertSame(0, $result['code'], $result['stderr']);
+        self::assertStringContainsString('could not be checked', $result['stdout']);
+        self::assertSame('0xSECRET', $this->repo()->findById($id)['turnstile_secret']);
+    }
+
+    public function testWithoutCurlTurnstileCannotBeEnabled(): void
+    {
+        $this->osf('form:create', '--name=Contact', '--recipient=owner@example.com', '--origin=https://example.com');
+        $id = $this->onlyFormId();
+
+        $result = WithoutExtension::osf(
+            'curl',
+            ['form:turnstile', (string) $id, '--sitekey=0xSITE', '--secret=0xSECRET'],
+            ['DB_DSN' => 'sqlite:' . $this->dbPath]
+        );
+
+        self::assertSame(1, $result['code']);
+        self::assertStringContainsString('"curl"', $result['stderr']);
+        self::assertStringNotContainsString('undefined function', $result['stderr']);
+        self::assertNull($this->repo()->findById($id)['turnstile_secret']);
     }
 
     public function testEnableRequiresBothKeys(): void
@@ -104,7 +151,9 @@ final class CliTurnstileTest extends TestCase
      */
     private function osf(string ...$args): array
     {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($this->osf);
+        $cmd = escapeshellarg(PHP_BINARY)
+            . ' -d ' . escapeshellarg('auto_prepend_file=' . dirname(__DIR__) . '/Support/fake-turnstile-verifier.php')
+            . ' ' . escapeshellarg($this->osf);
         foreach ($args as $arg) {
             $cmd .= ' ' . escapeshellarg($arg);
         }
@@ -118,6 +167,7 @@ final class CliTurnstileTest extends TestCase
         $env['DB_DSN'] = 'sqlite:' . $this->dbPath;
         // Keep the child quiet: no Xdebug step-debug connect attempts/warnings.
         $env['XDEBUG_MODE'] = 'off';
+        $env['OSF_TEST_TURNSTILE'] = $this->turnstile;
 
         $process = proc_open($cmd, $descriptors, $pipes, null, $env);
         self::assertIsResource($process);

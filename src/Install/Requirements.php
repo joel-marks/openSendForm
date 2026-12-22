@@ -25,6 +25,16 @@ final class Requirements
     /** Minimum supported PHP version (see CLAUDE.md hard constraints). */
     public const MIN_PHP = '8.1.0';
 
+    /**
+     * What to do about a missing PHP extension. cPanel hosts differ: only some
+     * let the customer choose extensions.
+     */
+    public static function enableExtension(string $name): string
+    {
+        return "Turn on \"{$name}\" in cPanel under \"Select PHP Version\", then \"Extensions\", and reload this "
+            . 'page. If your cPanel does not have that, ask your host to turn it on.';
+    }
+
     public function __construct(
         private EnvironmentProbe $probe,
         private Paths $paths
@@ -43,6 +53,7 @@ final class Requirements
             $this->pdoSqlite(),
             $this->pdoMysql(),
             $this->openssl(),
+            $this->mbstring(),
             $this->curl(),
             $this->writable('var', $this->paths->varDir),
             $this->writable('var/data', $this->paths->dataDir),
@@ -79,8 +90,9 @@ final class Requirements
             'php_version',
             'PHP ' . $version . ' (need ' . self::MIN_PHP . ' or newer)',
             $ok ? self::PASS : self::FAIL,
-            $ok ? '' : 'Your hosting is running an older PHP. In cPanel open "Select PHP Version" '
-                . 'and switch to PHP 8.1 or newer, then reload this page.'
+            $ok ? '' : 'Your hosting is running an older PHP. In cPanel open "MultiPHP Manager" or '
+                . '"Select PHP Version", whichever your host offers, switch to PHP 8.1 or newer, then '
+                . 'reload this page.'
         );
     }
 
@@ -105,8 +117,8 @@ final class Requirements
             $mysqlPresent
                 ? 'SQLite is not available, so the simple built-in database cannot be used. '
                     . 'You can still install by choosing MySQL on the next step.'
-                : 'No database support was found at all. In cPanel enable the "pdo_sqlite" '
-                    . 'PHP extension (or "pdo_mysql" if you plan to use MySQL), then reload this page.'
+                : 'No database support was found at all. ' . self::enableExtension('pdo_sqlite')
+                    . ' If you plan to use MySQL, turn on "pdo_mysql" instead.'
         );
     }
 
@@ -122,7 +134,7 @@ final class Requirements
             'MySQL database support (pdo_mysql)',
             $ok ? self::PASS : self::WARN,
             $ok ? '' : 'MySQL support is not available. That is fine if you use the built-in '
-                . 'SQLite database; only enable the "pdo_mysql" extension in cPanel if you '
+                . 'SQLite database; only turn on the "pdo_mysql" extension if you '
                 . 'want to store data in a MySQL database instead.'
         );
     }
@@ -139,7 +151,23 @@ final class Requirements
             'Encryption support (openssl)',
             $ok ? self::PASS : self::FAIL,
             $ok ? '' : 'The "openssl" PHP extension is required for secure passwords and email. '
-                . 'Enable it in cPanel\'s PHP extensions, then reload this page.'
+                . self::enableExtension('openssl')
+        );
+    }
+
+    /**
+     * @return array{key:string, label:string, status:string, remedy:string}
+     */
+    private function mbstring(): array
+    {
+        $ok = $this->probe->hasExtension('mbstring');
+
+        return $this->row(
+            'mbstring',
+            'Text handling (mbstring)',
+            $ok ? self::PASS : self::FAIL,
+            $ok ? '' : 'The "mbstring" PHP extension is required to send you the emails. '
+                . self::enableExtension('mbstring')
         );
     }
 
@@ -154,8 +182,9 @@ final class Requirements
             'curl',
             'Web requests support (curl)',
             $ok ? self::PASS : self::WARN,
-            $ok ? '' : 'The "curl" extension is missing. openSendForm still works, but the optional '
-                . 'Cloudflare Turnstile spam check cannot be verified without it.'
+            $ok ? '' : 'The "curl" extension is missing. Your forms still work, but the optional '
+                . 'Cloudflare Turnstile spam check, the hourly monitoring and the update check do not. '
+                . self::enableExtension('curl')
         );
     }
 

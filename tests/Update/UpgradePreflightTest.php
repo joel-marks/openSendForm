@@ -43,6 +43,7 @@ final class UpgradePreflightTest extends TestCase
     {
         return [
             'no zip'         => [['extensions' => ['zip' => false]], 'zip', 'Select PHP Version'],
+            'no mbstring'    => [['extensions' => ['mbstring' => false]], 'mbstring', 'ask your host'],
             'uploads off'    => [['ini' => ['file_uploads' => '0'] + self::GOOD], 'upload_max_filesize', 'file_uploads'],
             'small upload'   => [['ini' => ['upload_max_filesize' => '1M'] + self::GOOD], 'upload_max_filesize', 'MultiPHP INI Editor'],
             'small post'     => [['ini' => ['post_max_size' => '1024K'] + self::GOOD], 'post_max_size', '"post_max_size" to 8M'],
@@ -104,7 +105,7 @@ final class UpgradePreflightTest extends TestCase
         ?string $readOnly = null
     ): UpgradePreflight {
         $probe = new FakeProbe();
-        $probe->extensions = $extensions + ['zip' => true, 'sodium' => true];
+        $probe->extensions = $extensions + ['zip' => true, 'mbstring' => true, 'sodium' => true];
         if ($readOnly !== null) {
             $probe->writable[$readOnly] = false;
         }

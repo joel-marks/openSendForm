@@ -284,6 +284,7 @@ final class AdminController
             'title'        => 'Dashboard',
             'totpEnabled'  => $totpEnabled,
             'monitorFailures' => $monitorFailures,
+            'mbstringMissing' => !(new \OpenSendForm\Install\SystemProbe())->hasExtension('mbstring'),
             'turnstileFaults' => $turnstileFaults,
             // Nudge shows only when 2FA is off and the admin has not dismissed
             'showNudge'    => !$totpEnabled && !$nudgeDismissed,

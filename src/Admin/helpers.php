@@ -44,12 +44,7 @@ if (!function_exists('OpenSendForm\\Admin\\truncate')) {
      */
     function truncate(string|null $value, int $length = 80): string
     {
-        $value = (string) $value;
-        if (mb_strlen($value) <= $length) {
-            return $value;
-        }
-
-        return mb_substr($value, 0, $length) . '…';
+        return \OpenSendForm\Text::limit((string) $value, $length, '…');
     }
 }
 

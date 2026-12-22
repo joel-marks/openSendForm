@@ -606,6 +606,10 @@ function cmdMailRetry(Database $db, Config $config, array $args): int
             $summary[DeliveryService::RESULT_DEAD],
             $summary[DeliveryService::RESULT_SKIPPED]
         ));
+        if (!DeliveryService::canBuildMessages()) {
+            fwrite(STDERR, "The PHP \"mbstring\" extension is missing, so no email can be sent. Turn it on, or ask your "
+                . "host to. Waiting submissions are sent on the next run after that.\n");
+        }
     }
 
     return 0;

@@ -83,6 +83,7 @@ final class UpgradePreflight
     {
         $checks = [
             $this->extension('zip', 'Zip support (ZipArchive)', 'open the release file'),
+            $this->extension('mbstring', 'Text handling (mbstring)', 'send you the emails'),
             // Never a blocker: the app ships a fallback written in plain PHP.
             self::row(
                 'sodium',
@@ -140,8 +141,7 @@ final class UpgradePreflight
             $name,
             $label,
             $this->probe->hasExtension($name),
-            "The \"{$name}\" PHP extension is needed to {$purpose}. In cPanel open \"Select PHP Version\", "
-                . "then \"Extensions\", tick \"{$name}\" and reload this page. If you cannot see that, ask your host to turn it on."
+            "The \"{$name}\" PHP extension is needed to {$purpose}. " . Requirements::enableExtension($name)
         );
     }
 

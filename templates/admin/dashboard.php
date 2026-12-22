@@ -28,6 +28,18 @@ use function OpenSendForm\Admin\icon;
     </div>
 <?php endif; ?>
 
+<?php if (($mbstringMissing ?? false) === true): ?>
+    <?php /* Not dismissible: no form email can be built without it. */ ?>
+    <div class="osf-flash osf-flash--error" role="alert">
+        <?= icon('alert-triangle') ?>
+        <span><strong>The PHP "mbstring" extension is missing</strong>, so submissions
+        are saved but not emailed to you. Turn it on in your hosting control panel, or
+        ask your host to. The waiting submissions are then sent by the hourly retry
+        job, or at once with <strong>Retry all due now</strong> on the
+        <a href="/admin/submissions">Submissions</a> page.</span>
+    </div>
+<?php endif; ?>
+
 <?php if (($monitorFailures ?? []) !== []): ?>
     <?php /* Not dismissible: a real submission has failed to deliver (or been
              given up on) for these forms and has not since recovered - the
@@ -203,7 +215,7 @@ use function OpenSendForm\Admin\icon;
                     <td data-label="Last error">
                         <?php if ($error === ''): ?>
                             <span aria-hidden="true">-</span>
-                        <?php elseif (mb_strlen($error) <= 80): ?>
+                        <?php elseif (truncate($error, 80) === $error): ?>
                             <?= h($error) ?>
                         <?php else: ?>
                             <details class="osf-error-detail">

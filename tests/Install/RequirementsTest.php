@@ -97,6 +97,29 @@ final class RequirementsTest extends TestCase
         self::assertTrue($req->hasFailures());
     }
 
+    public function testMbstringAbsentFails(): void
+    {
+        $probe = new FakeProbe();
+        $probe->extensions['mbstring'] = false;
+        $req = new Requirements($probe, $this->paths);
+
+        $check = $this->check($req, 'mbstring');
+        self::assertSame(Requirements::FAIL, $check['status']);
+        self::assertStringContainsString('"mbstring"', $check['remedy']);
+        self::assertTrue($req->hasFailures());
+    }
+
+    public function testAdviceNamesBothPhpPagesOfCpanel(): void
+    {
+        $probe = new FakeProbe();
+        $probe->phpVersion = '8.0.30';
+
+        $remedy = $this->check(new Requirements($probe, $this->paths), 'php_version')['remedy'];
+
+        self::assertStringContainsString('MultiPHP Manager', $remedy);
+        self::assertStringContainsString('Select PHP Version', $remedy);
+    }
+
     public function testCurlAbsentIsWarnMentioningTurnstile(): void
     {
         $probe = new FakeProbe();
@@ -106,6 +129,8 @@ final class RequirementsTest extends TestCase
         $check = $this->check($req, 'curl');
         self::assertSame(Requirements::WARN, $check['status']);
         self::assertStringContainsString('Turnstile', $check['remedy']);
+        self::assertStringContainsString('monitoring', $check['remedy']);
+        self::assertStringContainsString('update', $check['remedy']);
         self::assertFalse($req->hasFailures());
     }
 

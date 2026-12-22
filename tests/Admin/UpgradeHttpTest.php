@@ -413,7 +413,7 @@ final class UpgradeHttpTest extends TestCase
     private function setPreflight(array $ini): void
     {
         $probe = new FakeProbe();
-        $probe->extensions = ['zip' => true, 'sodium' => true];
+        $probe->extensions = ['zip' => true, 'mbstring' => true, 'sodium' => true];
         $container = $this->app->getContainer();
         self::assertInstanceOf(\DI\Container::class, $container);
         $container->set(

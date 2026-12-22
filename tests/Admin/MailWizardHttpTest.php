@@ -309,6 +309,7 @@ final class MailWizardHttpTest extends TestCase
         $body = (string) $this->get('/admin/email/settings')->getBody();
         self::assertStringContainsString('data-mailpit-prefill', $body);
         self::assertStringContainsString('Use test settings', $body);
+        self::assertStringContainsString('Sets host <code>localhost</code>', $body);
         self::assertStringContainsString('https://opensendform.com/guides/local-testing', $body);
     }
 
@@ -328,6 +329,7 @@ final class MailWizardHttpTest extends TestCase
         preg_match("/function initMailpitPrefill\\(\\)(.*?\\n\\})/s", $js, $fn);
         self::assertStringContainsString("set('mail_from_address'", $fn[1]);
         self::assertStringContainsString("set('mail_from_name'", $fn[1]);
+        self::assertStringContainsString("set('smtp_host', 'localhost')", $fn[1]);
     }
 
     public function testMailpitPrefillLinkHiddenInProduction(): void

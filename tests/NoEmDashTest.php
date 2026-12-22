@@ -68,6 +68,10 @@ final class NoEmDashTest extends TestCase
             'src/Update/UpgradeState.php',
             'src/Update/Upgrader.php',
             'src/Admin/UpgradeController.php',
+            'src/Admin/FormsController.php',
+            'src/Install/Requirements.php',
+            'src/Turnstile/TurnstileKeys.php',
+            'src/Turnstile/TurnstileResult.php',
         ];
 
         foreach ($files as $relative) {

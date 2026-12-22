@@ -10,7 +10,7 @@ use function OpenSendForm\Admin\icon;
  *
  * @var string $csrf
  * @var string $error
- * @var string $phpBinary  The PHP CLI binary baked into the cron commands.
+ * @var OpenSendForm\Install\CronCommands $cron
  * @var string $monitorCmd Full monitor:run command (php + path + subcommand).
  * @var string $retryCmd   Full mail:retry command.
  */
@@ -74,10 +74,7 @@ use function OpenSendForm\Admin\icon;
     <button type="button" class="secondary outline" data-copy="<?= h($retryCmd) ?>"><?= icon('copy') ?> Copy</button>
 </p>
 
-<p><small>If cron reports that the PHP path (<code><?= h($phpBinary) ?></code>)
-    does not work, your host’s PHP command line is usually
-    <code>/usr/local/bin/php</code> - replace the path at the start of each
-    command with that.</small></p>
+<?php require __DIR__ . '/../_shared/cron_php_note.php'; ?>
 
 <p><small>No rush - if you’d rather do this later, you can. The commands stay
     available from the admin <strong>Email</strong> tab, and openSendForm will

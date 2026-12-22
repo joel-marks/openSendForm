@@ -32,7 +32,7 @@ $installUrl = $installUrl ?? '';
 $embedVersion = $embedVersion ?? '';
 
 // The copy-paste embed snippet: a plain HTML form (whose action IS the submit
-// URL, so it works with JavaScript off) plus the one script tag. Built only
+// URL, for forms that allow submissions without JavaScript) plus the one script tag. Built only
 // for a saved form with a known installation URL.
 $snippet = '';
 if (($installUrl) !== '' && $formKey !== null) {
@@ -190,12 +190,24 @@ if (($installUrl) !== '' && $formKey !== null) {
     <section id="embed" aria-labelledby="embed-heading">
         <h2 id="embed-heading">Embed code</h2>
         <p>Paste this into any page you want the form on. It is two parts: a plain
-            HTML form and one <code>&lt;script&gt;</code> line. The form posts to
-            this installation directly, so it still works if JavaScript is off;
-            the script adds inline validation, a sent confirmation and spam
-            protection. Edit the fields between the <code>&lt;label&gt;</code>
+            HTML form and one <code>&lt;script&gt;</code> line. The script sends
+            the form to this installation and adds inline validation, a sent
+            confirmation and spam protection. Edit the fields between the <code>&lt;label&gt;</code>
             tags to suit - only the wrapping <code>&lt;form&gt;</code> and the
             script line must stay as-is.</p>
+        <p><strong>Without JavaScript:</strong>
+            <?php if ($turnstileSitekey !== '' && $turnstileSecretSet): ?>
+                visitors cannot send this form, because Turnstile needs JavaScript.
+                <em>Allow submissions without JavaScript</em> has no effect while
+                Turnstile is on.
+            <?php elseif (!$allowNojs): ?>
+                visitors cannot send this form: they see a page saying that it
+                requires JavaScript, and nothing is sent. To accept their messages,
+                turn on <em>Allow submissions without JavaScript</em> above.
+            <?php else: ?>
+                visitors can send this form too, with less spam protection, because
+                <em>Allow submissions without JavaScript</em> is on.
+            <?php endif; ?></p>
         <p class="osf-copy">
             <button type="button" class="secondary outline" data-copy="<?= h($snippet) ?>"><?= icon('copy') ?> Copy embed code</button>
         </p>

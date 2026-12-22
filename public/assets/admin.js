@@ -485,7 +485,7 @@
                     el.value = value;
                 }
             };
-            set('smtp_host', 'mailpit');
+            set('smtp_host', 'localhost');
             set('smtp_port', '1025');
             set('smtp_encryption', 'none');
             set('smtp_user', '');

@@ -469,13 +469,15 @@ final class InstallController
         string $error = '',
         int $status = 200
     ): ResponseInterface {
+        $cron = new CronCommands();
+
         return self::renderStep($c, $response, 'scheduled', 6, 'Scheduled tasks', [
             'title'      => 'Scheduled tasks',
             'csrf'       => self::csrf($c)->token(),
             'error'      => $error,
-            'phpBinary'  => CronCommands::phpBinary(),
-            'monitorCmd' => CronCommands::monitorCommand(),
-            'retryCmd'   => CronCommands::retryCommand(),
+            'cron'       => $cron,
+            'monitorCmd' => $cron->monitorCommand(),
+            'retryCmd'   => $cron->retryCommand(),
         ], $status);
     }
 
@@ -713,6 +715,12 @@ final class InstallController
 
     private static function requirements(ContainerInterface $c, ServerRequestInterface $request): Requirements
     {
+        // An upload can lose the empty var/data folder; the check reports a failure.
+        $dataDir = self::paths($c)->dataDir;
+        if (!is_dir($dataDir)) {
+            @mkdir($dataDir, 0775);
+        }
+
         // Request-aware probe so HTTPS detection reflects the live request.
         return new Requirements(new SystemProbe($request), self::paths($c));
     }

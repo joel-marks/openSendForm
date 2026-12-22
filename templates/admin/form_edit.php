@@ -20,6 +20,7 @@ use function OpenSendForm\Admin\icon;
  * @var bool        $allowNojs
  * @var string      $turnstileSitekey
  * @var bool        $turnstileSecretSet
+ * @var string|null $turnstileFault Why Turnstile cannot work here, if known.
  * @var string      $error
  * @var string      $csrf
  * @var string      $installUrl   Installation base URL; empty hides the embed panel.
@@ -56,6 +57,14 @@ if (($installUrl) !== '' && $formKey !== null) {
 
 <?php if (($error ?? '') !== ''): ?>
     <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($error) ?></strong></p>
+<?php endif; ?>
+
+<?php if (($turnstileFault ?? null) !== null): ?>
+    <div class="osf-flash osf-flash--error" role="alert">
+        <?= icon('alert-triangle') ?>
+        <span><strong>Turnstile is not protecting this form.</strong>
+        <?= h($turnstileFault) ?> Submissions still reach you in the meantime.</span>
+    </div>
 <?php endif; ?>
 
 <?php if (!$isNew && $formKey !== null): ?>
@@ -143,8 +152,9 @@ if (($installUrl) !== '' && $formKey !== null) {
         <legend><strong>Cloudflare Turnstile</strong> (optional)</legend>
         <small>
             Provide <em>both</em> a site key and a secret to enable Turnstile,
-            or clear the site key to disable it. The secret is stored
-            server-side and never displayed.
+            or clear the site key to disable it. A new secret is checked with
+            Cloudflare when you save. It is stored server-side and never
+            displayed.
         </small>
 
         <div class="osf-field">

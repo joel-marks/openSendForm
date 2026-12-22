@@ -50,6 +50,8 @@ use OpenSendForm\Storage\Database;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Submit\SubmitPipeline;
 use OpenSendForm\Turnstile\CurlTurnstileVerifier;
+use OpenSendForm\Turnstile\TurnstileFaults;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use OpenSendForm\Turnstile\TurnstileVerifierInterface;
 use OpenSendForm\Update\Maintenance;
 use OpenSendForm\Update\UpdateChecker;
@@ -241,6 +243,9 @@ final class AppFactory
             $container->set(DeliveryService::class, $delivery);
         }
         $container->set(TurnstileVerifierInterface::class, $turnstile);
+        $turnstileFaults = new TurnstileFaults($db, $clock);
+        $container->set(TurnstileFaults::class, $turnstileFaults);
+        $container->set(TurnstileKeys::class, new TurnstileKeys($turnstile, $turnstileFaults, $forms));
 
         // A transport for the admin mail wizard's test send. It always uses the
         // CURRENTLY SAVED config (fixed at build), independent of whether the
@@ -258,7 +263,7 @@ final class AppFactory
 
         $container->set(
             SubmitPipeline::class,
-            SubmitPipeline::create($config, $forms, $limiter, $tokens, $dns, $submissions, $delivery, $turnstile, new MonitorStamp($db, $clock, $config->monitorSecret()))
+            SubmitPipeline::create($config, $forms, $limiter, $tokens, $dns, $submissions, $delivery, $turnstile, new MonitorStamp($db, $clock, $config->monitorSecret()), $turnstileFaults)
         );
 
         // Admin authentication stack.

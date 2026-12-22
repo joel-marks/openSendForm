@@ -261,6 +261,18 @@ final class AdminController
         $monitorRepo = new \OpenSendForm\Monitor\MonitorRepository($db);
         $monitorFailures = $schemaCurrent ? $monitorRepo->failingForms() : [];
 
+        // Active forms whose Turnstile set-up cannot work, with the reason.
+        $turnstileFaults = [];
+        if ($schemaCurrent) {
+            $faults = $c->get(\OpenSendForm\Turnstile\TurnstileFaults::class);
+            foreach ($forms->listForms() as $form) {
+                $fault = (int) $form['is_active'] === 1 ? $faults->current((int) $form['id'])?->fault() : null;
+                if ($fault !== null) {
+                    $turnstileFaults[] = ['id' => (int) $form['id'], 'name' => (string) $form['name'], 'fault' => $fault];
+                }
+            }
+        }
+
         // Scheduled-tasks reminder: shown while the installer choice is still
         // "later" AND no monitor run has been observed yet. A recorded monitor
         // check is evidence the cron is actually running, so it self-clears; the
@@ -272,6 +284,7 @@ final class AdminController
             'title'        => 'Dashboard',
             'totpEnabled'  => $totpEnabled,
             'monitorFailures' => $monitorFailures,
+            'turnstileFaults' => $turnstileFaults,
             // Nudge shows only when 2FA is off and the admin has not dismissed
             'showNudge'    => !$totpEnabled && !$nudgeDismissed,
             // Mirror the 2FA nudge for email: shown while sending is off and the

@@ -196,6 +196,7 @@ final class MonitorServiceTest extends TestCase
             'canary_ok'           => $ok,
             'canary_changed'      => $changed,
             'passive_transitions' => $forms,
+            'turnstile_changes' => 0,
         ]));
     }
 

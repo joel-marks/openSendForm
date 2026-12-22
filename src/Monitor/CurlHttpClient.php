@@ -34,6 +34,10 @@ final class CurlHttpClient implements HttpClient
      */
     private function send(string $method, string $url, ?string $body, array $headers): HttpResponse
     {
+        if (!function_exists('curl_exec')) {
+            throw new HttpTransportException('The PHP "curl" extension is missing.');
+        }
+
         $handle = curl_init();
         if ($handle === false) {
             throw new HttpTransportException('Could not initialise curl.');

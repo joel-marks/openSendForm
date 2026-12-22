@@ -8,8 +8,10 @@ use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Submit\Stage;
 use OpenSendForm\Submit\SubmitContext;
 use OpenSendForm\Submit\SubmitOutcome;
+use OpenSendForm\Turnstile\TurnstileFaults;
 use OpenSendForm\Turnstile\TurnstileResult;
 use OpenSendForm\Turnstile\TurnstileVerifierInterface;
+use Throwable;
 
 /**
  * Stage (g'): optional Cloudflare Turnstile check, between the submit-token
@@ -24,7 +26,8 @@ use OpenSendForm\Turnstile\TurnstileVerifierInterface;
  *    (the embed JS re-renders the widget);
  *  - a VALID token, or an UNAVAILABLE verify call (unreachable/timeout/
  *    malformed), lets the submission proceed — the fail-open policy, since
- *    the other defences remain in force.
+ *    the other defences remain in force. So does a configuration fault (a
+ *    refused secret, no curl), but that one is recorded for the admin.
  *
  * The one exception is the server's own canary, which cannot solve a challenge: a
  * valid monitor stamp skips this stage (and only this one) and marks the
@@ -34,7 +37,7 @@ final class TurnstileStage implements Stage
 {
     private TurnstileVerifierInterface $verifier;
 
-    public function __construct(TurnstileVerifierInterface $verifier, private ?MonitorStamp $stamps = null)
+    public function __construct(TurnstileVerifierInterface $verifier, private ?MonitorStamp $stamps = null, private ?TurnstileFaults $faults = null)
     {
         $this->verifier = $verifier;
     }
@@ -64,11 +67,17 @@ final class TurnstileStage implements Stage
 
         $result = $this->verifier->verify($secret, $token, $context->remoteIp);
 
+        try {
+            $this->faults?->record((int) ($form['id'] ?? 0), $result);
+        } catch (Throwable) {
+            // Bookkeeping only: it must never cost a submission.
+        }
+
         if ($result === TurnstileResult::INVALID) {
             return SubmitOutcome::error(400, 'turnstile_failed', 'The Turnstile challenge could not be verified. Please try again.');
         }
 
-        // VALID or UNAVAILABLE: proceed (fail open on UNAVAILABLE). Only a
+        // Anything else proceeds (fail open unless VALID). Only a
         // positive answer counts as a passed spam check.
         $context->turnstileVerified = $result === TurnstileResult::VALID;
 

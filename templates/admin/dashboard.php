@@ -11,6 +11,7 @@ use function OpenSendForm\Admin\icon;
  * @var int   $failedCount
  * @var int   $deadCount
  * @var bool  $totpEnabled
+ * @var array<int, array{id:int, name:string, fault:string}> $turnstileFaults
  * @var array{version:string, installed:string, zip_url:?string, release_url:?string, security:bool}|null $updateNotice
  * @var array<int, array<string, mixed>> $recent
  */
@@ -45,6 +46,17 @@ use function OpenSendForm\Admin\icon;
         <code>bin/osf monitor:status</code>, for detail.</span>
     </div>
 <?php endif; ?>
+
+<?php foreach ($turnstileFaults ?? [] as $form): ?>
+    <?php /* Not dismissible: a mistake in the set-up, not an outage. Submissions
+             still arrive, unfiltered by Turnstile, until it is fixed. */ ?>
+    <div class="osf-flash osf-flash--error" role="alert">
+        <?= icon('alert-triangle') ?>
+        <span><strong>Turnstile is not protecting</strong>
+        <a href="/admin/forms/<?= h((string) $form['id']) ?>/edit"><?= h($form['name']) ?></a>.
+        <?= h($form['fault']) ?> Submissions still reach you in the meantime.</span>
+    </div>
+<?php endforeach; ?>
 
 <?php if (($updateNotice ?? null) !== null): ?>
     <?php /* A newer release exists. Dismissible per version, except a security

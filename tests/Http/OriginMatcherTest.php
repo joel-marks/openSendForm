@@ -17,6 +17,31 @@ final class OriginMatcherTest extends TestCase
         self::assertSame('https://example.com', OriginMatcher::normalise('https://example.com/contact?x=1#f'));
     }
 
+    public function testADefaultPortIsTheSameOriginAsNoPort(): void
+    {
+        self::assertSame('https://example.com', OriginMatcher::normalise('https://example.com:443'));
+        self::assertSame('http://example.com', OriginMatcher::normalise('http://example.com:80/page'));
+        // Only the scheme's own default port: everything else stays exact.
+        self::assertSame('http://example.com:443', OriginMatcher::normalise('http://example.com:443'));
+        self::assertSame('https://example.com:80', OriginMatcher::normalise('https://example.com:80'));
+        self::assertSame('https://example.com:4433', OriginMatcher::normalise('https://example.com:4433'));
+    }
+
+    public function testALinkMayNameTheDefaultPort(): void
+    {
+        $allowed = ['https://example.com', 'http://plain.example', 'http://localhost:8080'];
+
+        foreach (['https://example.com:443/contact', 'https://example.com:443', 'http://plain.example:80/?a=1'] as $url) {
+            self::assertSame($url, OriginMatcher::urlWithin($url, $allowed));
+        }
+        foreach ([
+            'https://example.com:4433/', 'https://example.com:80/', 'https://example.com:443.evil.example/',
+            'https://example.com:443@evil.example/', 'http://localhost:8080:80/',
+        ] as $url) {
+            self::assertNull(OriginMatcher::urlWithin($url, $allowed), $url);
+        }
+    }
+
     public function testNormaliseRejectsUnusableValues(): void
     {
         self::assertNull(OriginMatcher::normalise(null));

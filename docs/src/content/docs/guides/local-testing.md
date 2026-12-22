@@ -40,6 +40,7 @@ Every part counts: `http` or `https`, the name and the port.
 | `http://localhost` | `http://localhost:5173` | No, the port is missing |
 | `http://localhost:5173` | `http://127.0.0.1:5173` | No, another name |
 | `http://localhost:5173` | `https://localhost:5173` | No, `https` instead of `http` |
+| `http://localhost:80` | `http://localhost` | Yes, 80 is the normal port for `http` (and 443 for `https`) |
 
 There are no wildcards. If you use several ports, add one line for each. Some tools pick a new port when the usual one is busy, so check the address bar if a form suddenly stops working.
 
@@ -102,11 +103,10 @@ This part is for people who run openSendForm itself on their own computer, for e
 1. Install Mailpit and start it.
 2. In the openSendForm admin panel, open **Email > Settings**.
 3. Press **Use test settings**. It fills in the form for you. You only see this button on a development copy, never on a normal installation.
-4. If Mailpit runs directly on your computer, change **SMTP host** from `mailpit` to `localhost`. The name `mailpit` only works between containers.
-5. Turn on **Send emails for new submissions**.
-6. Press **Save email settings**.
-7. Under **Send a test email**, enter any address and press **Send test email**.
-8. Open `http://localhost:8025`. The message is there.
+4. Turn on **Send emails for new submissions**.
+5. Press **Save email settings**.
+6. Under **Send a test email**, enter any address and press **Send test email**.
+7. Open `http://localhost:8025`. The message is there.
 
 Without the button, enter the same values yourself:
 

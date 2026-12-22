@@ -116,9 +116,9 @@ You must get **Forbidden** or another error. If you see text that contains `CREA
 
 **Result:** the list shows the new version beside your subdomain.
 
-Some hosts have **Select PHP Version** instead. Choose the version there, and tick the extensions `pdo_sqlite`, `openssl`, `mbstring`, `curl` and `zip` under **Extensions**.
+Some hosts have **Select PHP Version**, instead or as well. Choose the version there, and tick the extensions `pdo_sqlite`, `openssl`, `mbstring`, `curl` and `zip` under **Extensions**.
 
-If you have no list of extensions, continue. The common ones are usually on, and the installer checks most of them. It does not check `mbstring`. If you are unsure, ask your host. Without it, submissions are saved but not emailed.
+If you have no list of extensions, continue. The common ones are usually on, and the installer checks them in step 6.
 
 If you extract the zip again later, repeat this step. cPanel can store the PHP version in a file that the zip replaces.
 
@@ -248,11 +248,13 @@ The hourly check sends a small message to your From address. If you only use tha
 
 ### Find the PHP path
 
-The first part of each command is the path to PHP. The installer fills in the one that your website uses, but that is not always right for cron jobs.
+The first part of each command is the path to PHP. The installer fills in the one that your website uses, if cron can use it too. If not, it fills in `/usr/local/bin/php`, which is right on most cPanel hosts, and asks you to confirm it.
 
-- If it ends in `/php`, try it as it is.
-- If it ends in something else, such as `php-fpm`, `php-cgi` or `lsphp`, replace that whole path with `/usr/local/bin/php`.
-- If that does not work either, look for a PHP example on the **Cron Jobs** page, or ask your host for "the path to the PHP 8.1 (or newer) command line".
+If you are asked to confirm it, or the job does not work:
+
+1. Look for a PHP example on the **Cron Jobs** page.
+2. If there is none, ask your host for "the path to the PHP 8.1 (or newer) command line".
+3. If it differs, replace the path at the start of both commands.
 
 If a path is wrong, the job fails and **Status > Monitoring** still says "The hourly canary has not run yet." cPanel can also email you the error, if you enter your address under **Cron Email**.
 
@@ -314,14 +316,14 @@ The installer does not ask for this. It protects your account if somebody learns
 1. Open **Domains** in cPanel. The document root must end in `osf-php/public`. If it does not, click **Manage**, correct it and click **Update**.
 2. Check that `.htaccess` is in the `public` folder. If it is missing, [extract the zip again](#step-3-upload-and-extract).
 
-### You see a 500 error or an empty page
+### You see "Something went wrong", a 500 error or an empty page
 
-**Cause:** PHP stopped before it could show a page. The reason is in the error log. In File Manager, look for `logs/php.error.log` in your home directory, or for **Errors** in cPanel.
+**Cause:** the app cannot run. The page does not say why, because visitors can see it too. The reason is in the error log. In File Manager, look for `logs/php.error.log` in your home directory, or for **Errors** in cPanel.
 
 | The log says | Fix |
 | --- | --- |
 | `Your Composer dependencies require a PHP version` | Choose PHP 8.1 or newer in [step 4](#step-4-set-the-php-version-and-extensions) |
-| `could not find driver` | Turn on the `pdo_sqlite` extension, or ask your host to |
+| `could not find driver` | The `pdo_sqlite` extension was turned off after setup. Turn it on again, or ask your host to |
 | `unable to open database file` | The `var/data` folder has the wrong permissions. See below |
 | `vendor/autoload.php` | Files are missing. Use the right zip from [step 1](#step-1-download-opensendform) and extract it again |
 
@@ -382,7 +384,7 @@ Open **Submissions** in the admin panel and look at the newest line.
 | What you see | Cause and fix |
 | --- | --- |
 | Nothing new | The form was sent within three seconds. Wait a little and try again |
-| **received** | Sending is off, or PHP lacks `mbstring`. Turn on **Send emails for new submissions** under **Email > Settings**, and check the extension |
+| **received** | Sending is off. Turn on **Send emails for new submissions** under **Email > Settings**. If the **Dashboard** says that `mbstring` is missing, turn that extension on. The waiting messages are then sent within the hour |
 | **failed** or **dead** | The mail server refused it. Read **Last error**, fix the settings, then retry it from the same page |
 | **sent** | Your mail server accepted it. Look in the spam folder, then open **Email > Deliverability** and follow the advice there |
 

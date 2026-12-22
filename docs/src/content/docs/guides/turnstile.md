@@ -16,6 +16,7 @@ You need:
 - a Cloudflare account (the free plan is enough, and your website does not have to use Cloudflare)
 - a form in openSendForm that already works
 - the current embed code on your website, including its script line
+- PHP's `curl` extension on your hosting, which nearly every host has. **Status > Environment** shows it
 
 Turnstile needs JavaScript. A visitor without JavaScript cannot send a form that uses it, even if **Allow submissions without JavaScript** is on.
 
@@ -58,6 +59,8 @@ This list is separate from **Allowed origins** in openSendForm. Your website mus
 5. Paste the secret key into **Secret key**.
 6. Press **Save changes**.
 
+openSendForm asks Cloudflare whether the secret key is right. If it is not, nothing is saved and the page says so. If Cloudflare cannot be reached, the key is saved and you are told that it could not be checked.
+
 The list of forms now shows **on** in the **Turnstile** column. You do not need to change the snippet on your website.
 
 The secret key is never shown again. To keep it when you edit the form later, leave **Secret key** blank.
@@ -72,9 +75,9 @@ The secret key is never shown again. To keep it when you edit the form later, le
    Spam check: passed (Cloudflare Turnstile)
    ```
 
-:::caution[Always look for that line]
-If the email arrives **without** it, Turnstile is not protecting your form. The usual cause is a wrong secret key. openSendForm lets messages through when Cloudflare does not give it a clear answer, so that a fault there does not cost you real messages.
-:::
+If one email arrives without that line, Cloudflare could not be reached at that moment. openSendForm lets messages through then, so that a fault there does not cost you real messages.
+
+If the secret key stops working later, your messages still arrive. The **Dashboard** and the form's page then say **Turnstile is not protecting this form**, and you get one email about it if the [scheduled tasks](/guides/install/#step-7-add-the-scheduled-tasks) are set up.
 
 ## Turn it off
 
@@ -114,9 +117,22 @@ Cloudflare refused the answer. Each one works once, for five minutes, so try aga
 
 You filled in only one of the two. Enter both.
 
-### The email has no "Spam check" line
+### "Cloudflare does not accept this Turnstile secret key, so nothing was saved."
 
-Copy the secret key from Cloudflare again, paste it into the form and save. If the line is still missing, your hosting may block outgoing connections to `challenges.cloudflare.com`. Ask your host.
+Copy the **secret key** from Cloudflare again. The site key is a different one.
+
+### "Turnstile is not protecting this form"
+
+Turnstile cannot work with the current settings. The message says why:
+
+- **Cloudflare does not accept the secret key.** It was replaced or deleted in Cloudflare. Copy the current one and save it on the form.
+- **The PHP "curl" extension is missing.** Turn it on in cPanel, or ask your host to.
+
+The warning goes away when you save a working key, or with the next message that is checked.
+
+### The emails never have a "Spam check" line
+
+If there is no warning in the admin panel either, your hosting may block outgoing connections to `challenges.cloudflare.com`. Ask your host.
 
 ## Testing on your own computer
 

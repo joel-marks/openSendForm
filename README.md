@@ -300,9 +300,8 @@ is configured in this environment.
 The browser checks in `tests/browser/` are not part of `composer test` or CI.
 They use Playwright (`npx playwright install firefox chromium webkit`, once)
 and need a running app with a throwaway admin; point them at a scratch
-database rather than your own data. Run `2fa-double-submit.mjs` one browser
-at a time, or wait 30 seconds between browsers, because a two-factor code
-can be used only once.
+database rather than your own data. `2fa-double-submit.mjs` needs the server
+started with higher sign-in limits; the command is at the top of the script.
 
 ### End-to-end local test (submission → email)
 

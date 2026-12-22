@@ -1,6 +1,6 @@
 # openSendForm — current state
 
-Last updated: 2026-12-22 (chore/native-dev-environment, Claude Code)
+Last updated: 2026-12-22 (fix/config-writer-symlink, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
@@ -9,17 +9,17 @@ pipeline, storage and authenticated SMTP relay with retry, the admin panel, a br
 installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. **New in 0.5.3:** every password/code
 re-entry for a sensitive admin action shares login's rate limit.
-Suite: **1035 tests**. CI runs tests + a package
+Suite: **1039 tests**. CI runs tests + a package
 build/verify on every PR/push. **MySQL does not work, see Open items.**
 
 ## Dev environment (native macOS, since the devcontainer was retired)
 - Intel Mac, MacPorts PHP 8.3, native Mailpit (SMTP localhost:1025, inbox localhost:8025),
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
-- `composer test` sets TMPDIR to the real path of the temp dir, because macOS
-  `sys_get_temp_dir()` is behind a symlink (see Open items). `_to-delete/` is gitignored and
-  excluded by build/verify-release.
-- Browser checks in `tests/browser/` pass natively against a scratch DB; run
-  `2fa-double-submit.mjs` one engine at a time (TOTP codes are single use across engines).
+- `composer test` needs no TMPDIR setting. `_to-delete/` is gitignored and excluded by
+  build/verify-release.
+- Browser checks in `tests/browser/` pass natively against a scratch DB.
+  `2fa-double-submit.mjs` runs all three engines in one go if the server has raised sign-in
+  limits (the command is in the script header); each engine uses a fresh TOTP window.
 
 ## Decisions locked
 - PHP 8.1+ / Slim 4 / Composer / PHPMailer / SQLite default (MySQL optional via
@@ -167,6 +167,11 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   lockout (matching login/TOTP's own 429), 401 otherwise. The account email/password
   screen uses flash + redirect either way, as before, so it carries no status code.
 
+## Atomic writes
+`ConfigWriter` and `InstallerService` compare the temp file's folder with `realpath()` of the
+target folder, so a symlinked path works and a temp file that fell back elsewhere is still
+rejected and removed. `tests/Install/SymlinkedFolderTest.php` makes its own symlink.
+
 ## Packaging
 `bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.3). Zip's
 single top-level folder is `osf-php/`; artefact `osf-php-vX.Y.Z.zip`. Modes
@@ -192,5 +197,3 @@ PHPMailer translations and sodium_compat's post-quantum and namespaced code.
 - QUESTIONS.md, 0.5.3: two password-re-entry flows found beyond the task's named list
   (account email/password, admin delete) share only the password counters, no code; flag
   if they should also demand one.
-- QUESTIONS.md, native dev: `ConfigWriter::atomicWrite` rejects a config folder whose path
-  contains a symlink (tempnam returns the resolved path), failing 24 tests on macOS.

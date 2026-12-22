@@ -25,7 +25,7 @@
         }
     },
     "scripts": {
-        "test": "XDEBUG_MODE=off TMPDIR=$(php -r 'echo realpath(sys_get_temp_dir());') phpunit",
+        "test": "XDEBUG_MODE=off phpunit",
         "serve": "php -S 127.0.0.1:8080 -t public public/dev-router.php"
     },
     "config": {

@@ -14,11 +14,18 @@
  * HOW TO RUN
  * ----------
  *   1. npx playwright install firefox chromium webkit
- *   2. Serve the app with an admin who has two-factor authentication OFF.
+ *   2. Serve the app with an admin who has two-factor authentication OFF, and
+ *      with the sign-in limits raised. Each browser signs in and re-authenticates
+ *      three times, so the default of 5 per 15 minutes stops the second one:
+ *        RATE_LOGIN_PER_EMAIL=100 RATE_LOGIN_PER_IP=100 \
+ *        RATE_TOTP_PER_ADMIN=100 RATE_TOTP_PER_IP=100 composer serve
  *   3. node tests/browser/2fa-double-submit.mjs
  *
  * Environment overrides: OSF_BASE_URL, OSF_ADMIN_EMAIL, OSF_ADMIN_PASSWORD, as in
  * rhythm-check.mjs. The admin ends with two-factor authentication off again.
+ *
+ * Each browser starts in a 30-second TOTP window that no earlier one (or an
+ * earlier run) has used, so a run can take up to two minutes.
  *
  * EXIT CODE: 0 iff every check passed in every browser.
  */
@@ -42,6 +49,17 @@ function codeAt(secret, step) {
   const hash = createHmac('sha1', key).update(counter).digest();
   const at = hash[19] & 15;
   return String((hash.readUInt32BE(at) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+
+const currentStep = () => Math.floor(Date.now() / 30000);
+
+// The window at start-up counts as used: a run just before may have used it.
+let usedStep = currentStep();
+
+async function freshStep() {
+  while (currentStep() <= usedStep) await new Promise((r) => setTimeout(r, 250));
+  usedStep = currentStep();
+  return usedStep;
 }
 
 async function check(engine) {
@@ -78,7 +96,7 @@ async function check(engine) {
   };
 
   // Three codes from the +/-1 step window, so that nothing has to wait.
-  const first = Math.floor(Date.now() / 30000) - 1;
+  const first = (await freshStep()) - 1;
 
   await page.goto(SETUP);
   const secret = (await page.locator('.osf-copy code').innerText()).trim();

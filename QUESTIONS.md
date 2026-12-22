@@ -650,7 +650,8 @@ would have called differently.
 
 ## Native dev environment (chore/native-dev-environment)
 
-1. **`ConfigWriter::atomicWrite` fails when the config folder path contains a symlink.**
+1. **Resolved (fix/config-writer-symlink): fixed in the app, in `ConfigWriter` and
+   `InstallerService`; the TMPDIR workaround is gone.** **`ConfigWriter::atomicWrite` fails when the config folder path contains a symlink.**
    It calls `tempnam($dir)` and rejects the result unless `dirname($tmp) === $dir`. PHP's
    `tempnam` returns the symlink-resolved path, so the check fails whenever `$dir` is not
    already a real path. On macOS `sys_get_temp_dir()` is `/var/folders/...` and `/var` is a
@@ -661,10 +662,14 @@ would have called differently.
    Not a PHP 8.3 issue. I did not change app code (out of scope). Workaround: `composer test`
    sets TMPDIR to `realpath(sys_get_temp_dir())`. Suggested fix: compare `realpath($dir)`
    with `dirname($tmp)`. Please rule.
-2. **`composer serve` bind address.** Changed from `0.0.0.0` to `127.0.0.1` (the dev server no
+2. **Resolved: the dev server stays on 127.0.0.1.** **`composer serve` bind address.** Changed from `0.0.0.0` to `127.0.0.1` (the dev server no
    longer listens on the LAN; `localhost` binds IPv6 only with PHP's built-in server, which
    breaks the 127.0.0.1 browser checks). Say if you want 0.0.0.0 back.
-3. **`tests/browser/2fa-double-submit.mjs` is flaky when it runs all three engines in
+3. **Resolved (fix/config-writer-symlink): script fixed, app unchanged, TOTP codes stay
+   single use.** The cause given here was incomplete: the main one was the shared login
+   rate limit (5 per admin per 15 minutes, 3 used per browser). The script header now says
+   to start the server with raised limits, and each browser waits for a fresh window.
+   **`tests/browser/2fa-double-submit.mjs` is flaky when it runs all three engines in
    one go** (TOTP codes are single use and the engines share a 30 second window). Each engine
    passes alone. Left unchanged.
 

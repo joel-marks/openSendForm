@@ -131,11 +131,17 @@ final class ConfigWriter
             throw new RuntimeException('The configuration folder is not writable.');
         }
 
+        // tempnam returns a symlink-resolved path, so compare like with like.
+        $realDir = realpath($dir);
+        if ($realDir === false) {
+            throw new RuntimeException('Could not resolve the configuration folder.');
+        }
+
         try {
             $tmp = @tempnam($dir, '.osf-');
             // tempnam falls back to the system temp dir on failure; reject
             // anything not landing in our target directory so rename stays atomic.
-            if ($tmp === false || dirname($tmp) !== rtrim($dir, '/')) {
+            if ($tmp === false || dirname($tmp) !== $realDir) {
                 if (is_string($tmp) && is_file($tmp)) {
                     @unlink($tmp);
                 }

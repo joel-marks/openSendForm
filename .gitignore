@@ -41,3 +41,5 @@
 # OS noise
 .DS_Store
 Thumbs.db
+# Reports and temporary files for the maintainer (never shipped)
+/_to-delete/

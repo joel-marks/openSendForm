@@ -46,7 +46,7 @@ function osf_build_exclusions(): array
 {
     return [
         'tests',
-        '.devcontainer',
+        '_to-delete',
         '.github',
         '.claude',
         '.git',

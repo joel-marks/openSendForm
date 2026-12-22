@@ -78,7 +78,7 @@ final class ConfigMergeTest extends TestCase
 
     public function testLoadWithoutFileIsPureEnvironment(): void
     {
-        // No file present → identical to fromEnvironment (devcontainer path).
+        // No file present → identical to fromEnvironment (pure-environment path).
         $config = Config::load(null, ['SMTP_HOST' => 'mailpit', 'SMTP_PORT' => '1025']);
 
         self::assertSame('mailpit', $config->smtpHost());

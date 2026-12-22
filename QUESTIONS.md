@@ -647,3 +647,24 @@ would have called differently.
    delete) now also answer 429 for the shared-lockout message, 401 otherwise. The two
    account flows (email, password) use flash + redirect like the rest of that screen, so
    they carry no status code either way, same as before.
+
+## Native dev environment (chore/native-dev-environment)
+
+1. **`ConfigWriter::atomicWrite` fails when the config folder path contains a symlink.**
+   It calls `tempnam($dir)` and rejects the result unless `dirname($tmp) === $dir`. PHP's
+   `tempnam` returns the symlink-resolved path, so the check fails whenever `$dir` is not
+   already a real path. On macOS `sys_get_temp_dir()` is `/var/folders/...` and `/var` is a
+   symlink to `/private/var`, which failed 24 tests (ConfigWriterTest, InstallerServiceTest,
+   MailWizardHttpTest, CliMonitorTest, MonitorServiceTest and others). The same thing could
+   hit a real shared host whose home directory is reached through a symlink (the installer or
+   the mail wizard would answer "Could not create a temporary file next to the configuration").
+   Not a PHP 8.3 issue. I did not change app code (out of scope). Workaround: `composer test`
+   sets TMPDIR to `realpath(sys_get_temp_dir())`. Suggested fix: compare `realpath($dir)`
+   with `dirname($tmp)`. Please rule.
+2. **`composer serve` bind address.** Changed from `0.0.0.0` to `127.0.0.1` (the dev server no
+   longer listens on the LAN; `localhost` binds IPv6 only with PHP's built-in server, which
+   breaks the 127.0.0.1 browser checks). Say if you want 0.0.0.0 back.
+3. **`tests/browser/2fa-double-submit.mjs` is flaky when it runs all three engines in
+   one go** (TOTP codes are single use and the engines share a 30 second window). Each engine
+   passes alone. Left unchanged.
+

@@ -50,7 +50,7 @@ function osf_verify_exclusions(): array
 {
     return [
         'tests',
-        '.devcontainer',
+        '_to-delete',
         '.github',
         '.claude',
         '.git',

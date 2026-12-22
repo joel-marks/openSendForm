@@ -12,8 +12,8 @@ site owner.
 - Production target: shared cPanel hosting. PHP 8.1 is the minimum
   version; write nothing that requires newer syntax or extensions not
   present on stock shared hosting.
-- No Node, no Docker, no build step, no daemon in PRODUCTION. Node/Docker
-  exist in this dev container only.
+- No Node, no Docker, no build step, no daemon in PRODUCTION. Node is used
+  for dev tooling only (Playwright browser checks).
 - Stack: Slim 4, Composer-managed, PHPMailer, SQLite default (MySQL
   optional via PDO). Server-rendered admin UI, plain PHP templates, no
   JS frameworks.
@@ -22,12 +22,28 @@ site owner.
 - Security is non-negotiable: prepared statements only, output escaping,
   CSRF tokens on all admin actions, no submitter-supplied content in any
   email header, argon2id for passwords.
-- Dev email goes to Mailpit (host: mailpit, port: 1025). Never configure
-  a real SMTP server in this environment.
+- Dev email goes to the native Mailpit (SMTP localhost:1025, inbox
+  http://localhost:8025). Never configure a real SMTP server in this
+  environment.
 - No em dashes in user-facing copy. User-facing strings (templates,
   installer, CLI output, flash/error messages, README/INSTALL.txt) never
   use the em dash (—); use a plain hyphen "-" instead, or restructure the
   sentence. Source-code comments and docblocks are exempt.
+
+## Development environment
+- There is no devcontainer. Development is native on Joel's Intel Mac
+  (macOS 15, zsh). Any mention of a devcontainer or dev container in a sprint
+  prompt means this native Mac environment.
+- Packages come from MacPorts, never Homebrew. Never use or suggest brew.
+  PHP 8.3 and Mailpit are MacPorts ports, Composer lives in ~/.local/bin,
+  Node comes from nvm. Do not run sudo; if a system package is missing, stop
+  and give Joel the MacPorts command.
+- Sessions run in auto mode, never with permission checks skipped.
+- Reports and temporary files for Joel go in `_to-delete/` in the repo (it is
+  gitignored and excluded from the release zip), never on the Desktop.
+- `composer serve` serves http://localhost:8080; `mailpit` gives SMTP on
+  localhost:1025 and the inbox on http://localhost:8025. CI still tests on
+  PHP 8.1 and 8.2.
 
 ## Admin UI design notes
 - The header is two rows (`.osf-appbar`): brand row, then the top tabs. No

@@ -262,35 +262,52 @@ downloaded or installed for you, and no email is ever sent about updates.
   it as an environment variable. Nothing is fetched and no banner or dot is shown.
 
 ## Development
-This repo is developed AI-assisted (Claude Code in a devcontainer)
-under human architectural direction. See CLAUDE.md, CONTEXT.md and
-HISTORY.md for project state and process.
+This repo is developed AI-assisted (Claude Code) under human architectural
+direction. See CLAUDE.md, CONTEXT.md and HISTORY.md for project state and
+process. Development happens natively on macOS; there is no container.
 
 ### Getting started
-1. Open the repo in VS Code and **Reopen in Container** (Dev Containers
-   extension). This provisions PHP 8.1, Composer, and a Mailpit sidecar.
-2. Install dependencies:
+1. Install the tools with MacPorts (PHP 8.3 and Mailpit; Composer and
+   Node are installed separately, Node via nvm). PHP needs `pdo_sqlite`,
+   `pdo_mysql`, `zip`, `sodium`, `mbstring`, `intl`, `curl` and `openssl`
+   (check with `php -m`). On MacPorts that is the `php83` port with the
+   `php83-curl`, `php83-intl`, `php83-mbstring`, `php83-mysql`,
+   `php83-openssl`, `php83-sodium`, `php83-sqlite` and `php83-zip`
+   sub-ports.
+2. Install dependencies from the lock files:
    ```
    composer install
+   npm ci          # only for the browser checks in tests/browser/
    ```
 3. Run the test suite:
    ```
    composer test
    ```
-4. Start the dev server (serves `public/` on port 8080):
+4. Start Mailpit (SMTP on `localhost:1025`, inbox on `http://localhost:8025`):
+   ```
+   mailpit
+   ```
+5. Start the dev server (serves `public/` on port 8080):
    ```
    composer serve
    ```
    Then check `http://localhost:8080/health`.
 
-Dev email is captured by **Mailpit** - open its web UI at
-`http://localhost:8025`. No real SMTP server is configured in this
-environment.
+Dev email is captured by **Mailpit**. In `var/config.php` point
+`SMTP_HOST` at `localhost` and `SMTP_PORT` at `1025`. No real SMTP server
+is configured in this environment.
+
+The browser checks in `tests/browser/` are not part of `composer test` or CI.
+They use Playwright (`npx playwright install firefox chromium webkit`, once)
+and need a running app with a throwaway admin; point them at a scratch
+database rather than your own data. Run `2fa-double-submit.mjs` one browser
+at a time, or wait 30 seconds between browsers, because a two-factor code
+can be used only once.
 
 ### End-to-end local test (submission → email)
 
-Drive a real submission all the way to a captured email. The dev container
-already points SMTP at Mailpit (`SMTP_HOST=mailpit`, `SMTP_PORT=1025`).
+Drive a real submission all the way to a captured email. Point SMTP at
+Mailpit first (`SMTP_HOST=localhost`, `SMTP_PORT=1025`).
 
 1. Create a form and note its `form_key`:
    ```

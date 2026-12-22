@@ -684,13 +684,15 @@ App behaviour found while checking the guides. Nothing in the app was changed.
    the submission is let through with no warning in the admin panel. The fail-open rule is meant
    for outages. The guide tells people to look for "Spam check: passed" in the email. Suggested:
    treat `invalid-input-secret` as a configuration error and show it on the form or Status page.
-2. **Without PHP's `curl`, a Turnstile form would probably crash.** The hosting check marks a
+2. **Without PHP's `curl`, a Turnstile form crashes.** The hosting check marks a
    missing `curl` as "Heads up" and says openSendForm still works, but the verifier calls
-   `curl_init()` without checking that it exists. Read in the code, not tested.
+   `curl_init()` without checking that it exists. Confirmed: every submission gets a 500.
 3. **`mbstring` is needed but not checked.** The dashboard, submissions page and mail code call
    `mb_*` functions, and no polyfill ships. The installer's hosting check does not test for it.
+   Confirmed: without it, submissions answer `{"ok":true}` but stay "received" and are never emailed,
+   with no error shown (`DeliveryStage` swallows the exception).
    The landing page lists it as required.
-4. **MySQL** (known, U2 item 1). The installer and README offer it; the landing page says that it
+4. **MySQL** (known, U2 item 1). The installer and README offer it; the install guide says that it
    does not work in the current version. Change that line when it is ruled on.
 5. **"Use test settings" fills in host `mailpit`,** a container name that no longer resolves since
    development went native. The guide says to change it to `localhost`. Suggested: change admin.js
@@ -712,3 +714,27 @@ App behaviour found while checking the guides. Nothing in the app was changed.
    offers only a forced downgrade. It runs at build time only and ships nowhere.
 9. **Favicon.** The app has none, so the site builds one from the app's envelope icon and
    `--osf-accent`. Replace it if a real logo exists.
+
+## Install guide (feature/docs-site-foundation, 2026-12-22)
+
+Found by installing the release zip and causing each failure. The app was not changed.
+
+1. **The "shared public_html" layout does not work.** INSTALL.txt (step 4b) and README describe moving
+   the contents of `osf-php/` into `public_html`. With Apache and the real files, `/` then shows a list of
+   files and `/install` is a 404, because the app's root has no index file or rewrite rule. A comment in
+   `public/.htaccess` says such a request is sent on into `public/`, but that file is not read there. The
+   guide leaves this layout out and tells people to ask their host. Fix it or remove it from the docs?
+2. **The hosting check cannot show two of the problems it looks for.** `AppFactory::create` opens the
+   database before the installer runs, so a missing `pdo_sqlite` or an unwritable `var/data` gives an
+   empty 500 page. The rows for them, and "choose MySQL instead", are never reached.
+3. **cPanel can force document roots into `public_html`.** Its current documentation says that a new
+   domain's document root cannot be outside it. `osf-php/` then sits inside the main site's web root and
+   only the deny `.htaccess` files protect `var/`. Checked with Apache: the private folders are
+   refused; `README.md`, `INSTALL.txt`, `composer.json` and `MANIFEST.json` can be read, which shows the version.
+   The guide has a check for this. A deny rule at the top of `osf-php/` that excepts `public/` would help.
+4. **The cron commands use `PHP_BINARY`** as the web server sees it. Under PHP-FPM or LiteSpeed that is
+   probably not the command line PHP. Not testable here. The page mentions a fallback; the guide too.
+5. **The embed panel says the form "still works if JavaScript is off".** By default it does not:
+   "Allow submissions without JavaScript" is off, and the visitor gets an error page.
+6. **"Select PHP Version"** is named in the installer's advice. It is not in cPanel's own documentation,
+   which has MultiPHP Manager, so some users will not have it.

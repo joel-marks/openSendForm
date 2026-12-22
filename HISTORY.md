@@ -2900,3 +2900,20 @@ and operator-approved.
   - The app has no favicon; the site builds one from the app's icon and `--osf-accent`.
   - In light mode, aside titles use the text colour: the status colours fail AA on their tints.
 - Findings about the app are in QUESTIONS.md; no app behaviour was changed.
+
+
+## 2026-12-22 - Install guide and landing page changes (same branch and PR)
+- Branch: feature/docs-site-foundation
+- Tasks: `/guides/install`, first in the sidebar and on `/guides/`; landing page headline, intro,
+  button and meta description; new section "Designed for cPanel shared hosting"; repetition removed.
+- How it was checked: release zip built, extracted to a scratch folder and installed in a real browser
+  through all seven steps, with Mailpit as the mail server; both cron commands run; a form created,
+  embedded on a page at another origin and submitted; the email arrived. Failures caused on purpose:
+  wrong document root, missing `.htaccess`, `vendor/`, `pdo_sqlite`, `openssl`, `curl`, `mbstring`,
+  read-only `var` and `var/data`, interrupted setup, wrong mail port. Access rules tested with Apache.
+  cPanel steps read in cPanel's current documentation.
+- Test results: full PHPUnit suite 1052 tests OK, docs build, link
+  check and browser checks OK.
+- Deviations: recovery codes are not shown during setup, so the guide covers two-factor sign-in after
+  it. The landing page no longer mentions MySQL; the install guide does.
+- Not tested, needs a real cPanel: see QUESTIONS.md and the sprint summary.

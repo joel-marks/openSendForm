@@ -23,7 +23,7 @@ build/verify on every PR/push. **MySQL does not work, see Open items.**
 
 ## Website and docs (docs/, new)
 - https://opensendform.com: landing page + guides (`/guides/`, reinstall, turnstile,
-  local-testing). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
+  local-testing, install). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
   The first deploy happens when feature/docs-site-foundation is merged.
 - `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
@@ -32,7 +32,8 @@ build/verify on every PR/push. **MySQL does not work, see Open items.**
   every docs URL in the app has a page, no hardcoded colours, no em dashes (no Node needed).
 - Release: `docs` is on both exclusion lists; the verifier also refuses `node_modules` and
   `package.json` at any depth.
-- Next: the install guide (the site links to the README until then), then the other guides.
+- The install guide was written from a real installation of the zip. It says MySQL does not work,
+  and that hosts may force the document root into `public_html`.
 
 ## Decisions locked
 - PHP 8.1+ / Slim 4 / Composer / PHPMailer / SQLite default (MySQL optional via
@@ -147,8 +148,8 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- QUESTIONS.md, docs site: a wrong Turnstile secret key silently turns the check off; `curl` and
-  `mbstring` gaps in the hosting check; README statements that differ from the code.
+- QUESTIONS.md, docs site: a wrong Turnstile secret key silently turns the check off; missing `curl`,
+  `mbstring` or `pdo_sqlite` is handled badly; the "shared public_html" layout does not work; README.
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
 - QUESTIONS.md also has: U1 and U2 (what the swap moves, release names, tests before release), 0.5.1

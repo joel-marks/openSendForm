@@ -24,9 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.5.3 puts re-authentication (sensitive-action password/code
-        // re-entry) under login's shared rate limit. This guards against an
-        // accidental revert of the version bump.
-        self::assertSame('0.5.3', Version::STRING);
+        // 0.5.4 makes hosting problems and Turnstile set-up faults visible. This
+        // guards against an accidental revert of the version bump.
+        self::assertSame('0.5.4', Version::STRING);
     }
 }

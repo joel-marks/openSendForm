@@ -60,7 +60,7 @@ final class Config
      * exists) < environment. So a written config file supplies the installed
      * values, but an environment variable always wins — the seam the dev
      * container relies on. With no file present this behaves exactly like
-     * fromEnvironment(), so the devcontainer (pure-env) is unchanged.
+     * fromEnvironment(), so a pure-environment setup is unchanged.
      *
      * @param string|null                     $filePath Config file to read, if any.
      * @param array<string,string|false|null> $env      Environment; defaults to the

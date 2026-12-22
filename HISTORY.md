@@ -2845,3 +2845,21 @@ and operator-approved.
   - The two password-only flows (account email/password, admin delete) were NOT changed
     to also demand a TOTP code - the task asked to share the rate limit, not to add a new
     authentication factor where none existed. Recorded in QUESTIONS.md for the architect.
+
+## 2026-12-22 - Retire the devcontainer, develop natively on macOS
+- Branch: chore/native-dev-environment
+- Tasks: checked extensions (all present on MacPorts PHP 8.3.38); `composer install` and
+  `npm ci` from the lock files; var/config.php (gitignored, backed up to _to-delete/)
+  pointed from the container path and host `mailpit` to the native path and `localhost`;
+  native Mailpit verified with a real submission (message arrived on :8025); `composer serve`
+  verified on PHP 8.3; browser checks run natively (Firefox, Chromium, WebKit installed);
+  `.devcontainer` deleted and its references removed (release exclusion lists now name
+  `_to-delete`); `_to-delete/` gitignored; CLAUDE.md and README development section rewritten.
+- Test results: first native run 1035 tests, 9 errors + 15 failures, all from one cause
+  (below); with TMPDIR set to the real path, OK (1035 tests, 6386 assertions).
+- Deviations: `composer test` now sets TMPDIR (dev script only, no test changed); `composer serve`
+  binds 127.0.0.1 instead of 0.0.0.0 ('localhost' bound IPv6 only, and the browser checks
+  use 127.0.0.1). Historical HISTORY/QUESTIONS entries mentioning the devcontainer are
+  left as written.
+- Defect found (not fixed, out of scope): see QUESTIONS.md.
+

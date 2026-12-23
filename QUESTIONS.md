@@ -761,3 +761,7 @@ Found by installing the release zip and causing each failure. The app was not ch
    gone under the header when the movement ends; at 768x1024 more. A portrait tablet at 1024x1366 loses 22px.
    Fixing it means changing the script or the layout (for example a shorter range on narrow screens measured
    from the illustration's own position, or keeping it in view while it moves). Wanted?
+2. **Size raised 1.6 times (feature/hero-size-favicon).** At 1280x800 the headline column is 366px (was
+   about 616px), so the headline wraps to eight lines and the buttons start below the first screen; the
+   drawing itself is cut off at the bottom until scrolled. Item 1 is also worse on narrow screens. One
+   option is to let the hero be wider than the page's content column. Wanted?

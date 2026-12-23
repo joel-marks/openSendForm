@@ -2950,3 +2950,13 @@ and operator-approved.
 - Test results: full PHPUnit suite 1116 tests OK, docs build, link check and 17 checker tests OK.
 - Deviations: `RANGE` 0.35 -> 0.18 (`MAX_LAG` stays 64), so that the whole drawing is on screen at the
   end state on the landscape sizes measured. No value of the two achieves that on narrow screens.
+
+
+## 2026-12-23 - Larger hero illustration and paper plane favicon (docs/ only)
+- Branch: feature/hero-size-favicon
+- Tasks (requested by Joel after seeing the live page): illustration 1.6 times the size (26rem -> 41.6rem,
+  16rem -> 25.6rem, limited by the screen width on phones: 1.34 times at 375px); website favicon changed
+  from an envelope to a paper plane (Lucide "send"). The app itself is unchanged.
+- Test results: full PHPUnit suite 1116 tests OK, docs build, link check and three-browser checks OK.
+- Note: the larger size narrows the headline column and no longer fits laptop screens; see QUESTIONS.md.
+  CONTEXT.md's certificate open item was removed: https://opensendform.com now verifies.

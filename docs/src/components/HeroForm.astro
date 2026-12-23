@@ -1,0 +1,139 @@
+---
+// type, x, y, width, height, tone, group
+const parts = [
+  ['bar', 22, 22, 92, 10, 'accent', 0],
+  ['label', 22, 50, 44, 6, 'accent', 1],
+  ['field', 22, 62, 216, 30, 'accent', 1],
+  ['label', 22, 106, 60, 6, 'success', 2],
+  ['field', 22, 118, 216, 30, 'success', 2],
+  ['label', 22, 162, 52, 6, 'warning', 3],
+  ['message', 22, 174, 216, 60, 'warning', 3],
+  ['tick', 22, 248, 130, 16, 'success', 4],
+  ['tick', 22, 272, 104, 16, 'success', 5],
+  ['check', 22, 300, 124, 36, 'orange', 6],
+  ['send', 156, 300, 82, 36, 'accent', 7],
+] as const;
+const solid = ['field', 'message', 'check', 'send'];
+const place = (x: number, y: number) =>
+  'matrix(0.76 -0.245 0.31 0.63 ' +
+  (10 + 0.76 * x + 0.31 * y).toFixed(2) + ' ' +
+  (136 - 0.245 * x + 0.63 * y).toFixed(2) + ')';
+const start = (group: number) => (0.15 + (group - 1) * 0.1).toFixed(2);
+---
+<svg class="hero-form" viewBox="0 0 330 368" aria-hidden="true" focusable="false">
+  <g transform={place(0, 0)}>
+    <rect class="sheet" width="260" height="356" rx="12" />
+  </g>
+  <g data-base opacity="0">
+    {parts.filter(([type]) => type !== 'bar' && type !== 'label').map(([, x, y, w, h, tone]) => (
+      <g transform={place(x, y)} class={tone}>
+        <rect class="outline" width={w} height={h} rx="6" />
+      </g>
+    ))}
+  </g>
+  {parts.map(([type, x, y, w, h, tone, group]) => (
+    <g data-group={group}>
+      <g transform={place(x, y)} class={tone}>
+        {type === 'bar' && <rect class="ink" width={w} height={h} rx="5" />}
+        {type === 'label' && <rect class="muted" width={w} height={h} rx="3" />}
+        {solid.includes(type) && <rect class="box" width={w} height={h} rx="6" />}
+        {solid.includes(type) && <rect class="tint" width={w} height={h} rx="6" />}
+        {type === 'field' && (
+          <rect class="ink" x="10" y="11" width="0" height="8" rx="4" data-width="116" data-start={start(group)} data-span="0.2" />
+        )}
+        {type === 'message' && (
+          <>
+            <rect class="ink" x="10" y="14" width="0" height="8" rx="4" data-width="180" data-start="0.35" data-span="0.11" />
+            <rect class="ink soft" x="10" y="32" width="0" height="8" rx="4" data-width="112" data-start="0.46" data-span="0.09" />
+          </>
+        )}
+        {type === 'tick' && (
+          <>
+            <rect class="box" width="16" height="16" rx="4" />
+            <rect class="muted" x="26" y="5" width={w - 26} height="6" rx="3" />
+            <path class="line" d="M4 8.5l3 3l5.5-6.5" stroke-dasharray="14" stroke-dashoffset="14" data-dash="14" data-start={start(group)} data-span="0.2" />
+          </>
+        )}
+        {type === 'check' && (
+          <>
+            <circle class="line" cx="20" cy="18" r="8" transform="rotate(-90 20 18)" stroke-dasharray="50.3" stroke-dashoffset="50.3" data-dash="50.3" data-start={start(group)} data-span="0.2" />
+            <rect class="muted" x="38" y="9" width="62" height="6" rx="3" />
+            <rect class="muted soft" x="38" y="21" width="40" height="6" rx="3" />
+          </>
+        )}
+        {type === 'send' && (
+          <>
+            <rect class="ink" width={w} height={h} rx="6" opacity="0" data-fade data-start={start(group)} data-span="0.2" />
+            <path class="line" d="M30 18H52M45 11L52 18L45 25" />
+            <path class="line inverse" d="M30 18H52M45 11L52 18L45 25" opacity="0" data-fade data-start={start(group)} data-span="0.2" />
+          </>
+        )}
+      </g>
+    </g>
+  ))}
+</svg>
+
+<style>
+  .hero-form { display: block; width: 100%; height: auto; overflow: visible; }
+  .accent { --tone: var(--osf-accent); }
+  .success { --tone: var(--osf-success); }
+  .warning { --tone: var(--osf-warning); }
+  .orange { --tone: var(--osf-tab-active); }
+  rect, path, circle { vector-effect: non-scaling-stroke; }
+  .sheet { fill: var(--osf-accent); fill-opacity: 0.05; stroke: var(--osf-border); stroke-width: 1.6; }
+  .outline { fill: none; stroke: var(--tone); stroke-width: 1.6; }
+  .box { fill: var(--osf-bg); stroke: var(--tone); stroke-width: 1.6; }
+  .tint { fill: var(--tone); fill-opacity: 0.12; }
+  .ink { fill: var(--tone); fill-opacity: 0.9; }
+  .muted { fill: var(--osf-text-muted); fill-opacity: 0.7; }
+  .soft { fill-opacity: 0.5; }
+  .line { fill: none; stroke: var(--tone); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .inverse { stroke: var(--osf-bg); }
+</style>
+
+<script>
+  const RANGE = 0.18;
+  const MAX_LAG = 64;
+  const LIFT = [118, 109, 100, 91, 82, 73, 64, 71];
+  const svg = document.querySelector<SVGSVGElement>('.hero-form');
+
+  if (svg) {
+    const base = svg.querySelector('[data-base]');
+    const groups = [...svg.querySelectorAll<SVGGElement>('[data-group]')];
+    const timed = [...svg.querySelectorAll<SVGElement>('[data-start]')];
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const wide = matchMedia('(min-width: 50rem)');
+    const clamp = (n: number) => Math.max(0, Math.min(1, n));
+    let queued = false;
+
+    const draw = () => {
+      queued = false;
+      const raw = still.matches ? 1 : clamp(scrollY / (innerHeight * RANGE));
+      const e = raw * raw * (3 - 2 * raw);
+      base?.setAttribute('opacity', (0.55 * e).toFixed(3));
+      for (const g of groups) {
+        const lift = 2 + e * LIFT[Number(g.dataset.group)];
+        g.setAttribute('transform', 'translate(0 ' + (-lift).toFixed(2) + ')');
+      }
+      for (const el of timed) {
+        const p = clamp((e - Number(el.dataset.start)) / Number(el.dataset.span));
+        if (el.dataset.width) el.setAttribute('width', (Number(el.dataset.width) * p).toFixed(2));
+        if (el.dataset.dash) el.setAttribute('stroke-dashoffset', (Number(el.dataset.dash) * (1 - p)).toFixed(2));
+        if ('fade' in el.dataset) el.setAttribute('opacity', p.toFixed(3));
+      }
+      const lag = still.matches || !wide.matches ? 0 : raw * MAX_LAG;
+      svg.style.transform = lag ? 'translateY(' + lag.toFixed(1) + 'px)' : '';
+    };
+    const queue = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(draw);
+    };
+
+    addEventListener('scroll', queue, { passive: true });
+    addEventListener('resize', queue);
+    still.addEventListener('change', queue);
+    wide.addEventListener('change', queue);
+    draw();
+  }
+</script>

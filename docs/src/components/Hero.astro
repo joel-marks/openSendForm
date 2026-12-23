@@ -1,0 +1,55 @@
+---
+/*
+ * Starlight's own hero, with the illustration beside it on the landing page. The
+ * headline, intro and buttons still come from the page's frontmatter.
+ */
+import Default from '@astrojs/starlight/components/Hero.astro';
+import HeroForm from './HeroForm.astro';
+
+// The landing page has the empty id. The 404 page has a hero too.
+const landing = Astro.locals.starlightRoute.id === '';
+---
+
+{
+	landing ? (
+		<div class="hero-split">
+			<div class="hero-art">
+				<HeroForm />
+			</div>
+			<Default />
+		</div>
+	) : (
+		<Default />
+	)
+}
+
+<style>
+	/* Narrow screens: the illustration sits above the headline. */
+	.hero-art {
+		width: min(100%, 16rem);
+		margin: 0 auto 1.5rem;
+	}
+
+	@media (min-width: 50rem) {
+		.hero-split {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(0, min(26rem, 40%));
+			align-items: center;
+			column-gap: 3rem;
+			/* At least 4rem below, for the illustration to lag into. */
+			padding-block: clamp(4rem, calc(1rem + 10vmin), 10rem);
+		}
+
+		.hero-split > :global(.hero) {
+			grid-area: 1 / 1;
+			grid-template-columns: 100%;
+			padding-block: 0;
+		}
+
+		.hero-art {
+			grid-area: 1 / 2;
+			width: 100%;
+			margin: 0;
+		}
+	}
+</style>

@@ -16,6 +16,8 @@ export default defineConfig({
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/joel-marks/openSendForm' },
 			],
 			editLink: { baseUrl: 'https://github.com/joel-marks/openSendForm/edit/main/docs/' },
+			// The landing page's hero gets the illustration.
+			components: { Hero: './src/components/Hero.astro' },
 			// tokens.css is the app's own file: the one place colours are defined.
 			customCss: ['../public/assets/tokens.css', './src/styles/bridge.css'],
 			expressiveCode: {

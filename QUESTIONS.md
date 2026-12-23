@@ -765,3 +765,7 @@ Found by installing the release zip and causing each failure. The app was not ch
    about 616px), so the headline wraps to eight lines and the buttons start below the first screen; the
    drawing itself is cut off at the bottom until scrolled. Item 1 is also worse on narrow screens. One
    option is to let the hero be wider than the page's content column. Wanted?
+3. **Items 1 and 2 after fix/hero-smooth-wide.** Item 2 is resolved: the hero now runs to the window edge
+   and the headline is four lines. Item 1 stands. `RANGE` could only go to 0.22, not the 0.3 planned, because
+   the taller drawing reaches the header sooner; at 1920x1080 about 22px of its top is under the header at
+   the end.

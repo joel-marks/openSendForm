@@ -32,7 +32,7 @@ const start = (group: number) => (0.15 + (group - 1) * 0.1).toFixed(2);
     ))}
   </g>
   {parts.map(([type, x, y, w, h, tone, group]) => (
-    <g data-group={group}>
+    <g data-group={group} transform="translate(0 -2)">
       <g transform={place(x, y)} class={tone}>
         {type === 'bar' && <rect class="ink" width={w} height={h} rx="5" />}
         {type === 'label' && <rect class="muted" width={w} height={h} rx="3" />}
@@ -74,7 +74,7 @@ const start = (group: number) => (0.15 + (group - 1) * 0.1).toFixed(2);
 </svg>
 
 <style>
-  .hero-form { display: block; width: 100%; height: auto; overflow: visible; }
+  .hero-form { display: block; width: 100%; height: auto; overflow: visible; will-change: transform; }
   .accent { --tone: var(--osf-accent); }
   .success { --tone: var(--osf-success); }
   .warning { --tone: var(--osf-warning); }
@@ -92,8 +92,10 @@ const start = (group: number) => (0.15 + (group - 1) * 0.1).toFixed(2);
 </style>
 
 <script>
-  const RANGE = 0.18;
+  const RANGE = 0.22;
   const MAX_LAG = 64;
+  // How quickly the drawing catches up with the scroll position, in milliseconds.
+  const EASE = 60;
   const LIFT = [118, 109, 100, 91, 82, 73, 64, 71];
   const svg = document.querySelector<SVGSVGElement>('.hero-form');
 
@@ -104,11 +106,12 @@ const start = (group: number) => (0.15 + (group - 1) * 0.1).toFixed(2);
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     const wide = matchMedia('(min-width: 50rem)');
     const clamp = (n: number) => Math.max(0, Math.min(1, n));
+    const target = () => (still.matches ? 1 : clamp(scrollY / (innerHeight * RANGE)));
+    let raw = target();
+    let last = 0;
     let queued = false;
 
     const draw = () => {
-      queued = false;
-      const raw = still.matches ? 1 : clamp(scrollY / (innerHeight * RANGE));
       const e = raw * raw * (3 - 2 * raw);
       base?.setAttribute('opacity', (0.55 * e).toFixed(3));
       for (const g of groups) {
@@ -122,12 +125,24 @@ const start = (group: number) => (0.15 + (group - 1) * 0.1).toFixed(2);
         if ('fade' in el.dataset) el.setAttribute('opacity', p.toFixed(3));
       }
       const lag = still.matches || !wide.matches ? 0 : raw * MAX_LAG;
-      svg.style.transform = lag ? 'translateY(' + lag.toFixed(1) + 'px)' : '';
+      // Always set, so that the browser never has to promote the drawing mid-scroll.
+      svg.style.transform = 'translate3d(0, ' + lag.toFixed(2) + 'px, 0)';
+    };
+    // Frames run only until the drawing has caught up, so nothing moves unprompted.
+    const step = (now: number) => {
+      const to = target();
+      const passed = last ? Math.min(now - last, 50) : 16;
+      raw += (to - raw) * (1 - Math.exp(-passed / EASE));
+      if (still.matches || Math.abs(to - raw) < 0.001) raw = to;
+      draw();
+      queued = raw !== to;
+      last = queued ? now : 0;
+      if (queued) requestAnimationFrame(step);
     };
     const queue = () => {
       if (queued) return;
       queued = true;
-      requestAnimationFrame(draw);
+      requestAnimationFrame(step);
     };
 
     addEventListener('scroll', queue, { passive: true });

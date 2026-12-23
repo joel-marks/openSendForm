@@ -2960,3 +2960,16 @@ and operator-approved.
 - Test results: full PHPUnit suite 1116 tests OK, docs build, link check and three-browser checks OK.
 - Note: the larger size narrows the headline column and no longer fits laptop screens; see QUESTIONS.md.
   CONTEXT.md's certificate open item was removed: https://opensendform.com now verifies.
+
+
+## 2026-12-23 - Smoother hero movement and a wider hero (docs/ only)
+- Branch: fix/hero-smooth-wide
+- Tasks: the illustration eases towards the scroll position (frames stop once it arrives); its transform is
+  set from page load; the 2px shift on load removed; `RANGE` 0.18 -> 0.22. From 50rem the hero keeps the
+  page's left edge and runs to 1.5rem from the window's right edge; headline column up to 32rem (at most
+  54%), illustration in the rest, up to 41.6rem.
+- Test results: full PHPUnit suite, docs build, link check and three-browser checks. After one 100px wheel
+  step the drift is spread over 21-22 frames, never backwards. How smooth it feels is for Joel to judge.
+- Deviations from the plan: `RANGE` 0.22 rather than about 0.3 (header); headline column about 400px at
+  800px wide, so that the illustration keeps its earlier size there. Merged and published without a
+  further stop, as Joel asked.

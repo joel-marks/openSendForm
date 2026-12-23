@@ -33,9 +33,14 @@ const landing = Astro.locals.starlightRoute.id === '';
 	@media (min-width: 50rem) {
 		.hero-split {
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) minmax(0, min(41.6rem, 64%));
+			/* The headline keeps a readable column; the drawing has the rest. */
+			grid-template-columns: minmax(0, min(32rem, 54%)) minmax(0, 1fr);
 			align-items: center;
 			column-gap: 3rem;
+			/* The left edge stays with the page; the right runs to 1.5rem from the
+			   window's edge. This relies on the content column being centred. */
+			width: calc(50% + 50vw - 1.5rem);
+			max-width: none;
 			/* At least 4rem below, for the illustration to lag into. */
 			padding-block: clamp(4rem, calc(1rem + 10vmin), 10rem);
 		}
@@ -48,7 +53,8 @@ const landing = Astro.locals.starlightRoute.id === '';
 
 		.hero-art {
 			grid-area: 1 / 2;
-			width: 100%;
+			width: min(100%, 41.6rem);
+			justify-self: center;
 			margin: 0;
 		}
 	}

@@ -2936,3 +2936,17 @@ and operator-approved.
 - Cloudflare's verify API was called with its test secrets and with invalid ones to record real answers.
 - Deviations: the installer has no Turnstile fields, so there was nothing to check there. The contrast claim
   in QUESTIONS.md was measured again; more pairs than listed fall short, and the README names them.
+
+
+## 2026-12-23 - Landing page hero illustration (docs/ only)
+- Branch: feature/hero-form
+- Tasks: `HeroForm.astro` from the approved code; a Starlight Hero override that shows it on the landing
+  page only (beside the text from 50rem, at most 26rem; above the headline below that, 16rem). Headline,
+  intro, buttons and the single h1 unchanged. No new dependencies.
+- How it was checked: Chromium, Firefox and WebKit at 375, 768, 800, 1280px, dark and light, with and
+  without reduced motion: top, halfway, end, back at the top; no overlap, horizontal scroll or idle
+  movement, and reduced motion shows the still end state. Without JavaScript at 1280px the flat form
+  shows. Layout shift 0 (Chromium). End-state headroom measured at 12 screen sizes.
+- Test results: full PHPUnit suite 1116 tests OK, docs build, link check and 17 checker tests OK.
+- Deviations: `RANGE` 0.35 -> 0.18 (`MAX_LAG` stays 64), so that the whole drawing is on screen at the
+  end state on the landscape sizes measured. No value of the two achieves that on narrow screens.

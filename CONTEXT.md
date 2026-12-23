@@ -1,6 +1,6 @@
 # openSendForm — current state
 
-Last updated: 2026-12-22 (fix/hosting-and-turnstile-reliability, Claude Code)
+Last updated: 2026-12-23 (feature/hero-form, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
@@ -21,6 +21,9 @@ build/verify on every PR/push. **MySQL does not work, see Open items.**
 ## Website and docs (docs/)
 - https://opensendform.com: landing page + guides (`/guides/`, reinstall, turnstile,
   local-testing, install). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
+- Landing hero illustration: `components/HeroForm.astro` (approved design; driven by scrolling only),
+  placed by the `Hero.astro` override on the landing page. Left of 50rem it sits above the headline.
+  `RANGE` 0.18, `MAX_LAG` 64. See Open items for narrow screens.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
 - `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
 - `docs/scripts/check-dist.mjs`: links, anchors, third-party requests. `tests/Docs/DocsSiteTest`:
@@ -147,6 +150,8 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
+- Hero illustration: on screens under 50rem (and portrait tablets above it) the top scrolls under the
+  header before the movement ends. QUESTIONS.md, hero illustration.
 - **https://opensendform.com has no certificate of its own yet** (seen 2026-12-22), so links from the app
   give a browser warning. Needs Joel: repository Settings > Pages.
 - QUESTIONS.md, docs site: npm audit, favicon, a deny rule for hosts that force document roots into

@@ -751,3 +751,13 @@ Found by installing the release zip and causing each failure. The app was not ch
    upgrade contacts nobody but GitHub.
 4. **Docs and release order.** main deploys the guides at once, so they describe 0.5.4 for the few minutes
    between the merge and the published release. Accept, or deploy docs from release tags?
+
+
+## Hero illustration (feature/hero-form, 2026-12-23) - non-blocking
+
+1. **Narrow screens cannot reach the end state fully on screen.** Below 50rem the illustration is at the top
+   of the page, about 25px under the header, and `MAX_LAG` does not apply there. It would need `RANGE` of
+   about 0.03, a jump rather than a movement. With `RANGE` 0.18, at 375x812 the top 122px of the drawing has
+   gone under the header when the movement ends; at 768x1024 more. A portrait tablet at 1024x1366 loses 22px.
+   Fixing it means changing the script or the layout (for example a shorter range on narrow screens measured
+   from the illustration's own position, or keeping it in view while it moves). Wanted?

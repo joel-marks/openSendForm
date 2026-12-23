@@ -26,14 +26,14 @@ const landing = Astro.locals.starlightRoute.id === '';
 <style>
 	/* Narrow screens: the illustration sits above the headline. */
 	.hero-art {
-		width: min(100%, 16rem);
+		width: min(100%, 25.6rem);
 		margin: 0 auto 1.5rem;
 	}
 
 	@media (min-width: 50rem) {
 		.hero-split {
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) minmax(0, min(26rem, 40%));
+			grid-template-columns: minmax(0, 1fr) minmax(0, min(41.6rem, 64%));
 			align-items: center;
 			column-gap: 3rem;
 			/* At least 4rem below, for the illustration to lag into. */

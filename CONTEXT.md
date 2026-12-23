@@ -1,6 +1,6 @@
 # openSendForm — current state
 
-Last updated: 2026-12-23 (feature/hero-form, Claude Code)
+Last updated: 2026-12-23 (feature/hero-size-favicon, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
@@ -23,7 +23,8 @@ build/verify on every PR/push. **MySQL does not work, see Open items.**
   local-testing, install). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
 - Landing hero illustration: `components/HeroForm.astro` (approved design; driven by scrolling only),
   placed by the `Hero.astro` override on the landing page. Left of 50rem it sits above the headline.
-  `RANGE` 0.18, `MAX_LAG` 64. See Open items for narrow screens.
+  At most 41.6rem wide (25.6rem above the headline).
+  `RANGE` 0.18, `MAX_LAG` 64. The website favicon is a paper plane (`pages/favicon.svg.ts`). See Open items for narrow screens.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
 - `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
 - `docs/scripts/check-dist.mjs`: links, anchors, third-party requests. `tests/Docs/DocsSiteTest`:
@@ -150,10 +151,8 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- Hero illustration: on screens under 50rem (and portrait tablets above it) the top scrolls under the
-  header before the movement ends. QUESTIONS.md, hero illustration.
-- **https://opensendform.com has no certificate of its own yet** (seen 2026-12-22), so links from the app
-  give a browser warning. Needs Joel: repository Settings > Pages.
+- Hero illustration: at its current size it does not fit on a laptop screen beside the header, and it
+  narrows the headline column. QUESTIONS.md, hero illustration.
 - QUESTIONS.md, docs site: npm audit, favicon, a deny rule for hosts that force document roots into
   `public_html`. 0.5.4: when the Turnstile alert is sent, docs deploying before the release.
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on

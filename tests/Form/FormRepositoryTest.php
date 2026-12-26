@@ -33,6 +33,16 @@ final class FormRepositoryTest extends TestCase
         self::assertNull($repo->findById($id)['contact_email']);
     }
 
+    /** A default would let a caller that forgets it erase a saved address. */
+    public function testUpdateFormCannotBeCalledWithoutTheContactEmail(): void
+    {
+        $parameters = (new \ReflectionMethod(FormRepository::class, 'updateForm'))->getParameters();
+        $last = end($parameters);
+
+        self::assertSame('contactEmail', $last->getName());
+        self::assertFalse($last->isOptional());
+    }
+
     /** @dataProvider unusableContacts */
     public function testUnusableContactEmailsAreRefused(string $contact): void
     {

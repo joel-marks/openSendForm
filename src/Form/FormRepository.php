@@ -109,8 +109,8 @@ final class FormRepository
         bool $storeContent,
         int $retentionDays,
         bool $isActive,
-        bool $allowNojs = false,
-        ?string $contactEmail = null
+        bool $allowNojs,
+        ?string $contactEmail
     ): bool {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);

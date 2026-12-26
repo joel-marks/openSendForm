@@ -1,31 +1,29 @@
 # openSendForm — current state
 
-Last updated: 2026-12-23 (fix/hero-smooth-wide, Claude Code)
+Last updated: 2026-12-26 (feature/embed-resilience, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
 install serves many websites. End-to-end and release-ready as **v0.5.4**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
-installer, the client embed with a no-JS fallback, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **New in 0.5.4:** hosting problems and
-Turnstile set-up faults are shown and explained instead of failing silently.
-Suite: **1116 tests**. CI runs tests + a package
-build/verify on every PR/push. **MySQL does not work, see Open items.**
+installer, the client embed, signed releases, in-admin upgrades
+with rollback, and zero-noise monitoring. **Not released yet (after 0.5.4):** forms survive a
+blocked or broken connection (see The embed). Suite: **1135 tests**, plus 65 browser checks each in
+Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+**MySQL does not work, see Open items.**
 
 ## Dev environment (native macOS, since the devcontainer was retired)
 - Intel Mac, MacPorts PHP 8.3, native Mailpit (SMTP localhost:1025, inbox localhost:8025),
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
 - `_to-delete/` is gitignored and excluded by build/verify-release.
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
+  `embed-resilience.mjs` starts its own server and database; run it after any change to the embed.
 
 ## Website and docs (docs/)
 - https://opensendform.com: landing page + guides (`/guides/`, reinstall, turnstile,
   local-testing, install). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
-- Landing hero illustration: `components/HeroForm.astro` (approved design; driven by scrolling only),
-  placed by the `Hero.astro` override on the landing page. Left of 50rem it sits above the headline.
-  At most 41.6rem wide (25.6rem above the headline).
-  `RANGE` 0.22, `MAX_LAG` 64; the drawing eases towards the scroll
-  position (`EASE` 60ms) and stops. From 50rem the hero runs past the content column to the window edge. The website favicon is a paper plane (`pages/favicon.svg.ts`). See Open items for narrow screens.
+- Landing hero illustration: `components/HeroForm.astro` through the `Hero.astro` override, driven by scrolling
+  (`RANGE` 0.22, `MAX_LAG` 64, `EASE` 60ms). Approved design. Favicon: `pages/favicon.svg.ts`.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
 - `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
 - `docs/scripts/check-dist.mjs`: links, anchors, third-party requests. `tests/Docs/DocsSiteTest`:
@@ -48,6 +46,36 @@ build/verify on every PR/push. **MySQL does not work, see Open items.**
 - No sidebars, except the left sub-navigation on Status and Email (amended in 0.5.0).
 - Branding: "openSendForm" in user-facing text, "osf-php" for the zip + package
   metadata, page titles `osf - {page}`. Code identifiers are never renamed.
+
+## The embed (feature/embed-resilience)
+Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-POST decisions:
+- **A form never takes the visitor to the openSendForm address, unless allow_nojs is on.**
+- **Assume nothing about the host, domain, IP or security software;** never hardcode an installation address.
+- `MIN_SUBMIT_SECONDS` and the server pipeline do not change. No message id will be added.
+- **Visible recovery:** a form that reconnects by itself after a failure the visitor saw swaps the panel for a
+  line by the button ("Connected again. ..." after a send, else "This form is working again."), announced once,
+  gone on the next submit or failure. No line when the visitor's own action reconnects and sends.
+- **Honest wording:** a submit request without a valid openSendForm reply reads "We could not confirm that your
+  message was sent". It stays so until a success. No request started, and maintenance: "has not been sent".
+- **Minimum age:** the token reply has `min_seconds`; osf.js waits max(4, min_seconds + 1) s, 4 if invalid.
+- **allow_nojs with Turnstile** generates the default code, so toggling Turnstile then changes the embed code.
+
+- `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
+  starter `templates/embed/starter.js` (limit 8 KB, now 8,018 bytes). The README and `tests/embed-manual.html`
+  hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
+- The starter loads `osf.js` (within one screen height, or on first use; `data-osf-load="focus"` waits for
+  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 26 KB (now 25,573 bytes).
+- **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
+  customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
+  starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
+- The token request is the probe: 8 s for `osf.js`, 8 s for token + Turnstile widget. Submit: 30 s.
+- Only `{"ok":true}` is success. Automatic retries only reconnect;
+  a message is sent only after a visitor's action.
+- Codes: `script_failed`, `token_failed`, `turnstile_failed_to_load`, `maintenance`, `network_error`,
+  `turnstile_incomplete`. `osf:ready` when connected. `openSendForm.init()` for later forms.
+- Forms without a starter (old code, or blocked inline scripts) get a message in the form instead of panels.
+- `forms.contact_email` (migration 013): optional and public, `data-osf-contact`. Never the recipient address.
+- `/` shows a neutral page without a link to the login.
 
 ## Submission pipeline order (enforced + tested)
 method/body size -> field hygiene -> form lookup by URL key -> origin allowlist
@@ -148,14 +176,15 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 - No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).
 - Password reset by email, roles, audit log, file uploads, redirect success URLs.
 - Not unit-tested (behind seams): live MySQL, NativeSession, real SMTP/DNS/HTTP
-  sockets, osf.js DOM behaviour. The Firefox browser checks are non-CI.
+  sockets. The browser checks (admin UI, embed) are non-CI.
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
+- Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code. The guides
+  (docs/) do not describe the new behaviour yet. QUESTIONS.md, embed resilience.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.
-- QUESTIONS.md, docs site: npm audit, favicon, a deny rule for hosts that force document roots into
-  `public_html`. 0.5.4: when the Turnstile alert is sent, docs deploying before the release.
+- QUESTIONS.md, docs site and 0.5.4: npm audit, favicon, document roots forced into `public_html`, alert timing.
 - **MySQL cannot be installed** (found in U2, older than it): migration 003 fails on
   MariaDB 11. The upgrade page's MySQL path is therefore only tested with a stand-in.
 - QUESTIONS.md also has: U1 and U2 (what the swap moves, release names, tests before release), 0.5.1

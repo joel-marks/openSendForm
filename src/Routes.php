@@ -43,11 +43,11 @@ final class Routes
             return $res->withStatus(204);
         });
 
-        // GET / has no page of its own; bounce straight to the sign-in screen.
-        // (When the instance isn't installed yet, InstallStateMiddleware
+        // GET / names the service and nothing more; it never points to the
+        // sign-in screen. (When the instance isn't installed yet, InstallStateMiddleware
         // redirects to /install before routing ever reaches this handler.)
         $app->get('/', function (ServerRequestInterface $req, ResponseInterface $res): ResponseInterface {
-            return $res->withHeader('Location', '/admin/login')->withStatus(302);
+            return SubmitHtmlPage::home($res);
         });
 
         // The embed client artefact, served with a long immutable cache (the
@@ -154,7 +154,8 @@ final class Routes
 
         $token = $tokens->issue($form['form_key']);
 
-        $extra = ['token' => $token];
+        // min_seconds tells the embed how long to wait before it sends.
+        $extra = ['token' => $token, 'min_seconds' => $tokens->minAgeSeconds()];
 
         // Advertise the public sitekey when (and only when) this form has
         // Turnstile enabled, so the embed JS can render the widget. The

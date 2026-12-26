@@ -28,10 +28,11 @@ final class EmbedAssetTest extends TestCase
      * dialog, focus trap, submitted panel, spinner, inline + form errors,
      * invisible token retry, Turnstile, aria-live, themeable injected CSS) does
      * not fit in 12 KB as readable source — even stripped of all whitespace it
-     * exceeds it. This guard therefore prevents regression/bloat rather than
+     * exceeds it. Raised from 16 KB to 24 KB on 2026-12-26 (architect's ruling) for
+     * the connection probe and recovery, and to 26 KB for the visible recovery lines. This guard therefore prevents regression/bloat rather than
      * asserting the (infeasible) 12 KB. See QUESTIONS.md / HISTORY.md.
      */
-    private const SIZE_CEILING = 16384;
+    private const SIZE_CEILING = 26624;
 
     private function embedPath(): string
     {

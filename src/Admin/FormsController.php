@@ -6,11 +6,11 @@ namespace OpenSendForm\Admin;
 
 use InvalidArgumentException;
 use OpenSendForm\Auth\Csrf;
+use OpenSendForm\Embed\EmbedCode;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Turnstile\TurnstileFaults;
 use OpenSendForm\Turnstile\TurnstileKeys;
-use OpenSendForm\Version;
 use PDOException;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -53,7 +53,7 @@ final class FormsController
         ServerRequestInterface $request,
         ResponseInterface $response
     ): ResponseInterface {
-        return AdminView::renderPage($c, $response, 'form_edit', self::blankFormVars($c), 'forms');
+        return AdminView::renderPage($c, $response, 'form_edit', self::blankFormVars($c) + ['installUrl' => self::installUrl($request)], 'forms');
     }
 
     public static function create(
@@ -79,7 +79,8 @@ final class FormsController
                 $input['storeContent'],
                 $input['retentionDays'],
                 $input['isActive'],
-                $input['allowNojs']
+                $input['allowNojs'],
+                $input['contact']
             );
             self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
@@ -114,7 +115,7 @@ final class FormsController
 
         $vars = self::formVars($c, $form);
         $vars['installUrl'] = self::installUrl($request);
-        $vars['embedVersion'] = Version::STRING;
+        $vars['snippet'] = self::snippet($form, $vars['installUrl']);
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms');
     }
@@ -153,7 +154,8 @@ final class FormsController
                 $input['storeContent'],
                 $input['retentionDays'],
                 $input['isActive'],
-                $input['allowNojs']
+                $input['allowNojs'],
+                $input['contact']
             );
             self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
@@ -312,7 +314,7 @@ final class FormsController
      * @param array<string, mixed> $data
      * @return array{name: string, recipient: string, origins: array<int, string>,
      *               storeContent: bool, retentionDays: int, isActive: bool,
-     *               allowNojs: bool, tsSitekey: string, tsSecret: string}
+     *               allowNojs: bool, contact: string, tsSitekey: string, tsSecret: string}
      */
     private static function readInput(array $data): array
     {
@@ -324,6 +326,7 @@ final class FormsController
             'retentionDays' => (int) ($data['retention_days'] ?? 0),
             'isActive'      => isset($data['is_active']),
             'allowNojs'     => isset($data['allow_nojs']),
+            'contact'       => (string) ($data['contact_email'] ?? ''),
             'tsSitekey'     => (string) ($data['turnstile_sitekey'] ?? ''),
             'tsSecret'      => (string) ($data['turnstile_secret'] ?? ''),
         ];
@@ -397,6 +400,7 @@ final class FormsController
             'retentionDays'     => 30,
             'isActive'          => true,
             'allowNojs'         => false,
+            'contact'           => '',
             'turnstileSitekey'  => '',
             'turnstileSecretSet' => false,
             'error'             => '',
@@ -421,6 +425,7 @@ final class FormsController
             'retentionDays'     => (int) $form['retention_days'],
             'isActive'          => (int) $form['is_active'] === 1,
             'allowNojs'         => (int) $form['allow_nojs'] === 1,
+            'contact'           => (string) $form['contact_email'],
             'turnstileSitekey'  => (string) ($form['turnstile_sitekey'] ?? ''),
             'turnstileSecretSet' => ($form['turnstile_secret'] ?? null) !== null,
             'turnstileFault'    => self::turnstileFault($c, $form),
@@ -456,14 +461,15 @@ final class FormsController
             'retentionDays'      => (int) ($data['retention_days'] ?? 30),
             'isActive'           => isset($data['is_active']),
             'allowNojs'          => isset($data['allow_nojs']),
+            'contact'            => (string) ($data['contact_email'] ?? ''),
             'turnstileSitekey'   => (string) ($data['turnstile_sitekey'] ?? ''),
             // Never echo the secret; keep the existing set/not-set state.
             'turnstileSecretSet' => $form !== null && ($form['turnstile_secret'] ?? null) !== null,
             'turnstileFault'     => $form === null ? null : self::turnstileFault($c, $form),
             'error'              => $message,
             // The embed panel only renders for an existing form (it needs a key).
-            'installUrl'         => $form === null ? '' : self::installUrl($request),
-            'embedVersion'       => Version::STRING,
+            'installUrl'         => self::installUrl($request),
+            'snippet'            => $form === null ? '' : self::snippet($form, self::installUrl($request)),
         ];
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms', $status);
@@ -491,6 +497,16 @@ final class FormsController
         }
 
         return $scheme . '://' . $authority;
+    }
+
+    /**
+     * The embed code for a saved form, as saved; empty without a known address.
+     *
+     * @param array<string, mixed> $form
+     */
+    private static function snippet(array $form, string $installUrl): string
+    {
+        return $installUrl === '' ? '' : EmbedCode::forForm($form, $installUrl);
     }
 
     /**

@@ -23,35 +23,14 @@ use function OpenSendForm\Admin\icon;
  * @var string|null $turnstileFault Why Turnstile cannot work here, if known.
  * @var string      $error
  * @var string      $csrf
- * @var string      $installUrl   Installation base URL; empty hides the embed panel.
- * @var string      $embedVersion Embed asset version for the ?v= cache-buster.
+ * @var string      $contact    Public contact email, or empty.
+ * @var string      $installUrl Installation base URL, or empty if unknown.
+ * @var string      $snippet    The embed code; empty hides its panel.
  */
 $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 
 $installUrl = $installUrl ?? '';
-$embedVersion = $embedVersion ?? '';
-
-// The copy-paste embed snippet: a plain HTML form (whose action IS the submit
-// URL, for forms that allow submissions without JavaScript) plus the one script tag. Built only
-// for a saved form with a known installation URL.
-$snippet = '';
-if (($installUrl) !== '' && $formKey !== null) {
-    $base = rtrim($installUrl, '/');
-    $submitUrl = $base . '/v1/form/' . $formKey . '/submit';
-    $scriptUrl = $base . '/embed/osf.js?v=' . $embedVersion;
-    $snippet = '<form action="' . $submitUrl . '" method="post"' . "\n"
-        . '      data-osf-key="' . $formKey . '" data-osf-url="' . $base . '">' . "\n"
-        . '  <label>Your email' . "\n"
-        . '    <input type="email" name="email" required>' . "\n"
-        . '  </label>' . "\n"
-        . '  <label>Message' . "\n"
-        . '    <textarea name="message" required></textarea>' . "\n"
-        . '  </label>' . "\n"
-        . '  <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">' . "\n"
-        . '  <button type="submit">Send</button>' . "\n"
-        . '</form>' . "\n"
-        . '<script src="' . $scriptUrl . '" defer></script>' . "\n";
-}
+$snippet = $snippet ?? '';
 ?>
 <h1><?= $isNew ? 'New form' : 'Edit form' ?></h1>
 
@@ -89,6 +68,14 @@ if (($installUrl) !== '' && $formKey !== null) {
         <label for="recipient">Recipient email</label>
         <input type="email" id="recipient" name="recipient" value="<?= h($recipient) ?>" required>
         <small>Where passing submissions are relayed. Never shown to submitters.</small>
+    </div>
+
+    <div class="osf-field">
+        <label for="contact_email">Contact email (optional)</label>
+        <input type="email" id="contact_email" name="contact_email" value="<?= h($contact) ?>">
+        <small>If the form cannot connect, visitors can write to this address instead.
+            It is visible in your website's code, so it may attract spam. After changing
+            it, copy the embed code again.</small>
     </div>
 
     <div class="osf-field">
@@ -139,11 +126,13 @@ if (($installUrl) !== '' && $formKey !== null) {
                 Allow submissions without JavaScript
             </label>
             <small>
-                Off (the default) rejects a no-JS submission with an honest
-                "requires JavaScript" page and sends nothing. On, a no-JS
-                submission is delivered but with reduced bot protection (the
-                token's min-time check is skipped for it); a form with Turnstile
-                enabled still cannot be submitted without JavaScript either way.
+                Off (the default), the form says that it needs JavaScript and its
+                button does nothing without it. On, visitors without JavaScript will
+                be taken to the openSendForm address<?= $installUrl === '' ? '' : ' (' . h($installUrl) . ')' ?>
+                when they send the form, and there is less spam protection. A form
+                with Turnstile cannot be sent without JavaScript either way, so it
+                gets the default embed code: turning Turnstile on or off then changes
+                the embed code. After changing either, copy the embed code again.
             </small>
         </div>
     </fieldset>
@@ -190,22 +179,24 @@ if (($installUrl) !== '' && $formKey !== null) {
     <section id="embed" aria-labelledby="embed-heading">
         <h2 id="embed-heading">Embed code</h2>
         <p>Paste this into any page you want the form on. It is two parts: a plain
-            HTML form and one <code>&lt;script&gt;</code> line. The script sends
-            the form to this installation and adds inline validation, a sent
-            confirmation and spam protection. Edit the fields between the <code>&lt;label&gt;</code>
-            tags to suit - only the wrapping <code>&lt;form&gt;</code> and the
-            script line must stay as-is.</p>
+            HTML form and a small script. The script connects the form to this
+            installation, and looks after the visitor's message if that fails.
+            Edit the fields between the <code>&lt;label&gt;</code> tags to suit -
+            the <code>&lt;form&gt;</code> tag, the hidden field, the button's
+            <code>type</code> and the script must stay as they are.</p>
         <p><strong>Without JavaScript:</strong>
             <?php if ($turnstileSitekey !== '' && $turnstileSecretSet): ?>
                 visitors cannot send this form, because Turnstile needs JavaScript.
                 <em>Allow submissions without JavaScript</em> has no effect while
-                Turnstile is on.
+                Turnstile is on, and this is the default embed code. Turning
+                Turnstile off changes it, so copy it again then.
             <?php elseif (!$allowNojs): ?>
-                visitors cannot send this form: they see a page saying that it
-                requires JavaScript, and nothing is sent. To accept their messages,
+                visitors cannot send this form: it says that it needs JavaScript,
+                and its button is off. To accept their messages,
                 turn on <em>Allow submissions without JavaScript</em> above.
             <?php else: ?>
-                visitors can send this form too, with less spam protection, because
+                visitors can send this form too, with less spam protection, and are
+                taken to the openSendForm address, because
                 <em>Allow submissions without JavaScript</em> is on.
             <?php endif; ?></p>
         <p class="osf-copy">
@@ -214,7 +205,7 @@ if (($installUrl) !== '' && $formKey !== null) {
         <pre><code><?= h($snippet) ?></code></pre>
         <small>Theme it with CSS variables (<code>--osf-accent</code>,
             <code>--osf-error</code>, <code>--osf-radius</code>, …) and listen for
-            <code>osf:success</code> / <code>osf:error</code> events. See the
+            <code>osf:ready</code> / <code>osf:success</code> / <code>osf:error</code> events. See the
             project README for the full list.</small>
     </section>
 <?php endif; ?>

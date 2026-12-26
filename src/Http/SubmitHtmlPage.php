@@ -65,6 +65,23 @@ final class SubmitHtmlPage
             ->withStatus($status);
     }
 
+    /**
+     * What the installation's own address shows. Visitors get here by accident,
+     * so it names the service and does not point to the admin panel.
+     */
+    public static function home(ResponseInterface $response): ResponseInterface
+    {
+        $response->getBody()->write(self::page(
+            'Form service',
+            'openSendForm',
+            '<p>This address handles forms for other websites. There is nothing to see here.</p>'
+                . '<p>If you were sending a message, go back to the website you came from.</p>',
+            ''
+        ));
+
+        return $response->withHeader('Content-Type', 'text/html; charset=utf-8');
+    }
+
     private static function backLink(?string $backUrl): string
     {
         return $backUrl === null
@@ -85,6 +102,7 @@ final class SubmitHtmlPage
 <ul>
 <li>The form tag is missing <code>method="post"</code>.</li>
 <li>The form's action URL starts with <code>http://</code> instead of <code>https://</code>, so a redirect dropped the submission.</li>
+<li>A security check on the hosting server interrupted the submission. Ask your host to exempt this address from it.</li>
 <li>The form snippet is nested inside another form, so the browser ignored its form tag.</li>
 </ul>
 HTML;

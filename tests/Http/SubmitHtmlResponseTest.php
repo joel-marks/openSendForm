@@ -186,6 +186,7 @@ final class SubmitHtmlResponseTest extends TestCase
         self::assertStringContainsString('method="post"', $body);
         self::assertStringContainsString('http://', $body);
         self::assertStringContainsString('nested inside another form', $body);
+        self::assertStringContainsString('A security check on the hosting server', $body);
         self::assertStringContainsString('href="' . self::ORIGIN . '/contact"', $body);
     }
 
@@ -266,7 +267,8 @@ final class SubmitHtmlResponseTest extends TestCase
             false,
             30,
             true,
-            true // allow_nojs
+            true, // allow_nojs
+            null
         );
         $mailer = new FakeMailer();
 
@@ -293,7 +295,8 @@ final class SubmitHtmlResponseTest extends TestCase
             false,
             30,
             true,
-            true // allow_nojs
+            true, // allow_nojs
+            null
         );
         $mailer = new FakeMailer();
 
@@ -321,7 +324,8 @@ final class SubmitHtmlResponseTest extends TestCase
             false,
             30,
             true,
-            true // allow_nojs
+            true, // allow_nojs
+            null
         );
 
         $response = $this->handle($this->submitRequest([
@@ -359,7 +363,8 @@ final class SubmitHtmlResponseTest extends TestCase
             false,
             30,
             true,
-            true // allow_nojs
+            true, // allow_nojs
+            null
         );
 
         $response = $this->handle($this->submitRequest([

@@ -493,7 +493,19 @@ final class SubmitEndpointTest extends TestCase
         $json = $this->json($response);
         self::assertTrue($json['ok']);
         self::assertMatchesRegularExpression('/^\d+\.[0-9a-f]{64}$/', $json['token']);
+        self::assertSame(3, $json['min_seconds']);
         self::assertSame(self::ORIGIN, $response->getHeaderLine('Access-Control-Allow-Origin'));
+    }
+
+    public function testTokenReplyCarriesTheConfiguredMinimumAge(): void
+    {
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/v1/form/' . $this->form['form_key'] . '/token')
+            ->withHeader('Origin', self::ORIGIN);
+
+        $json = $this->json($this->handle($request, ['MIN_SUBMIT_SECONDS' => '9']));
+
+        self::assertSame(9, $json['min_seconds']);
     }
 
     public function testTokenEndpointRejectsUnknownForm(): void

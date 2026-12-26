@@ -1,0 +1,1096 @@
+/*
+ * OpenSendForm — the embed code when things go wrong (REAL Firefox and Chromium).
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * Security software on a hosting server can answer osf.js, the token request or
+ * the submission with an HTML check page, sometimes with status 200. Forms then
+ * used to post natively: the visitor left the website and the message was lost.
+ * This proves that it cannot happen again: no navigation, no lost text, no false
+ * "Message sent", and recovery without a reload.
+ *
+ * HOW IT WORKS
+ * ------------
+ * The script starts its own PHP server with a scratch database in a temporary
+ * folder; your installation is not touched and no email is sent. The pages are on
+ * https://shop.example.net and use the installation https://forms.example.org.
+ * Neither is contacted: every request is intercepted and passed to the scratch
+ * server, or answered with a fault. Cloudflare is always a stub.
+ *
+ * Not part of `composer test` or CI, like the other checks here.
+ *
+ * HOW TO RUN
+ * ----------
+ *   npx playwright install firefox chromium
+ *   node tests/browser/embed-resilience.mjs [part of a test's name]
+ *   node tests/browser/embed-resilience.mjs --screenshots <folder>
+ *
+ * About a minute. EXIT CODE: 0 iff every check passed in both browsers.
+ */
+
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, firefox } from 'playwright';
+
+const ROOT = join(import.meta.dirname, '../..');
+const SITE = 'https://shop.example.net';
+const OSF = 'https://forms.example.org';
+const EMAIL = 'visitor@example.com';
+const PARALLEL = 10;
+
+// --- The scratch installation -------------------------------------------------
+
+const base = mkdtempSync(join(tmpdir(), 'osf-embed-'));
+const freePort = () => new Promise((resolve) => {
+  const probe = createServer().listen(0, '127.0.0.1', () => {
+    const { port: free } = probe.address();
+    probe.close(() => resolve(free));
+  });
+});
+const port = await freePort();
+const LOCAL = `http://127.0.0.1:${port}`;
+const env = {
+  ...process.env, OSF_BASE_DIR: base, DB_DSN: `sqlite:${base}/var/data/test.sqlite`, APP_ENV: 'dev',
+  APP_SECRET: 'browser-test', MAIL_ENABLED: '0', SMTP_HOST: '', RATE_IP_PER_MINUTE: '9999', RATE_FORM_PER_HOUR: '9999',
+  UPDATE_CHECK_ENABLED: '0', PHP_CLI_SERVER_WORKERS: '8', XDEBUG_MODE: 'off',
+};
+const php = (code, ...args) => execFileSync('php', ['-r', `require '${ROOT}/vendor/autoload.php';${code}`, '--', ...args], { env, encoding: 'utf8' });
+
+mkdirSync(`${base}/var/data`, { recursive: true });
+writeFileSync(`${base}/var/config.php`, '<?php return [];');
+writeFileSync(`${base}/var/install.lock`, '');
+const forms = JSON.parse(php(`
+  use OpenSendForm\\Embed\\EmbedCode; use OpenSendForm\\Form\\FormRepository; use OpenSendForm\\Storage\\{Database, MigrationRunner};
+  $db = Database::connect(getenv('DB_DSN')); (new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
+  $repo = new FormRepository($db); $out = [];
+  foreach (['plain' => [false, null], 'second' => [false, null], 'contact' => [false, 'hello@shop.example.net'], 'nojs' => [true, null], 'nojsTurnstile' => [true, null]] as $name => [$nojs, $contact]) {
+    $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], true, 30, true, $nojs, $contact);
+    if ($name === 'nojsTurnstile') { $repo->setTurnstile($form['id'], 'site', 'secret'); $form = $repo->findById($form['id']); }
+    $out[$name] = ['id' => $form['id'], 'key' => $form['form_key'], 'code' => EmbedCode::forForm($form, '${OSF}')];
+  }
+  echo json_encode($out);`));
+const servers = [];
+async function serve(at, extra = {}) {
+  servers.push(spawn('php', ['-S', `127.0.0.1:${at}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env: { ...env, ...extra }, stdio: 'ignore' }));
+  for (let i = 0; ; i++) {
+    if (await fetch(`http://127.0.0.1:${at}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${at}`;
+    if (i > 50) throw new Error('The PHP server did not start.');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+await serve(port);
+// The same installation with a longer minimum age.
+const SLOW = await serve(await freePort(), { MIN_SUBMIT_SECONDS: '6' });
+
+/** Everything stored for one message text, so that parallel tests don't mix. */
+const stored = (text) => JSON.parse(php(`
+  $db = OpenSendForm\\Storage\\Database::connect(getenv('DB_DSN'));
+  echo json_encode($db->fetchAll('SELECT form_id, content FROM submissions WHERE content LIKE :t', ['t' => '%' . $argv[1] . '%']));`, text));
+
+// --- Faults ---------------------------------------------------------------------
+
+const CHECK_PAGE = '<!DOCTYPE html><html><head><title>One moment, please...</title></head><body>Please wait while your request is being verified...</body></html>';
+const html = (status) => (route) => route.fulfill({ status, contentType: 'text/html', body: CHECK_PAGE });
+const json = (body, status = 200) => (route) => route.fulfill({
+  status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body),
+});
+const FAULTS = { 'HTML 200': html(200), 'HTML 403': html(403), timeout: () => {} };
+const MAINTENANCE = json({ ok: false, error: { code: 'maintenance', message: 'Temporarily unavailable.' } }, 503);
+
+const TURNSTILE = `window.turnstile = {
+  render(box, options) {
+    window.cf = options; window.cfResets = 0;
+    box.innerHTML = '<div style="height:65px;border:1px solid">widget</div>';
+    if (!window.cfManual) setTimeout(() => options.callback('response-0'), 20);
+    return 'w1';
+  },
+  reset() { window.cfResets++; if (!window.cfManual) setTimeout(() => window.cf.callback('response-' + window.cfResets), 20); },
+};`;
+
+// --- One page per test ------------------------------------------------------------
+
+/**
+ * @param fault  { script, token, submit }: a handler for that request, or null to let it through.
+ * @param fast   true: the timeouts of 8 s and 30 s end after 2 s. { retry }: the waits between retries, in ms.
+ */
+async function open(browser, body, { fault = {}, fast = false, head = '', url = `${SITE}/`, context: extra = {}, init, turnstile, local = LOCAL, go = true, html: page_ = null } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, ...extra });
+  const page = await context.newPage();
+  const t = { page, context, fault, requests: [], warnings: [], navigations: 0, body: page_ ?? `${body}` };
+  page.on('console', (m) => { if (m.type() === 'warning' && m.text().startsWith('openSendForm')) t.warnings.push(m.text()); });
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) t.navigations++; });
+  t.count = (kind) => t.requests.filter((r) => r.kind === kind).length;
+
+  await context.route('**/*', async (route) => {
+    const request = route.request();
+    const at = new URL(request.url());
+    if (at.origin === new URL(url).origin && !at.pathname.startsWith('/embed/') && !at.pathname.startsWith('/v1/')) {
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<!DOCTYPE html><html lang="en"><head><title>Shop</title><meta name="viewport" content="width=device-width">${head}</head><body>${t.body}</body></html>`,
+      });
+    }
+    if (at.hostname === 'challenges.cloudflare.com') {
+      t.requests.push({ kind: 'turnstile', url: request.url() });
+      return t.fault.turnstile ? t.fault.turnstile(route) : route.fulfill({ contentType: 'text/javascript', body: TURNSTILE });
+    }
+    if (at.origin !== OSF) return route.abort();
+    const kind = at.pathname === '/embed/osf.js' ? 'script' : at.pathname.endsWith('/token') ? 'token' : at.pathname.endsWith('/submit') ? 'submit' : 'other';
+    t.requests.push({ kind, url: request.url(), type: request.resourceType(), data: request.postData(), at: Date.now() });
+    if (t.fault[kind]) return t.fault[kind](route);
+    if (kind === 'token' && turnstile) return json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } })(route);
+    if (kind === 'submit' && turnstile) return json({ ok: true })(route);
+    const response = await route.fetch({ url: local + at.pathname + at.search, maxRedirects: 0 });
+    return route.fulfill({ response });
+  });
+  await page.addInitScript((quick) => {
+    window.events = [];
+    for (const name of ['osf:ready', 'osf:submit', 'osf:success', 'osf:error']) {
+      document.addEventListener(name, (e) => window.events.push(name.slice(4) + (e.detail?.code ? ':' + e.detail.code : '')));
+    }
+    window.waits = [];
+    // Everything that a screen reader is told.
+    window.said = [];
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        if (target.nodeType === 1 && target.matches('[role=status],[aria-live]')) window.said.push(target.textContent);
+      }
+    }).observe(document, { subtree: true, childList: true });
+    const real = window.setTimeout;
+    window.setTimeout = (run, ms, ...rest) => {
+      window.waits.push(ms);
+      const short = quick === true ? (ms === 8000 || ms === 30000) && 2000 : ms > 8000 && quick.retry;
+      return real(run, short || ms, ...rest);
+    };
+  }, fast);
+  if (init) await page.addInitScript(init);
+  // A request that hangs also holds up the load event.
+  if (go) await page.goto(url, { waitUntil: 'domcontentloaded' });
+  t.events = () => page.evaluate(() => window.events);
+  t.navigationsBefore = t.navigations;
+  /** The visitor is still on the same page load, and nothing says that it was sent. */
+  t.stayed = async () => {
+    equal('no navigation', t.navigations, t.navigationsBefore);
+    equal('same address', page.url(), url);
+    ok('nothing left the page natively', t.requests.every((r) => r.type !== 'document'));
+  };
+  t.noSuccess = async () => {
+    equal('no "Message sent"', await page.getByText('Message sent').filter({ visible: true }).count(), 0);
+    ok('no osf:success', !(await t.events()).includes('success'));
+  };
+  return t;
+}
+
+const equal = (what, actual, expected) => {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+};
+const ok = (what, value) => { if (!value) throw new Error(what); };
+const until = async (what, check, ms = 12000) => {
+  for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 50))) {
+    if (await check()) return;
+    if (Date.now() > end) throw new Error(`waited in vain: ${what}`);
+  }
+};
+let serial = 0;
+const unique = (name) => `msg-${name}-${process.pid}-${++serial}-end`;
+const fill = async (page, text) => {
+  await page.fill('[name=email]', EMAIL);
+  await page.fill('[name=message]', text);
+};
+const button = (page) => page.locator('form [type=submit]');
+const panel = (page) => page.locator('.osf-panel');
+const press = (page, name) => page.getByRole('button', { name }).click();
+const sent = (page) => page.getByRole('dialog').getByText('Message sent').waitFor({ timeout: 12000 });
+const connected = (t) => until('osf:ready', async () => (await t.events()).includes('ready'));
+
+const TEXT = {
+  b: ['This form is not available right now', 'It could not connect. If you use a VPN or privacy tool, that may be why.'],
+  early: ['This form cannot send right now', 'The form lost its connection. Everything you typed is still here.'],
+  c: ['Your message has not been sent', 'The form lost its connection. Everything you typed is still here.'],
+  d: ['We could not confirm that your message was sent', 'It may not have arrived. Everything you typed is still here.'],
+};
+const LINE = {
+  unsent: 'Connected again. Your message has not been sent yet. Press Send to try again.',
+  doubt: 'Connected again. We could not confirm your last message. Press Send to send it again.',
+  works: 'This form is working again.',
+};
+const line = (page) => page.locator('.osf-line');
+const online = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
+/** The panel has given way to one visible line by the button, announced once. */
+async function cameBack(t, text) {
+  await line(t.page).waitFor({ timeout: 12000 });
+  equal('the line', await line(t.page).allInnerTexts(), [text]);
+  equal('no panel', await t.page.locator('.osf-panel,.osf-form-error').count(), 0);
+  ok('right after the button', await line(t.page).evaluate((p) => p.previousElementSibling.matches('[type=submit]')));
+  ok('the line is not announced itself', await line(t.page).evaluate((p) => !p.closest('[role=status],[aria-live]')));
+  await t.page.waitForTimeout(200);
+  equal('announced once', (await t.page.evaluate(() => window.said)).filter((s) => s === text).length, 1);
+  await t.page.evaluate(() => { window.said = []; });
+}
+async function shows(page, [heading, text], buttons) {
+  await panel(page).getByText(heading, { exact: true }).waitFor({ timeout: 12000 });
+  equal('panel text', await panel(page).locator('p').innerText(), text);
+  equal('panel buttons', await panel(page).locator('button,a').allInnerTexts(), buttons);
+}
+
+const { plain, second, contact, nojs, nojsTurnstile } = forms;
+const focusMode = (form) => form.code.replace('data-osf-v=', 'data-osf-load="focus" data-osf-v=');
+const silent = (form) => form.code.replace('data-osf-v=', 'data-osf-ui="none" data-osf-v=');
+const oldCode = (form) => `<form action="${OSF}/v1/form/${form.key}/submit" method="post"
+      data-osf-key="${form.key}" data-osf-url="${OSF}">
+  <label>Your email <input type="email" name="email" required></label>
+  <label>Message <textarea name="message" required></textarea></label>
+  <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">
+  <button type="submit">Send</button>
+</form>
+<script src="${OSF}/embed/osf.js?v=0.5.3" defer></script>`;
+/** A button that is really switched on, seen through the DOM. */
+const enabled = (page) => button(page).first().isEnabled();
+
+// --- Tests ------------------------------------------------------------------------
+
+const tests = {
+  async 'JavaScript off: harmless and says so'(b) {
+    const t = await open(b, plain.code, { context: { javaScriptEnabled: false } });
+    ok('the line is visible', await t.page.getByText('This form needs JavaScript').isVisible());
+    ok('the button is off', !(await enabled(t.page)));
+    await fill(t.page, 'x');
+    await t.page.press('[name=email]', 'Enter');
+    await t.page.waitForTimeout(400);
+    equal('address', t.page.url(), `${SITE}/`);
+    equal('requests', t.requests.length, 0);
+    await t.context.close();
+  },
+  async 'JavaScript off, allowed: posts natively and is stored'(b) {
+    const t = await open(b, nojs.code, { context: { javaScriptEnabled: false } });
+    const text = unique('nojs');
+    ok('no JavaScript line', !(await t.page.getByText('needs JavaScript').count()));
+    await fill(t.page, text);
+    await button(t.page).click();
+    await t.page.getByRole('heading', { name: 'Message sent' }).waitFor();
+    ok('at the openSendForm address', t.page.url().startsWith(`${OSF}/v1/form/`));
+    equal('stored', stored(text).length, 1);
+    await t.context.close();
+  },
+  async 'allow_nojs with JavaScript: stays on the page, failure keeps the text'(b) {
+    const t = await open(b, nojs.code, { fault: { submit: html(200) } });
+    const text = unique('nojs-js');
+    await fill(t.page, text);
+    await button(t.page).click();
+    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await t.stayed();
+    await t.noSuccess();
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await sent(t.page);
+    equal('stored once', stored(text).length, 1);
+    await t.context.close();
+  },
+  async 'inline scripts blocked: harmless'(b) {
+    const t = await open(b, plain.code, { head: `<meta http-equiv="Content-Security-Policy" content="script-src ${OSF}">` });
+    ok('the line is visible', await t.page.getByText('This form needs JavaScript').isVisible());
+    ok('the button is off', !(await enabled(t.page)));
+    await fill(t.page, 'x');
+    await t.page.press('[name=email]', 'Enter');
+    await t.page.waitForTimeout(400);
+    await t.stayed();
+    equal('requests', t.requests.length, 0);
+    await t.context.close();
+  },
+  async 'inline scripts blocked, osf.js in a script tag: works'(b) {
+    const t = await open(b, `${plain.code}<script src="${OSF}/embed/osf.js?v=1" defer></script>`,
+      { head: `<meta http-equiv="Content-Security-Policy" content="script-src ${OSF}">` });
+    const text = unique('csp');
+    await until('the button is on', () => enabled(t.page));
+    ok('the line is hidden', !(await t.page.getByText('This form needs JavaScript').isVisible()));
+    await fill(t.page, text);
+    await button(t.page).click();
+    await sent(t.page);
+    equal('stored', stored(text).length, 1);
+    await t.stayed();
+    await t.context.close();
+  },
+  async 'working form: quiet, sends once, and again after "Send another"'(b) {
+    const t = await open(b, plain.code);
+    const text = unique('happy');
+    ok('no JavaScript line', !(await t.page.getByText('needs JavaScript').count()));
+    await connected(t);
+    equal('no panel', await panel(t.page).count(), 0);
+    await fill(t.page, text);
+    await button(t.page).dblclick();
+    await sent(t.page);
+    await t.page.keyboard.press('Enter');
+    await press(t.page, 'Send another');
+    equal('empty form', await t.page.inputValue('[name=message]'), '');
+    await fill(t.page, `${text}2`);
+    await button(t.page).click();
+    await sent(t.page);
+    equal('submits', t.count('submit'), 2);
+    equal('stored', stored(text).length, 2);
+    equal('scripts', t.count('script'), 1);
+    equal('no warnings', t.warnings, []);
+    await t.stayed();
+    await t.context.close();
+  },
+  async 'default loading: nothing until the form is about one screen away'(b) {
+    const t = await open(b, `<div style="height:3000px">Long page</div>${plain.code}`);
+    await t.page.waitForTimeout(500);
+    equal('requests far away', t.requests.length, 0);
+    await t.page.evaluate(() => scrollTo(0, 1700));
+    await connected(t);
+    ok('the form is still off screen', await t.page.evaluate(() => document.querySelector('form').getBoundingClientRect().top > innerHeight));
+    await t.context.close();
+  },
+  async 'data-osf-load=focus: nothing before the form is used'(b) {
+    const t = await open(b, focusMode(plain));
+    await t.page.mouse.wheel(0, 200);
+    await t.page.mouse.move(100, 100);
+    await t.page.waitForTimeout(700);
+    equal('requests before focus', t.requests.length, 0);
+    await t.page.focus('[name=email]');
+    await connected(t);
+    equal('requests', [t.count('script'), t.count('token')], [1, 1]);
+    await t.context.close();
+  },
+  async 'data-osf-load=focus: starts at once if the form has focus'(b) {
+    const t = await open(b, focusMode(plain).replace('name="email"', 'name="email" autofocus')
+      .replace('<script>', '<script>document.querySelector("[name=email]").focus()</script><script>'));
+    await connected(t);
+    await t.context.close();
+  },
+  async 'autofilled and sent at once: says Connecting, stored once'(b) {
+    const t = await open(b, focusMode(plain), { fault: { script: async (route) => {
+      await new Promise((r) => setTimeout(r, 600));
+      t.fault.script = null;
+      await route.fulfill({ response: await route.fetch({ url: `${LOCAL}/embed/osf.js` }) });
+    } } });
+    const text = unique('autofill');
+    await t.page.evaluate(([email, message]) => {
+      document.querySelector('[name=email]').value = email;
+      document.querySelector('[name=message]').value = message;
+      document.querySelector('form [type=submit]').click();
+      document.querySelector('form [type=submit]').click();
+    }, [EMAIL, text]);
+    equal('button', await button(t.page).innerText(), 'Connecting');
+    await button(t.page).click();
+    await sent(t.page);
+    equal('button again', await t.page.evaluate(() => document.querySelector('form [type=submit]').textContent), 'Send');
+    equal('submits', t.count('submit'), 1);
+    equal('stored', stored(text).length, 1);
+    const age = t.requests.find((r) => r.kind === 'submit').at - t.requests.find((r) => r.kind === 'token').at;
+    ok(`the token was ${age} ms old`, age >= 4000);
+    await t.context.close();
+  },
+  async 'typing goes on while the form is wrapped'(b) {
+    for (const field of ['email', 'message']) {
+      const t = await open(b, focusMode(plain));
+      const typed = 'someone.with.a.rather.long.name.to.type@example.com';
+      await t.page.focus(`[name=${field}]`);
+      await t.page.keyboard.type(typed, { delay: 25 });
+      await connected(t);
+      ok('wrapped', await t.page.locator('.osf-root > form').count());
+      equal('typed text', await t.page.inputValue(`[name=${field}]`), typed);
+      await t.context.close();
+    }
+  },
+  async 'selection survives wrapping, with and without moveBefore'(b) {
+    for (const old of [false, true]) {
+      const t = await open(b, focusMode(plain), { init: old ? () => { delete Element.prototype.moveBefore; } : undefined,
+        fault: { script: html(200) } });
+      await t.page.fill('[name=message]', 'hello world');
+      await shows(t.page, TEXT.early, ['Try again', 'Copy message']);
+      t.fault = {};
+      await t.page.evaluate(() => document.querySelector('[name=message]').setSelectionRange(2, 5));
+      await t.page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await connected(t);
+      equal('focus and selection', await t.page.evaluate(() => {
+        const a = document.activeElement;
+        return [a.name, a.selectionStart, a.selectionEnd, a.value];
+      }), ['message', 2, 5, 'hello world']);
+      await t.context.close();
+    }
+  },
+  async 'other JSON is not success'(b) {
+    for (const reply of [{}, { ok: 'true' }, { message: 'Access denied by bot protection' }, { ok: false }, null, true]) {
+      const t = await open(b, silent(plain), { fault: { submit: json(reply) } });
+      await fill(t.page, 'x');
+      await button(t.page).click();
+      await until('an error', async () => (await t.events()).includes('error:network_error'));
+      await t.noSuccess();
+      await t.context.close();
+    }
+  },
+  async 'server errors keep the form usable'(b) {
+    const t = await open(b, plain.code, { fault: { submit: json({ ok: false, error: { code: 'invalid_email', message: 'Bad address.' } }, 400) } });
+    const text = unique('field-error');
+    await fill(t.page, text);
+    await button(t.page).focus();
+    await t.page.keyboard.press('Enter');
+    await t.page.getByText('Bad address.').last().waitFor();
+    equal('no panel', await panel(t.page).count(), 0);
+    equal('focus on the field', await t.page.evaluate(() => document.activeElement.name), 'email');
+    equal('text kept', await t.page.inputValue('[name=message]'), text);
+    t.fault = {};
+    await button(t.page).click();
+    await sent(t.page);
+    await t.context.close();
+  },
+  async 'token_expired is retried once, invisibly'(b) {
+    let refused = 0;
+    const t = await open(b, plain.code, { fault: { submit: (route) => {
+      t.fault.submit = null;
+      refused++;
+      return json({ ok: false, error: { code: 'token_expired', message: 'Expired.' } }, 400)(route);
+    } } });
+    const text = unique('expired');
+    await fill(t.page, text);
+    await button(t.page).click();
+    await sent(t.page);
+    equal('refused, submits, tokens', [refused, t.count('submit'), t.count('token')], [1, 2, 2]);
+    ok('no error shown', !(await t.events()).some((e) => e.startsWith('error')));
+    equal('stored', stored(text).length, 1);
+    await t.context.close();
+  },
+  async 'maintenance: the same panels without the VPN sentence'(b) {
+    const t = await open(b, plain.code, { fault: { token: MAINTENANCE } });
+    await shows(t.page, [TEXT.b[0], 'It could not connect.'], ['Try again']);
+    t.fault = { submit: MAINTENANCE };
+    await press(t.page, 'Try again');
+    const text = unique('maintenance');
+    await fill(t.page, text);
+    await button(t.page).click();
+    await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await sent(t.page);
+    equal('stored', stored(text).length, 1);
+    await t.context.close();
+  },
+  async 'quiet recovery never sends: online, visible and timer'(b) {
+    for (const wake of ['online', 'visible', 'timer']) {
+      const t = await open(b, plain.code, { fast: wake === 'timer' ? { retry: 3000 } : false, fault: { submit: html(200) } });
+      const text = unique(`quiet-${wake}`);
+      await fill(t.page, text);
+      await button(t.page).click();
+      await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+      t.fault = {};
+      if (wake === 'online') await t.page.evaluate(() => window.dispatchEvent(new Event('online')));
+      if (wake === 'visible') await t.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await panel(t.page).waitFor({ state: 'detached', timeout: 6000 });
+      equal('text kept', await t.page.inputValue('[name=message]'), text);
+      await cameBack(t, LINE.doubt);
+      await t.page.waitForTimeout(500);
+      equal('submits', t.count('submit'), 1);
+      equal('stored', stored(text).length, 0);
+      await t.noSuccess();
+      await t.context.close();
+    }
+  },
+  async 'retries: 15, 30 and 60 seconds, then each minute, 10 at most, fresh addresses'(b) {
+    const t = await open(b, plain.code, { fast: { retry: 30 }, fault: { script: html(403) } });
+    await until('eleven tries', () => t.count('script') === 11);
+    await t.page.waitForTimeout(500);
+    equal('tries', t.count('script'), 11);
+    equal('waits', (await t.page.evaluate(() => window.waits)).filter((ms) => ms > 8000).slice(0, 10).map((ms) => ms / 1000),
+      [15, 15, 30, 60, 60, 60, 60, 60, 60, 60]);
+    equal('different addresses', new Set(t.requests.map((r) => r.url)).size, 11);
+    equal('one warning', t.warnings.length, 1);
+    await t.context.close();
+  },
+  async 'no retries while the tab is hidden'(b) {
+    const t = await open(b, plain.code, { fast: { retry: 100 }, fault: { script: html(403) }, init: () => {
+      Object.defineProperty(document, 'hidden', { get: () => window.away ?? true });
+    } });
+    await panel(t.page).waitFor();
+    await t.page.waitForTimeout(600);
+    equal('tries while hidden', t.count('script'), 1);
+    t.fault = {};
+    await t.page.evaluate(() => { window.away = false; document.dispatchEvent(new Event('visibilitychange')); });
+    await connected(t);
+    await t.context.close();
+  },
+  async 'contact email: link with the labelled values, nothing hidden'(b) {
+    const code = contact.code.replace('<p data-osf-note>', `<label>Topic <select name="topic"><option>Sales</option><option>Help</option></select></label>
+      <label><input type="checkbox" name="news" value="yes"> Newsletter</label><label><input type="checkbox" name="other" value="yes"> Other</label>
+      <input type="hidden" name="campaign" value="SECRET1"><input name="trap" value="SECRET2" style="display:none"><p data-osf-note>`);
+    const t = await open(b, code, { fault: { token: html(200) } });
+    await shows(t.page, TEXT.b, ['Try again', 'Email us instead']);
+    await t.page.evaluate(() => document.addEventListener('click', (e) => {
+      if (e.target.href) { window.clicked = e.target.href; e.preventDefault(); }
+    }));
+    await t.page.getByRole('link', { name: 'Email us instead' }).click();
+    ok('address', (await t.page.evaluate(() => window.clicked)).startsWith('mailto:hello@shop.example.net?'));
+    t.fault = { submit: html(200) };
+    await press(t.page, 'Try again');
+    await fill(t.page, 'Hello & goodbye\nsecond line');
+    await t.page.selectOption('select', 'Help');
+    await t.page.check('[name=news]');
+    await button(t.page).click();
+    await shows(t.page, TEXT.d, ['Try again', 'Send by email', 'Copy message']);
+    await t.page.getByRole('link', { name: 'Send by email' }).click();
+    const link = new URL(await t.page.evaluate(() => window.clicked));
+    equal('body', link.searchParams.get('body').split('\r\n'),
+      [`Your email: ${EMAIL}`, 'Message: Hello & goodbye', 'second line', 'Topic: Help', 'news: yes']);
+    equal('subject', link.searchParams.get('subject'), 'Message from shop.example.net');
+    await t.stayed();
+    await t.context.close();
+  },
+  async 'a long message is copied, and copying can fail'(b) {
+    const t = await open(b, contact.code, { fault: { submit: html(200) }, init: () => {
+      window.opened = [];
+      window.navigation?.addEventListener('navigate', (e) => window.opened.push(e.destination.url));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => {
+        if (window.refuse) throw new Error('no');
+        window.copied = text;
+      } } });
+    } });
+    const long = 'word '.repeat(500).trim();
+    await fill(t.page, long);
+    await button(t.page).click();
+    await panel(t.page).waitFor();
+    await press(t.page, 'Copy message');
+    await t.page.getByText('Message copied.').waitFor();
+    equal('copied', await t.page.evaluate(() => window.copied), `Your email: ${EMAIL}\nMessage: ${long}`);
+    await t.page.evaluate(() => { window.copied = ''; window.refuse = true; });
+    await t.page.getByRole('link', { name: 'Send by email' }).click();
+    await t.page.getByText('Could not copy your message.').waitFor();
+    equal('no email without the copy', await t.page.evaluate(() => window.opened), []);
+    await t.page.evaluate(() => { window.refuse = false; });
+    await t.page.getByRole('link', { name: 'Send by email' }).click();
+    await t.page.getByText('Message copied.').waitFor();
+    equal('copied for the email', (await t.page.evaluate(() => window.copied)).length, long.length + `Your email: ${EMAIL}\nMessage: `.length);
+    await t.page.waitForTimeout(200);
+    const opened = await t.page.evaluate(() => window.navigation && window.opened);
+    if (opened?.length) ok('the email says to paste', opened[0].length < 300 && opened[0].includes('Paste%20it%20here'));
+    equal('text kept', await t.page.inputValue('[name=message]'), long);
+    await t.context.close();
+  },
+  async 'Turnstile: a widget that does not load is a failure'(b) {
+    const t = await open(b, plain.code, { turnstile: true, fault: { turnstile: html(200) } });
+    await shows(t.page, TEXT.b, ['Try again']);
+    ok('its own code', (await t.events()).includes('error:turnstile_failed_to_load'));
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await connected(t);
+    ok('widget', await t.page.getByText('widget').isVisible());
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await sent(t.page);
+    equal('response sent', new URLSearchParams(t.requests.find((r) => r.kind === 'submit').data).get('_osf_cf'), 'response-0');
+    await t.context.close();
+  },
+  async 'Turnstile: waits for the response, then asks for it'(b) {
+    const t = await open(b, plain.code, { turnstile: true, init: () => { window.cfManual = true; } });
+    await connected(t);
+    await fill(t.page, 'keep me');
+    await button(t.page).click();
+    await t.page.locator('.osf-form-error').getByText('Please complete the security check, then send again.').waitFor({ timeout: 16000 });
+    equal('submits', t.count('submit'), 0);
+    equal('text kept', await t.page.inputValue('[name=message]'), 'keep me');
+    await t.noSuccess();
+    await button(t.page).click();
+    await t.page.waitForTimeout(1000);
+    await t.page.evaluate(() => window.cf.callback('late'));
+    await sent(t.page);
+    equal('submits', t.count('submit'), 1);
+    await t.context.close();
+  },
+  async 'Turnstile: an error after loading is left to the server'(b) {
+    const t = await open(b, plain.code, { turnstile: true, init: () => { window.cfManual = true; },
+      fault: { submit: json({ ok: false, error: { code: 'turnstile_required', message: 'The Turnstile challenge response is missing.' } }, 400) } });
+    await connected(t);
+    await t.page.evaluate(() => window.cf['error-callback']('300010'));
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await t.page.locator('.osf-form-error').getByText('response is missing').waitFor({ timeout: 7000 });
+    await t.noSuccess();
+    await t.context.close();
+  },
+  async 'data-osf-ui=none: no panels, a code per case, osf:ready'(b) {
+    const cases = {
+      script_failed: { script: html(200) }, token_failed: { token: html(200) },
+      turnstile_failed_to_load: { turnstile: html(403) }, maintenance: { token: MAINTENANCE },
+    };
+    for (const [code, fault] of Object.entries(cases)) {
+      const t = await open(b, silent(plain), { fault, turnstile: true });
+      await until(code, async () => (await t.events()).includes(`error:${code}`));
+      equal('no panel', await panel(t.page).count(), 0);
+      ok('the form is there', await button(t.page).isVisible() && await enabled(t.page));
+      t.fault = {};
+      await fill(t.page, 'x');
+      await button(t.page).click();
+      equal('button text', await button(t.page).innerText(), 'Send');
+      await until('success', async () => (await t.events()).includes('success'));
+      equal('events', await t.events(), [`error:${code}`, 'ready', 'submit', 'success']);
+      await t.context.close();
+    }
+  },
+  async 'forms added later: init() and astro:page-load, safe to repeat'(b) {
+    const t = await open(b, plain.code);
+    await connected(t);
+    const text = unique('later');
+    await t.page.evaluate((code) => { document.body.innerHTML = `<main>${code}</main>`; }, second.code);
+    ok('off until init', !(await enabled(t.page)));
+    await t.page.evaluate(() => {
+      document.dispatchEvent(new Event('astro:page-load'));
+      window.openSendForm.init();
+      window.openSendForm.init();
+    });
+    await until('token for the new form', () => t.count('token') === 2);
+    await fill(t.page, text);
+    await button(t.page).click();
+    await sent(t.page);
+    await t.page.waitForTimeout(300);
+    equal('requests', [t.count('script'), t.count('token'), t.count('submit')], [1, 2, 1]);
+    equal('stored for the second form', stored(text).map((r) => r.form_id), [second.id]);
+    await t.context.close();
+  },
+  async 'several forms, and an old one, on one page'(b) {
+    const t = await open(b, `<div id="a">${plain.code}</div><div id="b">${second.code}</div><div id="c">${oldCode(contact)}</div>`);
+    await until('three tokens', () => t.count('token') === 3);
+    const texts = ['a', 'b', 'c'].map((id) => unique(`multi-${id}`));
+    for (const [i, id] of ['a', 'b', 'c'].entries()) {
+      await t.page.fill(`#${id} [name=email]`, EMAIL);
+      await t.page.fill(`#${id} [name=message]`, texts[i]);
+      await t.page.click(`#${id} [type=submit]`);
+    }
+    await until('three successes', async () => (await t.events()).filter((e) => e === 'success').length === 3);
+    equal('stored', texts.map((text) => stored(text).map((r) => r.form_id)), [[plain.id], [second.id], [contact.id]]);
+    equal('submits', t.count('submit'), 3);
+    await t.stayed();
+    await t.context.close();
+  },
+  async 'old embed code: sends, and fails in place with the same words'(b) {
+    const t = await open(b, oldCode(plain), { fault: { token: html(200) } });
+    const message = t.page.locator('.osf-form-error');
+    await message.getByText(`${TEXT.b[0]}. ${TEXT.b[1]}`).waitFor();
+    const text = unique('old');
+    await fill(t.page, text);
+    await button(t.page).click();
+    await message.getByText(`${TEXT.c[0]}. ${TEXT.c[1]}`).waitFor();
+    t.fault = { submit: html(200) };
+    await button(t.page).click();
+    await until('a submit', () => t.count('submit') === 1);
+    await message.getByText(`${TEXT.d[0]}. ${TEXT.d[1]}`).waitFor();
+    equal('text kept', await t.page.inputValue('[name=message]'), text);
+    await t.stayed();
+    await t.noSuccess();
+    t.fault = {};
+    await t.page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await cameBack(t, LINE.doubt);
+    equal('not sent by itself', stored(text).length, 0);
+    await button(t.page).click();
+    await sent(t.page);
+    equal('stored once', stored(text).length, 1);
+    equal('one warning for each fault', t.warnings.length, 2);
+    await t.context.close();
+  },
+  async 'diagnostics: one warning, and the local hint only on local names'(b) {
+    for (const [url, local] of [[`${SITE}/`, false], ['http://localhost:4321/', true], ['http://127.0.0.1:4321/', true],
+      ['http://[::1]:4321/', true], ['http://shop.localhost/', true], ['https://shop.test/', true], ['https://test.example.net/', false]]) {
+      const { origin } = new URL(url);
+      const t = await open(b, plain.code, { url, fault: { token: html(403) } });
+      await panel(t.page).waitFor();
+      const hint = await t.page.locator('.osf-panel p').innerText();
+      equal(`hint on ${origin}`, hint.includes(`This form is not connected. Add ${origin} to Allowed origins in openSendForm.`), local);
+      ok('no other hint', local || !hint.includes('Allowed origins'));
+      await press(t.page, 'Try again');
+      await until('a second try', () => t.count('token') === 2);
+      equal('warnings', t.warnings.length, 1);
+      ok('origin and guide', t.warnings[0].includes(origin) && /https:\/\/opensendform\.com\/guides\/(install|local-testing)$/.test(t.warnings[0]));
+      await t.context.close();
+    }
+  },
+  async 'panels: 280px wide, site font and colours, no shadow, keyboard'(b) {
+    const t = await open(b, contact.code, {
+      context: { viewport: { width: 280, height: 700 }, reducedMotion: 'reduce' }, fault: { submit: html(200) },
+      head: '<style>body{margin:8px;font:18px Georgia;color:rgb(10,60,90);--osf-border:rgb(1,2,3);--osf-radius:9px}input,textarea{width:100%;box-sizing:border-box}</style>',
+    });
+    await fill(t.page, 'hello');
+    await button(t.page).focus();
+    await t.page.keyboard.press('Enter');
+    await shows(t.page, TEXT.d, ['Try again', 'Send by email', 'Copy message']);
+    ok('nothing wider than the screen', await t.page.evaluate(() => document.documentElement.scrollWidth <= 280));
+    equal('look', await panel(t.page).evaluate((p) => {
+      const s = getComputedStyle(p), c = getComputedStyle(p.querySelector('button'));
+      return [s.fontFamily, s.color, s.borderTopColor, s.borderTopLeftRadius, s.boxShadow, c.fontFamily, c.fontSize, c.color, c.boxShadow, s.position];
+    }), ['Georgia', 'rgb(10, 60, 90)', 'rgb(1, 2, 3)', '9px', 'none', 'Georgia', '18px', 'rgb(10, 60, 90)', 'none', 'static']);
+    equal('focus stays on Send', await t.page.evaluate(() => document.activeElement.textContent), 'Send');
+    ok('announced', await t.page.locator('[role=status]').getByText(TEXT.d[0]).count());
+    await t.page.keyboard.press('Tab');
+    equal('next in line', await t.page.evaluate(() => document.activeElement.textContent), 'Try again');
+    await t.page.keyboard.press('Enter');
+    await until('a second try', () => t.count('submit') === 2);
+    await panel(t.page).waitFor();
+    equal('focus is not lost', await t.page.evaluate(() => document.activeElement === document.body), false);
+    t.fault = {};
+    await t.page.keyboard.press('Enter');
+    await sent(t.page);
+    await t.context.close();
+  },
+  async 'focus moves into the panel that replaces the fields, and back'(b) {
+    const t = await open(b, focusMode(plain), { fault: { token: html(200) } });
+    await t.page.focus('[name=message]');
+    await shows(t.page, TEXT.b, ['Try again']);
+    ok('the fields are gone', !(await t.page.isVisible('[name=message]')));
+    equal('focus', await t.page.evaluate(() => document.activeElement.textContent), 'Try again');
+    await t.page.keyboard.press('Enter');
+    await until('a second try', () => t.count('token') === 2);
+    await until('ready again', async () => (await panel(t.page).innerText()).includes('Try again'));
+    equal('focus after another failure', await t.page.evaluate(() => document.activeElement.textContent), 'Try again');
+    t.fault = {};
+    await t.page.keyboard.press('Enter');
+    await t.page.waitForSelector('[name=message]', { state: 'visible' });
+    equal('focus is back', await t.page.evaluate(() => document.activeElement.name), 'message');
+    await t.stayed();
+    await t.context.close();
+  },
+  async 'the manual test page, over a real connection'(b) {
+    const context = await b.newContext();
+    const page = await context.newPage();
+    await page.goto(`${LOCAL}/embed/manual.html?key=${plain.key}&contact=a@example.com`);
+    await panel(page).getByText(`Add ${LOCAL} to Allowed origins`).waitFor();
+    equal('buttons', await panel(page).locator('button,a').allInnerTexts(), ['Try again', 'Email us instead']);
+    await page.getByText('osf:error').first().waitFor();
+    await page.goto(`${LOCAL}/embed/manual.html`);
+    ok('without a key the form stays off', !(await page.locator('#osf-manual [type=submit]').isEnabled()));
+    await context.close();
+  },
+};
+
+// Every request, with every fault: nothing typed, typed, and sent.
+for (const kind of ['script', 'token']) {
+  for (const [name, fault] of Object.entries(FAULTS)) {
+    tests[`${kind} answered with ${name}: untouched form`] = async (b) => {
+      const t = await open(b, plain.code, { fast: true, fault: { [kind]: fault } });
+      await shows(t.page, TEXT.b, ['Try again']);
+      ok('the fields are replaced', !(await t.page.isVisible('[name=message]')));
+      await t.stayed();
+      t.fault = {};
+      await press(t.page, 'Try again');
+      await t.page.waitForSelector('[name=message]', { state: 'visible' });
+      equal('panel gone', await panel(t.page).count(), 0);
+      await t.stayed();
+      await t.context.close();
+    };
+    tests[`${kind} answered with ${name}: typed, then sent`] = async (b) => {
+      const t = await open(b, focusMode(plain), { fast: true, fault: { [kind]: fault } });
+      const text = unique(`${kind}-${name.replace(' ', '')}`);
+      await fill(t.page, text);
+      await shows(t.page, TEXT.early, ['Try again', 'Copy message']);
+      await button(t.page).click();
+      await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
+      equal('text kept', await t.page.inputValue('[name=message]'), text);
+      equal('button', await button(t.page).innerText(), 'Send');
+      await t.stayed();
+      await t.noSuccess();
+      equal('nothing sent', t.count('submit'), 0);
+      t.fault = {};
+      await press(t.page, 'Try again');
+      await sent(t.page);
+      await t.stayed();
+      equal('stored once', stored(text).length, 1);
+      await t.context.close();
+    };
+  }
+}
+for (const [name, fault] of Object.entries(FAULTS)) {
+  tests[`submit answered with ${name}`] = async (b) => {
+    const t = await open(b, plain.code, { fast: true, fault: { submit: fault } });
+    const text = unique(`submit-${name.replace(' ', '')}`);
+    await fill(t.page, text);
+    await button(t.page).click();
+    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    equal('text kept', await t.page.inputValue('[name=message]'), text);
+    await t.stayed();
+    await t.noSuccess();
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await sent(t.page);
+    await t.stayed();
+    equal('submits', t.count('submit'), 2);
+    equal('stored once', stored(text).length, 1);
+    await t.context.close();
+  };
+}
+
+// --- Coming back by itself, for the starter and for old embed code -------------------
+
+const FORMS = {
+  starter: { code: () => focusMode(plain), shown: (page, text) => shows(page, text, ['Try again', 'Copy message']) },
+  'old code': {
+    code: () => oldCode(plain),
+    shown: (page, [heading, text]) => page.locator('.osf-form-error').getByText(`${heading}. ${text}`).waitFor({ timeout: 12000 }),
+  },
+};
+for (const [kind, form] of Object.entries(FORMS)) {
+  /** A form that could not connect, with something typed. */
+  const unconnected = async (b, name) => {
+    const t = await open(b, form.code(), { fault: { token: html(200) } });
+    const text = unique(`${name}-${kind.replace(' ', '')}`);
+    await fill(t.page, text);
+    return [t, text];
+  };
+  tests[`${kind}: back after a send that never left, says so until the next send`] = async (b) => {
+    const [t, text] = await unconnected(b, 'unsent');
+    await button(t.page).click();
+    await form.shown(t.page, TEXT.c);
+    t.fault = {};
+    await online(t.page);
+    await cameBack(t, LINE.unsent);
+    equal('nothing sent', [t.count('submit'), stored(text).length], [0, 0]);
+    await button(t.page).click();
+    equal('line gone', await line(t.page).count(), 0);
+    await sent(t.page);
+    equal('stored once', stored(text).length, 1);
+    await t.stayed();
+    await t.context.close();
+  };
+  tests[`${kind}: back after an unconfirmed send, and the line goes on a new failure`] = async (b) => {
+    const [t, text] = await unconnected(b, 'doubt');
+    t.fault = { submit: html(200) };
+    await button(t.page).click();
+    await form.shown(t.page, TEXT.d);
+    // A later retry that cannot connect must not claim that nothing was sent.
+    t.fault = { token: html(200) };
+    await online(t.page);
+    await until('a failed retry', async () => (await t.events()).filter((e) => e.startsWith('error')).at(-1) === 'error:token_failed');
+    await form.shown(t.page, TEXT.d);
+    t.fault = {};
+    await online(t.page);
+    await cameBack(t, LINE.doubt);
+    t.fault = { submit: html(200) };
+    await button(t.page).click();
+    await form.shown(t.page, TEXT.d);
+    equal('line gone', await line(t.page).count(), 0);
+    t.fault = {};
+    await online(t.page);
+    await cameBack(t, LINE.doubt);
+    await button(t.page).click();
+    await sent(t.page);
+    equal('line gone', await line(t.page).count(), 0);
+    equal('stored once', stored(text).length, 1);
+    await t.context.close();
+  };
+  tests[`${kind}: back after another failure, says that it works`] = async (b) => {
+    const [t] = await unconnected(b, 'works');
+    await until('a failure', async () => (await t.events()).includes('error:token_failed'));
+    t.fault = {};
+    await online(t.page);
+    await cameBack(t, LINE.works);
+    await button(t.page).click();
+    equal('line gone', await line(t.page).count(), 0);
+    await sent(t.page);
+    await t.context.close();
+  };
+  tests[`${kind}: a maintenance reply keeps the old wording`] = async (b) => {
+    const t = await open(b, form.code(), { fault: { submit: MAINTENANCE } });
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await form.shown(t.page, TEXT.c);
+    t.fault = {};
+    await online(t.page);
+    await cameBack(t, LINE.unsent);
+    await t.context.close();
+  };
+  tests[`${kind}: a reconnection that the visitor started, then sent: no line`] = async (b) => {
+    const [t, text] = await unconnected(b, 'pressed');
+    await until('a failure', async () => (await t.events()).includes('error:token_failed'));
+    t.fault = {};
+    await button(t.page).click();
+    await sent(t.page);
+    equal('no line', await line(t.page).count(), 0);
+    ok('never announced', !(await t.page.evaluate(() => window.said)).some((s) => s.startsWith('Connected again')));
+    equal('stored once', stored(text).length, 1);
+    await t.context.close();
+  };
+}
+
+Object.assign(tests, {
+  async 'Try again that connects and sends: no line'(b) {
+    const t = await open(b, plain.code, { fault: { submit: html(200) } });
+    await fill(t.page, unique('again'));
+    await button(t.page).click();
+    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await sent(t.page);
+    equal('no line', await line(t.page).count(), 0);
+    ok('never announced', !(await t.page.evaluate(() => window.said)).some((s) => s.startsWith('Connected again')));
+    await t.context.close();
+  },
+  async 'Try again with nothing to send: no line'(b) {
+    const t = await open(b, focusMode(plain), { fault: { token: html(200) } });
+    await fill(t.page, 'x');
+    await panel(t.page).waitFor();
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await connected(t);
+    equal('no line, no panel', [await line(t.page).count(), await panel(t.page).count()], [0, 0]);
+    await t.context.close();
+  },
+  async 'Send pressed while it reconnects by itself: no line'(b) {
+    const t = await open(b, plain.code, { fault: { submit: html(200) } });
+    const text = unique('during');
+    await fill(t.page, text);
+    await button(t.page).click();
+    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    t.fault = { token: async (route) => {
+      await new Promise((r) => setTimeout(r, 800));
+      await route.fulfill({ response: await route.fetch({ url: LOCAL + new URL(route.request().url()).pathname }) });
+    } };
+    await online(t.page);
+    await button(t.page).click();
+    await sent(t.page);
+    equal('no line', await line(t.page).count(), 0);
+    equal('stored once', stored(text).length, 1);
+    await t.context.close();
+  },
+  async 'data-osf-ui=none: no line after coming back'(b) {
+    const t = await open(b, silent(plain), { fault: { submit: html(200) } });
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await until('a failure', async () => (await t.events()).includes('error:network_error'));
+    t.fault = {};
+    await online(t.page);
+    await connected(t);
+    await t.page.waitForTimeout(300);
+    equal('no line', await line(t.page).count(), 0);
+    await t.context.close();
+  },
+  async 'min_seconds: waits one second longer, at least four'(b) {
+    await Promise.all([[6, 7000], [2, 4000], [undefined, 4000], ['6', 4000], [-1, 4000], [6.5, 4000]].map(async ([min, age]) => {
+      const t = await open(b, plain.code, { fault: {
+        token: json({ ok: true, token: 'stub', ...(min === undefined ? {} : { min_seconds: min }) }), submit: json({ ok: true }),
+      } });
+      await connected(t);
+      await fill(t.page, 'x');
+      await button(t.page).click();
+      await sent(t.page);
+      const waited = t.requests.find((r) => r.kind === 'submit').at - t.requests.find((r) => r.kind === 'token').at;
+      ok(`min_seconds ${JSON.stringify(min)}: sent after ${waited} ms`, waited >= age - 50 && waited < age + 2500);
+      await t.context.close();
+    }));
+  },
+  async 'MIN_SUBMIT_SECONDS above 4: the message is stored'(b) {
+    for (const code of [plain.code, oldCode(plain)]) {
+      const t = await open(b, code, { local: SLOW });
+      const text = unique('slow');
+      await connected(t);
+      await fill(t.page, text);
+      await button(t.page).click();
+      await sent(t.page);
+      equal('stored', stored(text).length, 1);
+      await t.context.close();
+    }
+  },
+  async 'allow_nojs with Turnstile: the default code'(b) {
+    const off = await open(b, nojsTurnstile.code, { context: { javaScriptEnabled: false } });
+    ok('the line is visible', await off.page.getByText('This form needs JavaScript').isVisible());
+    ok('the button is off', !(await enabled(off.page)));
+    equal('no action', await off.page.locator('form').getAttribute('action'), null);
+    await off.context.close();
+    const t = await open(b, nojsTurnstile.code, { turnstile: true });
+    await connected(t);
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await sent(t.page);
+    await t.stayed();
+    await t.context.close();
+  },
+  async 'a starter from before this change works with the new osf.js'(b) {
+    const old = readFileSync(join(ROOT, 'tests/browser/fixtures/starter-3d52d87.js'), 'utf8');
+    const code = plain.code.replace(/<script>[^]*<\/script>/, () => `<script>${old}</script>`);
+    const t = await open(b, code, { fault: { submit: html(200) } });
+    const text = unique('old-starter');
+    await fill(t.page, text);
+    await button(t.page).click();
+    await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
+    t.fault = {};
+    await online(t.page);
+    await panel(t.page).waitFor({ state: 'detached' });
+    equal('not sent by itself', stored(text).length, 0);
+    await button(t.page).click();
+    await sent(t.page);
+    equal('stored once', stored(text).length, 1);
+    await t.stayed();
+    await t.context.close();
+  },
+});
+
+// --- Screenshots of the states ------------------------------------------------------
+
+async function screenshots(folder) {
+  mkdirSync(folder, { recursive: true });
+  const b = await chromium.launch();
+  const head = `<style>:root{color-scheme:light dark;--osf-border:light-dark(#c9c4ba,#4a4742)}
+    body{font:1rem/1.5 system-ui,sans-serif;max-width:36rem;margin:0 auto;padding:1.5rem;background:light-dark(#fbfaf7,#1b1a18);color:light-dark(#26241f,#e9e6df)}
+    label{display:block;margin:0 0 1rem}input,textarea{display:block;width:100%;box-sizing:border-box;margin-top:.25rem;padding:.5rem;font:inherit}
+    textarea{min-height:7rem}form [type=submit]{padding:.6rem 1.4rem;font:inherit}</style>`;
+  const jobs = [];
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [device, viewport] of [['desktop', { width: 1000, height: 640 }], ['phone', { width: 360, height: 700 }]]) {
+      // D to F: back by itself, after an unsent, an unconfirmed and no message.
+      for (const state of ['A', 'B', 'C', 'D', 'E', 'F']) {
+        jobs.push(async () => {
+          const code = 'DF'.includes(state) ? focusMode(contact) : contact.code;
+          const fault = state === 'A' ? { token: () => {} } : 'CE'.includes(state) ? { submit: html(200) } : { token: html(200) };
+          const t = await open(b, `<h1>Contact us</h1>${code}`, { head, context: { viewport, colorScheme, deviceScaleFactor: 2 }, fault });
+          if (state !== 'B') {
+            await fill(t.page, 'Hello, do you have this lamp in green?');
+            if (state !== 'F') await button(t.page).click();
+          }
+          if (state === 'A') await t.page.getByRole('button', { name: 'Connecting' }).waitFor();
+          else await panel(t.page).waitFor();
+          if ('DEF'.includes(state)) {
+            t.fault = {};
+            await online(t.page);
+            await line(t.page).waitFor();
+          }
+          await t.page.screenshot({ path: join(folder, `${state}-${colorScheme}-${device}.png`), fullPage: true });
+          await t.context.close();
+        });
+      }
+    }
+  }
+  await Promise.all(jobs.map((job) => job()));
+  await b.close();
+  console.log(`${jobs.length} screenshots in ${folder}`);
+}
+
+// --- Runner -------------------------------------------------------------------------
+
+let failed = 0;
+try {
+  if (process.argv[2] === '--screenshots') {
+    await screenshots(process.argv[3]);
+  } else {
+    const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? ''));
+    await Promise.all([firefox, chromium].map(async (engine) => {
+      const browser = await engine.launch();
+      const queue = [...wanted];
+      let passed = 0;
+      await Promise.all(Array.from({ length: PARALLEL }, async () => {
+        for (let next; (next = queue.shift());) {
+          const [name, run] = next;
+          let timer;
+          const limit = new Promise((_, no) => { timer = setTimeout(() => no(new Error('took over 60 seconds')), 60000); });
+          await Promise.race([run(browser), limit]).then(() => { passed++; }, (e) => {
+            failed++;
+            console.log(`FAILED ${engine.name()}: ${name}\n  ${e.message.slice(0, 600)}`);
+          });
+          clearTimeout(timer);
+        }
+      }));
+      console.log(`${engine.name()} ${browser.version()}: ${passed} of ${wanted.length} passed`);
+      await browser.close();
+    }));
+  }
+} finally {
+  servers.forEach((server) => server.kill());
+  rmSync(base, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);

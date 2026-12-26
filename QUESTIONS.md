@@ -769,3 +769,32 @@ Found by installing the release zip and causing each failure. The app was not ch
    and the headline is four lines. Item 1 stands. `RANGE` could only go to 0.22, not the 0.3 planned, because
    the taller drawing reaches the header sooner; at 1920x1080 about 22px of its top is under the header at
    the end.
+
+
+## Embed resilience (feature/embed-resilience, 2026-12-26) - non-blocking
+
+1. **RESOLVED (2026-12-26).** **A submission that times out may have been stored.** After 30 seconds without an answer the visitor reads "Your
+   message has not been sent". If the server did store it and only the answer was lost, sending again makes a
+   duplicate. Preventing that needs a unique id per message that the server recognises, a pipeline change. Wanted?
+   *Ruling:* no message id will be added. The wording now says that sending could not be confirmed.
+2. **RESOLVED (2026-12-26).** **`MIN_SUBMIT_SECONDS` above 4 silently drops messages again,** because the browser waits 4 seconds. The README
+   says so. The token reply could tell the browser the real value.
+   *Ruling:* the token reply has `min_seconds` and osf.js waits one second longer, at least 4.
+3. **A refused origin cannot be told apart from a blocked request:** the 403 has no CORS header, so the browser hides
+   it. On local names the hint about Allowed origins therefore appears for every failed token request. It does not
+   appear when osf.js or Turnstile did not load, where the advice would be wrong.
+4. **allow_nojs with JavaScript on:** a failed connection shows the panels, as for other forms, rather than posting
+   natively into a possible check page. The native form is only for visitors without JavaScript.
+5. **RESOLVED (2026-12-26).** **allow_nojs together with Turnstile:** the code keeps its action as ordered, but such a visitor is taken to an
+   error page. Should the generated code leave the action out while Turnstile is on?
+   *Ruling:* the default code is generated while Turnstile is on; the admin help says that this changes the code.
+6. **"At most 10 times"** is read as the timed retries. Coming online and returning to the tab still try once each,
+   and "Try again" starts the count again.
+7. **Old embed code** cannot be protected when osf.js itself is blocked, because the form has an action and nothing
+   of ours runs. Every website needs the new code copied in.
+8. **The guides are now behind** (docs pages were out of scope): install ("The website says 'Could not reach the
+   server'"), turnstile (mentions the script line) and local-testing. Update them with the release.
+9. **The hourly canary cannot see this fault,** because it tests from the server's own connection.
+10. **"Could not confirm" stays until a success.** After an unanswered send, a later retry or press of Send that
+    cannot connect keeps that wording, although that attempt started no request: "has not been sent" could be
+    false about the first one. A maintenance reply shows the old wording, as ruled. Agreed?

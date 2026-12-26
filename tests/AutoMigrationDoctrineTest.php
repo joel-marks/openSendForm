@@ -100,7 +100,7 @@ final class AutoMigrationDoctrineTest extends TestCase
 
             // Booting applied the pending migrations: the schema is now current.
             $after = Database::connect('sqlite:' . $dbPath);
-            self::assertSame(12, $this->schemaVersion($after), 'CLI boot must auto-migrate');
+            self::assertSame(13, $this->schemaVersion($after), 'CLI boot must auto-migrate');
             $columns = array_column($after->fetchAll('PRAGMA table_info(admins)'), 'name');
             self::assertContains('totp_last_timestep', $columns, 'migration 011 ran at CLI boot');
             $monitorColumns = array_column($after->fetchAll('PRAGMA table_info(monitor_checks)'), 'name');

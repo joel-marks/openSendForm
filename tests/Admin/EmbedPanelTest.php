@@ -62,12 +62,15 @@ final class EmbedPanelTest extends TestCase
         $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
 
         self::assertStringContainsString('Embed code', $body);
-        // The snippet's form action + data attributes carry the real key and host.
-        self::assertStringContainsString('action=&quot;' . self::HOST . '/v1/form/' . $key . '/submit&quot;', $body);
+        // By default nothing in the snippet can take a visitor to this address.
+        self::assertStringNotContainsString('/v1/form/' . $key . '/submit', $body);
+        self::assertStringContainsString('&lt;button type=&quot;submit&quot; disabled&gt;', $body);
+        self::assertStringContainsString('This form needs JavaScript.', $body);
         self::assertStringContainsString('data-osf-key=&quot;' . $key . '&quot;', $body);
         self::assertStringContainsString('data-osf-url=&quot;' . self::HOST . '&quot;', $body);
-        // The versioned <script> line, cache-busted by ?v=.
-        self::assertStringContainsString(self::HOST . '/embed/osf.js?v=' . Version::STRING, $body);
+        // The starter builds the ?v= address of osf.js from this.
+        self::assertStringContainsString('data-osf-v=&quot;' . Version::STRING . '&quot;', $body);
+        self::assertStringContainsString('/embed/osf.js?v=', $body);
         // A copy button reuses the existing [data-copy] enhancement.
         self::assertStringContainsString('data-copy=', $body);
         // The honeypot ships as a hidden field in the static snippet itself, so
@@ -103,10 +106,86 @@ final class EmbedPanelTest extends TestCase
     public static function withoutJavaScript(): array
     {
         return [
-            'default'               => [false, false, 'cannot send this form: they see a page saying that it requires JavaScript'],
-            'allowed'               => [true, false, 'can send this form too, with less spam protection'],
+            'default'               => [false, false, 'cannot send this form: it says that it needs JavaScript, and its button is off'],
+            'allowed'               => [true, false, 'can send this form too, with less spam protection, and are taken to the openSendForm address'],
             'allowed but Turnstile' => [true, true, 'cannot send this form, because Turnstile needs JavaScript'],
         ];
+    }
+
+    public function testAFormAllowedWithoutJavaScriptKeepsItsActionAndSaysWhereVisitorsGo(): void
+    {
+        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], false, 30, true, true);
+        $this->login();
+
+        $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
+
+        self::assertStringContainsString(
+            'action=&quot;' . self::HOST . '/v1/form/' . $form['form_key'] . '/submit&quot; method=&quot;post&quot; data-osf-nojs',
+            $body
+        );
+        self::assertStringNotContainsString('disabled&gt;', $body);
+        // Beside the tick box, on the new-form page too.
+        foreach ([$body, (string) $this->get(self::HOST . '/admin/forms/new')->getBody()] as $page) {
+            $help = (string) preg_replace('/\s+/', ' ', (string) strstr($page, 'id="allow_nojs"'));
+            self::assertStringContainsString(
+                'visitors without JavaScript will be taken to the openSendForm address (' . self::HOST . ')',
+                $help
+            );
+        }
+    }
+
+    public function testTurnstileOnGivesTheDefaultCodeEvenWhenAllowedWithoutJavaScript(): void
+    {
+        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], false, 30, true, true);
+        $this->forms->setTurnstile((int) $form['id'], 'site', 'secret');
+        $this->login();
+
+        $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
+        $code = (string) strstr($body, 'id="embed"');
+
+        self::assertStringNotContainsString('action=&quot;', $code);
+        self::assertStringNotContainsString('data-osf-nojs', (string) strstr($code, '&lt;/form&gt;', true));
+        self::assertStringContainsString('&lt;button type=&quot;submit&quot; disabled&gt;', $code);
+        self::assertStringContainsString('This form needs JavaScript.', $code);
+        self::assertStringContainsString(
+            'turning Turnstile on or off then changes the embed code',
+            (string) preg_replace('/\s+/', ' ', $body)
+        );
+
+        $this->forms->setTurnstile((int) $form['id'], null, null);
+        $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
+        self::assertStringContainsString('method=&quot;post&quot; data-osf-nojs', $body);
+    }
+
+    public function testTheContactEmailIsSavedCheckedAndPutInTheEmbedCode(): void
+    {
+        $this->login();
+        $page = $this->get(self::HOST . '/admin/forms/new');
+        self::assertStringContainsString('it may attract spam', (string) $page->getBody());
+        $fields = [
+            '_csrf' => $this->csrfFrom($page), 'name' => 'Contact', 'recipient' => 'private@example.com',
+            'origins' => 'https://example.com', 'retention_days' => '30', 'is_active' => '1',
+        ];
+
+        $bad = $this->post('/admin/forms', ['contact_email' => 'not an address'] + $fields);
+        self::assertSame(422, $bad->getStatusCode());
+        self::assertStringContainsString('Invalid contact email', (string) $bad->getBody());
+        self::assertStringContainsString('value="not an address"', (string) $bad->getBody());
+        self::assertSame([], $this->forms->listForms());
+
+        $created = $this->post('/admin/forms', ['contact_email' => ' hello@example.com '] + $fields);
+        self::assertSame(302, $created->getStatusCode());
+        $form = $this->forms->listForms()[0];
+        self::assertSame('hello@example.com', $form['contact_email']);
+
+        $edit = self::HOST . '/admin/forms/' . $form['id'] . '/edit';
+        $body = (string) $this->get($edit)->getBody();
+        self::assertStringContainsString('data-osf-contact=&quot;hello@example.com&quot;', $body);
+        self::assertStringNotContainsString('private@example.com', (string) strstr($body, 'id="embed"'));
+
+        $this->post('/admin/forms/' . $form['id'], ['contact_email' => ''] + $fields);
+        self::assertNull($this->forms->findById((int) $form['id'])['contact_email']);
+        self::assertStringNotContainsString('data-osf-contact=', (string) $this->get($edit)->getBody());
     }
 
     public function testNewFormScreenHasNoEmbedPanel(): void
@@ -132,6 +211,12 @@ final class EmbedPanelTest extends TestCase
                 'password' => self::PASSWORD,
             ])
         );
+    }
+
+    /** @param array<string, string> $fields */
+    private function post(string $path, array $fields): ResponseInterface
+    {
+        return $this->app->handle($this->request('POST', self::HOST . $path)->withParsedBody($fields));
     }
 
     private function get(string $path): ResponseInterface

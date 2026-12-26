@@ -1,0 +1,173 @@
+// openSendForm starter: loads osf.js, and looks after the form when it can't.
+(() => {
+const api = window.openSendForm = window.openSendForm || {};
+if (api.start) return api.start();
+const doc = document;
+const load = (src) => new Promise((resolve, reject) => {
+	const done = () => api.attach ? resolve() : reject({});
+	if (api.attach) return done();
+	setTimeout(done, 8000);
+	doc.head.append(Object.assign(doc.createElement('script'), { src, onload: done, onerror: done }));
+});
+const adopt = (form) => {
+	const { osfUrl, osfV, osfLoad, osfUi, osfContact } = form.dataset;
+	const button = form.querySelector('[type=submit],button:not([type])') || doc.createElement('button');
+	const live = doc.createElement('div');
+	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line;
+	const say = (text) => { live.textContent = text; };
+	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
+	const typed = () => [...form.elements].some((f) => f.type !== 'hidden' && (f.selectedIndex > 0
+		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value)));
+	// The filled-in fields as "Label: value" lines, without hidden and reserved ones.
+	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
+		const found = form.elements[name], f = found.type ? found : found[0];
+		const box = /checkbox|radio/.test(f.type);
+		if (/^_osf_/.test(name) || /hidden|password|file/.test(f.type)
+			|| !(box || f.offsetHeight) || !value.trim()) return [];
+		return (!box && f.labels[0] ? f.labels[0].innerText.trim().split(/\s*\n/)[0] : name) + ': ' + value;
+	}).join('\n');
+	const copy = async () => {
+		const ok = await navigator.clipboard?.writeText(message()).then(() => 1, () => 0);
+		panel.lastChild.textContent = ok ? 'Message copied.' : 'Could not copy your message.';
+		return ok;
+	};
+	const mail = async (event) => {
+		const link = (body) => `mailto:${osfContact}?subject=Message%20from%20${location.hostname}&body=${encodeURIComponent(body)}`;
+		const href = event.target.href = link(message().replace(/\r?\n/g, '\r\n'));
+		if (href.length <= 1800) return;
+		event.preventDefault();
+		if (await copy()) location.href = link('Your message is copied. Paste it here.');
+	};
+	// Sets the text of the buttons, or puts it back.
+	const label = (text) => {
+		if (osfUi === 'none') return;
+		const content = button.matches('input') ? 'value' : 'innerHTML';
+		kept = kept || button[content];
+		button[content] = text || kept;
+		if (!text) kept = '';
+		if (again) again.textContent = text || 'Try again';
+	};
+	const hide = () => {
+		if (!panel) return;
+		const focused = panel.contains(doc.activeElement);
+		panel.remove();
+		panel = again = 0;
+		form.style.display = '';
+		if (focused) (back || button).focus();
+	};
+	// sent: the message left, and no answer says what became of it.
+	const fail = (code, sent) => {
+		if (sent) unsure = 1;
+		const doubt = unsure && code !== 'maintenance';
+		const empty = !tried && (panel ? !form.offsetHeight : !typed());
+		const heading = empty ? 'This form is not available right now'
+			: doubt ? 'We could not confirm that your message was sent'
+			: tried ? 'Your message has not been sent' : 'This form cannot send right now';
+		const { hostname, origin } = location;
+		const local = /^(localhost|127\.0\.0\.1|\[::1\])$|\.(localhost|test)$/.test(hostname);
+		let text = empty ? 'It could not connect.' : (doubt ? 'It may not have arrived.' : 'The form lost its connection.')
+			+ ' Everything you typed is still here.';
+		if (empty && code !== 'maintenance') text += ' If you use a VPN or privacy tool, that may be why.';
+		if (local && code === 'token_failed') {
+			text += `\n\nThis form is not connected. Add ${origin} to Allowed origins in openSendForm.`;
+		}
+		const news = code !== fault || pending || asked;
+		if (code !== fault) console.warn(`openSendForm: ${code} on ${origin}. Help: https://opensendform.com/guides/${
+			local ? 'local-testing' : 'install'}`);
+		state = 'failed';
+		fault = code;
+		pending = asked = 0;
+		label();
+		if (tries < 10) timer = setTimeout(retry, ([15, 15, 30][tries++] || 60) * 1000);
+		if (!news) return;
+		say(`${heading}. ${text}`);
+		emit('osf:error', { code, message: live.textContent });
+		if (osfUi === 'none') return;
+		const at = doc.activeElement, focused = panel ? panel.contains(at) : empty && form.contains(at);
+		if (!panel) back = focused && at;
+		hide();
+		line?.remove();
+		panel = doc.createElement('div');
+		panel.className = 'osf-panel';
+		panel.innerHTML = `<style>.osf-panel{margin:1em 0;padding:1em;white-space:pre-line;overflow-wrap:anywhere}
+.osf-panel,.osf-panel :is(button,a){border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
+.osf-panel :is(button,a){display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}
+</style><strong>${heading}</strong><p>${text}</p><button type="button">Try again</button>${
+			osfContact ? `<a href="mailto:">${empty ? 'Email us instead' : 'Send by email'}</a>` : ''}${
+			empty ? '' : '<button type="button">Copy message</button>'}<div role="status"></div>`;
+		again = panel.querySelector('button');
+		panel.onclick = (event) => {
+			const { href, type } = event.target;
+			if (event.target !== again) return href ? mail(event) : type && copy();
+			tries = 0;
+			if (tried) return button.click();
+			asked = 1;
+			label('Connecting');
+			connect();
+		};
+		(empty || !button.isConnected ? form : button).after(panel);
+		if (empty) form.style.display = 'none';
+		if (focused) again.focus();
+	};
+	const connect = async () => {
+		if (state === 'connecting') return;
+		state = 'connecting';
+		clearTimeout(timer);
+		try {
+			// A retry gets a new address, as an error page may be cached.
+			await load(`${osfUrl}/embed/osf.js?v=${osfV}${fault ? '&retry=' + Date.now() : ''}`);
+			osf = osf || api.attach(form, { say, connect, fail });
+			await osf.connect();
+		} catch (error) { return fail(error.code || 'script_failed'); }
+		state = 'ready';
+		// When it came back by itself, a line takes the place of the panel.
+		const own = fault && !asked && !pending;
+		const news = own && tried ? 'Connected again. ' + (unsure && fault !== 'maintenance'
+			? 'We could not confirm your last message. Press Send to send it again.'
+			: 'Your message has not been sent yet. Press Send to try again.') : 'This form is working again.';
+		if (fault) say(news);
+		const seen = own && panel;
+		fault = asked = tries = 0;
+		hide();
+		label();
+		if (seen) {
+			line = doc.createElement('p');
+			line.className = 'osf-line';
+			line.textContent = news;
+			(button.isConnected ? button : form).after(line);
+		}
+		emit('osf:ready');
+		if (pending) osf.send();
+		pending = 0;
+	};
+	const retry = () => { if (state === 'failed' && !doc.hidden && form.isConnected) connect(); };
+	const begin = () => { if (!state) connect(); };
+	form.addEventListener('submit', (event) => {
+		event.preventDefault();
+		tried = 1;
+		line?.remove();
+		if (state === 'ready') return osf.send();
+		pending = 1;
+		label('Connecting');
+		say('Connecting');
+		connect();
+	});
+	form.addEventListener('osf:success', () => { tried = unsure = 0; });
+	['focusin', 'pointerdown'].forEach((type) => form.addEventListener(type, begin));
+	addEventListener('online', retry);
+	doc.addEventListener('visibilitychange', retry);
+	form.dataset.osfInit = 1;
+	live.setAttribute('role', 'status');
+	live.style = 'position:fixed;clip-path:inset(50%)';
+	form.after(live);
+	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
+	button.disabled = false;
+	if (form.contains(doc.activeElement)) begin();
+	else if (osfLoad !== 'focus') new IntersectionObserver((seen) => seen.pop().isIntersecting && begin(),
+		{ rootMargin: '100% 0px' }).observe(form);
+};
+api.start = () => doc.querySelectorAll('form[data-osf-v]:not([data-osf-init])').forEach(adopt);
+api.init = api.init || api.start;
+doc.addEventListener('astro:page-load', () => api.init());
+api.start();
+})();

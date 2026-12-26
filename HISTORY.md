@@ -3026,3 +3026,13 @@ and operator-approved.
   Three tests of the embed suite depended on the order of events and were made deterministic; each Firefox page now
   has its own browser, because pages that shared one timed out at random.
   No new dependencies.
+
+
+## 2026-12-26 - Release v0.6.0
+- Branches: feature/embed-polish (pull request 60, merged), chore/state-files-0.6.0
+- Tasks: repository check (pull request 59 merged, nothing misplaced, no code from another project); release notes
+  wording; QUESTIONS.md, embed polish 1 approved; merged, tagged v0.6.0 on the merge commit 29ab245; CONTEXT.md corrected.
+- Test results: PHPUnit 1157 tests OK; CI passed on the pull request and on main. The release workflow passed, and put
+  the notes file above the generated list as intended. The downloaded zip (969,941 bytes), signature and SHA256SUMS
+  verify with `--require-signature`. The docs site deployed; the install and Turnstile guides describe 0.6.0.
+- Deviations: none.

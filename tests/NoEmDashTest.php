@@ -70,6 +70,7 @@ final class NoEmDashTest extends TestCase
             'src/Admin/UpgradeController.php',
             'src/Admin/FormsController.php',
             'src/Embed/EmbedCode.php',
+            'src/Embed/EmbedStatus.php',
             'src/Install/Requirements.php',
             'src/Turnstile/TurnstileKeys.php',
             'src/Turnstile/TurnstileResult.php',

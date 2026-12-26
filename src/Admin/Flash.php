@@ -27,13 +27,15 @@ final class Flash
 
     /**
      * Queue a message. Type is one of success|error|info (anything else is
-     * treated as info by the renderer).
+     * treated as info by the renderer). A link follows the message.
+     *
+     * @param array{href: string, text: string}|null $link
      */
-    public function add(string $type, string $message): void
+    public function add(string $type, string $message, ?array $link = null): void
     {
         $queue = $this->session->get(self::SESSION_KEY);
         $queue = is_array($queue) ? $queue : [];
-        $queue[] = ['type' => $type, 'message' => $message];
+        $queue[] = ['type' => $type, 'message' => $message] + ($link === null ? [] : ['link' => $link]);
         $this->session->set(self::SESSION_KEY, $queue);
     }
 
@@ -55,7 +57,7 @@ final class Flash
     /**
      * Return and clear all queued messages.
      *
-     * @return array<int, array{type: string, message: string}>
+     * @return array<int, array{type: string, message: string, link?: array{href: string, text: string}}>
      */
     public function drain(): array
     {

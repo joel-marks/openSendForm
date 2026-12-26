@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.5.4 makes hosting problems and Turnstile set-up faults visible. This
+        // 0.6.0 brings embed code that survives a broken connection. This
         // guards against an accidental revert of the version bump.
-        self::assertSame('0.5.4', Version::STRING);
+        self::assertSame('0.6.0', Version::STRING);
     }
 }

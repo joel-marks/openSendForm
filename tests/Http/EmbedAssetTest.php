@@ -29,10 +29,12 @@ final class EmbedAssetTest extends TestCase
      * invisible token retry, Turnstile, aria-live, themeable injected CSS) does
      * not fit in 12 KB as readable source — even stripped of all whitespace it
      * exceeds it. Raised from 16 KB to 24 KB on 2026-12-26 (architect's ruling) for
-     * the connection probe and recovery, and to 26 KB for the visible recovery lines. This guard therefore prevents regression/bloat rather than
+     * the connection probe and recovery, to 26 KB for the visible recovery lines, and to 28 KB
+     * for the Turnstile row. This guard therefore prevents regression/bloat rather than
      * asserting the (infeasible) 12 KB. See QUESTIONS.md / HISTORY.md.
      */
-    private const SIZE_CEILING = 26624;
+    private const SIZE_CEILING = 28672;
+    private const CONFETTI_CEILING = 4096;
 
     private function embedPath(): string
     {
@@ -44,9 +46,49 @@ final class EmbedAssetTest extends TestCase
         self::assertFileExists($this->embedPath());
     }
 
-    public function testEmbedScriptServedWithCacheHeaders(): void
+    /** @dataProvider scripts */
+    public function testThePlainAddressIsCheckedAgainAfterAnHour(string $path): void
     {
-        $response = $this->handle('/embed/osf.js');
+        $first = $this->handle($path);
+        self::assertSame(200, $first->getStatusCode());
+        self::assertSame('public, max-age=3600', $first->getHeaderLine('Cache-Control'));
+        $etag = $first->getHeaderLine('ETag');
+        self::assertMatchesRegularExpression('/^"[a-f0-9]{32}"$/', $etag);
+
+        // Also with the suffix that a compressing server adds.
+        foreach ([$etag, 'W/' . $etag, substr($etag, 0, -1) . '-gzip"', '"x", ' . $etag] as $known) {
+            $again = $this->handle($path, 'testing', ['If-None-Match' => $known]);
+            self::assertSame(304, $again->getStatusCode(), $known);
+            self::assertSame('', (string) $again->getBody());
+            self::assertSame($etag, $again->getHeaderLine('ETag'));
+            self::assertSame('public, max-age=3600', $again->getHeaderLine('Cache-Control'));
+        }
+        self::assertSame(200, $this->handle($path, 'testing', ['If-None-Match' => '"other"'])->getStatusCode());
+        // A retry has a new address, but nothing long-lived about it.
+        self::assertSame('public, max-age=3600', $this->handle($path . '?retry=1')->getHeaderLine('Cache-Control'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function scripts(): array
+    {
+        return ['osf.js' => ['/embed/osf.js'], 'confetti.js' => ['/embed/confetti.js']];
+    }
+
+    /** The web server serves the files itself, so the same rules must be there. */
+    public function testApacheGetsTheSameCachingRules(): void
+    {
+        $rules = (string) file_get_contents(dirname(__DIR__, 2) . '/public/.htaccess');
+
+        self::assertStringContainsString('<FilesMatch "^(osf|confetti)\\.js$">', $rules);
+        self::assertStringContainsString('FileETag MTime Size', $rules);
+        self::assertStringContainsString('Header set Cache-Control "public, max-age=3600"', $rules);
+        self::assertStringContainsString('Header set Cache-Control "public, max-age=31536000, immutable" env=OSF_VERSIONED', $rules);
+    }
+
+    /** Embed code from before 0.6.0. */
+    public function testEmbedScriptWithAVersionKeepsItsLongCache(): void
+    {
+        $response = $this->handle('/embed/osf.js?v=0.5.3');
 
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('application/javascript', $response->getHeaderLine('Content-Type'));
@@ -68,6 +110,10 @@ final class EmbedAssetTest extends TestCase
             $bytes,
             "public/embed/osf.js grew to {$bytes} bytes (ceiling " . self::SIZE_CEILING . ')'
         );
+        self::assertLessThanOrEqual(
+            self::CONFETTI_CEILING,
+            (int) filesize(dirname($this->embedPath()) . '/confetti.js')
+        );
     }
 
     public function testEmbedScriptParsesUnderNode(): void
@@ -77,9 +123,11 @@ final class EmbedAssetTest extends TestCase
             self::markTestSkipped('node is not available to run the --check parse gate.');
         }
 
-        $path = escapeshellarg($this->embedPath());
-        exec($node . ' --check ' . $path . ' 2>&1', $output, $exit);
-        self::assertSame(0, $exit, "node --check reported a parse error:\n" . implode("\n", $output));
+        foreach (['osf.js', 'confetti.js'] as $script) {
+            $path = escapeshellarg(dirname($this->embedPath()) . '/' . $script);
+            exec($node . ' --check ' . $path . ' 2>&1', $output, $exit);
+            self::assertSame(0, $exit, "node --check reported a parse error:\n" . implode("\n", $output));
+        }
     }
 
     public function testManualTestPageServedOnlyInDev(): void
@@ -95,11 +143,15 @@ final class EmbedAssetTest extends TestCase
         self::assertStringContainsString('embed manual test', (string) $dev->getBody());
     }
 
-    private function handle(string $path, string $appEnv = 'testing'): ResponseInterface
+    /** @param array<string, string> $headers */
+    private function handle(string $path, string $appEnv = 'testing', array $headers = []): ResponseInterface
     {
-        return $this->app($appEnv)->handle(
-            (new ServerRequestFactory())->createServerRequest('GET', $path)
-        );
+        $request = (new ServerRequestFactory())->createServerRequest('GET', $path);
+        foreach ($headers as $name => $value) {
+            $request = $request->withHeader($name, $value);
+        }
+
+        return $this->app($appEnv)->handle($request);
     }
 
     private function app(string $appEnv): App

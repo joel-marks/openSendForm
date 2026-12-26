@@ -76,5 +76,8 @@ jobs:
           case "$TAG" in
             *-*) flags+=(--prerelease) ;;
           esac
+          # Notes for site owners, if there are any, go above the generated list.
+          notes=".github/release-notes/$TAG.md"
+          if [ -f "$notes" ]; then flags+=(--notes-file "$notes"); fi
           gh release create "$TAG" "${flags[@]}" \
             "dist/osf-php-$TAG.zip" "dist/osf-php-$TAG.zip.sig" dist/SHA256SUMS

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenSendForm\Tests\Embed;
 
 use OpenSendForm\Embed\EmbedCode;
+use OpenSendForm\Version;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -109,14 +110,24 @@ final class EmbedCodeTest extends TestCase
         }
     }
 
-    /** The version in the README's example changes with releases; nothing else may differ. */
+    /** New embed code for every release would tell every site owner to copy it again. */
+    public function testTheCodeHasAFormatNumberAndNotTheAppVersion(): void
+    {
+        $code = EmbedCode::build('https://forms.example.com', 'osf_KEY', 'a@example.com');
+
+        self::assertStringContainsString(' data-osf-embed="1"', $code);
+        self::assertStringNotContainsString('data-osf-v', $code);
+        self::assertStringNotContainsString(Version::STRING, $code);
+        self::assertStringContainsString("/embed/osf.js\${fault ? '?retry=' + Date.now() : ''}`", $code);
+        self::assertStringNotContainsString('?v=', $code);
+    }
+
     public function testTheReadmeShowsTheGeneratedCode(): void
     {
         $readme = self::read('README.md');
-        self::assertSame(1, preg_match('/data-osf-v="([^"]+)"/', $readme, $m));
 
         self::assertStringContainsString(
-            "```html\n" . EmbedCode::build('https://forms.example.com', 'osf_YOURKEY', '', false, $m[1]) . "```",
+            "```html\n" . EmbedCode::build('https://forms.example.com', 'osf_YOURKEY') . "```",
             $readme
         );
     }

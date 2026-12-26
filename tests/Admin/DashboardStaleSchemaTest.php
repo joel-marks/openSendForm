@@ -40,9 +40,9 @@ final class DashboardStaleSchemaTest extends TestCase
 
     public function testBannerPresentWithAStaleFixtureDatabase(): void
     {
-        // One migration behind (013 shipped in code, not yet applied here).
+        // One migration behind (014 shipped in code, not yet applied here).
         $db = Database::connect('sqlite::memory:');
-        $this->migrateUpToVersion($db, 12);
+        $this->migrateUpToVersion($db, 13);
 
         $body = (string) $this->dashboard($db)->getBody();
 

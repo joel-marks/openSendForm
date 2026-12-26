@@ -15,12 +15,15 @@ declare(strict_types=1);
  * return false and let the built-in server serve those bytes natively;
  * otherwise hand the request to index.php, exactly like Apache's rewrite does
  * for a real front controller.
+ *
+ * The embed scripts also go to index.php, which sends the caching headers that
+ * public/.htaccess sends in production.
  */
 
 $path = (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/');
 $file = __DIR__ . $path;
 
-if ($path !== '/' && is_file($file)) {
+if ($path !== '/' && is_file($file) && !str_starts_with($path, '/embed/')) {
     return false;
 }
 

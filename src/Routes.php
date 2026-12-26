@@ -50,16 +50,17 @@ final class Routes
             return SubmitHtmlPage::home($res);
         });
 
-        // The embed client artefact, served with a long immutable cache (the
-        // snippet busts it with a ?v= query). In production Apache serves the
-        // static file directly; this route is the front-controller fallback and
-        // the seam the header test drives.
-        $app->get(
-            '/embed/osf.js',
-            function (ServerRequestInterface $req, ResponseInterface $res) use ($container): ResponseInterface {
-                return Routes::embedScript($container, $req, $res);
-            }
-        );
+        // The embed scripts. In production Apache serves the static files, with
+        // the same caching from public/.htaccess; this route is the
+        // front-controller fallback and the seam the header test drives.
+        foreach (['osf.js', 'confetti.js'] as $script) {
+            $app->get(
+                '/embed/' . $script,
+                function (ServerRequestInterface $req, ResponseInterface $res) use ($script): ResponseInterface {
+                    return Routes::embedScript($req, $res, $script);
+                }
+            );
+        }
 
         // A manual, human-driven test checklist for the embed states, served
         // only in the dev environment (404 otherwise) so it never ships live.
@@ -164,6 +165,11 @@ final class Routes
         $secret = (string) ($form['turnstile_secret'] ?? '');
         if ($sitekey !== '' && $secret !== '') {
             $extra['turnstile'] = ['sitekey' => $sitekey];
+        }
+
+        // Sent here so that switching it never changes the embed code.
+        if ((int) $form['confetti'] === 1) {
+            $extra['confetti'] = true;
         }
 
         return ApiResponse::withCors(
@@ -280,26 +286,37 @@ final class Routes
     }
 
     /**
-     * GET /embed/osf.js — serve the embed client artefact with a long,
-     * immutable cache. The snippet references it with a ?v= query, so the
-     * bytes at a given URL never change.
+     * GET /embed/osf.js and /embed/confetti.js. Current embed code uses the
+     * plain address, so browsers ask again after an hour and get a short 304 if
+     * nothing changed. Embed code from before 0.6.0 has ?v=<version> in the
+     * address, which is a new address for each version: cached for a year.
      */
     private static function embedScript(
-        ContainerInterface $container,
         ServerRequestInterface $request,
-        ResponseInterface $response
+        ResponseInterface $response,
+        string $script
     ): ResponseInterface {
-        $file = dirname(__DIR__) . '/public/embed/osf.js';
+        $file = dirname(__DIR__) . '/public/embed/' . $script;
         if (!is_file($file)) {
             return $response->withStatus(404);
         }
 
-        $response->getBody()->write((string) file_get_contents($file));
+        $source = (string) file_get_contents($file);
+        $hash = substr(hash('sha256', $source), 0, 32);
+        $response = $response
+            ->withHeader('Cache-Control', isset($request->getQueryParams()['v'])
+                ? 'public, max-age=31536000, immutable'
+                : 'public, max-age=3600')
+            ->withHeader('ETag', '"' . $hash . '"');
 
-        return $response
-            ->withHeader('Content-Type', 'application/javascript; charset=utf-8')
-            ->withHeader('Cache-Control', 'public, max-age=31536000, immutable')
-            ->withStatus(200);
+        // Without the quotes: a compressing server may have added a suffix.
+        if (str_contains($request->getHeaderLine('If-None-Match'), $hash)) {
+            return $response->withStatus(304);
+        }
+
+        $response->getBody()->write($source);
+
+        return $response->withHeader('Content-Type', 'application/javascript; charset=utf-8');
     }
 
     /**

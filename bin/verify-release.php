@@ -107,6 +107,8 @@ function osf_verify_required(): array
     return [
         'public/index.php',
         'public/embed/osf.js',
+        'public/embed/confetti.js',
+        'templates/embed/starter.js',
         'public/.htaccess',
         'vendor/autoload.php',
         // Checks signatures on hosts without the sodium extension.

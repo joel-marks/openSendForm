@@ -487,7 +487,8 @@ the left (above the content on narrow screens). Bookmarks from before version
   button, recipient, active and Turnstile badges) and create/edit them:
   recipient, an optional public contact email, allowed origins (one per line),
   the *retain content after delivery* toggle, retention days, active state and the optional Turnstile
-  key pair. Forms can be enabled/disabled from the list.
+  key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
+  form's page, say when a website needs new embed code.
 - **Submissions** (`/admin/submissions`) - a paginated (50/page), filterable
   table of delivery **metadata only** - id, form, created, status, attempts
   and the last error. Failed/dead rows can be retried individually, and
@@ -758,7 +759,7 @@ It is a plain HTML form and a small script, the *starter*. Edit the fields to ta
 and the script as they are:
 
 ```html
-<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-v="0.5.4">
+<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-embed="1">
   <label>Your email
     <input type="email" name="email" required>
   </label>
@@ -782,7 +783,7 @@ const load = (src) => new Promise((resolve, reject) => {
 	doc.head.append(Object.assign(doc.createElement('script'), { src, onload: done, onerror: done }));
 });
 const adopt = (form) => {
-	const { osfUrl, osfV, osfLoad, osfUi, osfContact } = form.dataset;
+	const { osfUrl, osfLoad, osfUi, osfContact } = form.dataset;
 	const button = form.querySelector('[type=submit],button:not([type])') || doc.createElement('button');
 	const live = doc.createElement('div');
 	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line;
@@ -887,7 +888,7 @@ const adopt = (form) => {
 		clearTimeout(timer);
 		try {
 			// A retry gets a new address, as an error page may be cached.
-			await load(`${osfUrl}/embed/osf.js?v=${osfV}${fault ? '&retry=' + Date.now() : ''}`);
+			await load(`${osfUrl}/embed/osf.js${fault ? '?retry=' + Date.now() : ''}`);
 			osf = osf || api.attach(form, { say, connect, fail });
 			await osf.connect();
 		} catch (error) { return fail(error.code || 'script_failed'); }
@@ -938,7 +939,7 @@ const adopt = (form) => {
 	else if (osfLoad !== 'focus') new IntersectionObserver((seen) => seen.pop().isIntersecting && begin(),
 		{ rootMargin: '100% 0px' }).observe(form);
 };
-api.start = () => doc.querySelectorAll('form[data-osf-v]:not([data-osf-init])').forEach(adopt);
+api.start = () => doc.querySelectorAll('form[data-osf-embed]:not([data-osf-init])').forEach(adopt);
 api.init = api.init || api.start;
 doc.addEventListener('astro:page-load', () => api.init());
 api.start();
@@ -958,6 +959,12 @@ sent. That knowingly gives up the token's min-time bot check for those messages;
 allowlist, rate limits, honeypot and email validation still apply. A form with Turnstile cannot be
 sent without JavaScript either way, so it gets the default code: with *Allow submissions without
 JavaScript* on, turning Turnstile on or off changes the embed code, and you need to copy it again.
+
+**When to copy it again.** An upgrade never forces you to. Only two settings are part of the code:
+*Contact email* and *Allow submissions without JavaScript* (with that one on, also turning Turnstile
+on or off). They are marked on the form's page. The page remembers the code that you last copied,
+says when your website needs new code, and offers the changed lines separately, so that you can keep
+your own fields.
 
 **Connecting.** The starter loads `osf.js` and asks for a submit token when the form is within about
 one screen height, or as soon as someone uses it. The connection counts as working only when
@@ -984,7 +991,8 @@ a line by the button, which stays until the next send or the next failure:
 | Send was pressed, but the message did not leave | Connected again. Your message has not been sent yet. Press Send to try again. |
 | The message left and no answer came back | Connected again. We could not confirm your last message. Press Send to send it again. |
 | Any other failure | This form is working again. |
- If the form has a **Contact email**, the panels have a
+
+If the form has a **Contact email**, the panels have a
 button that opens an email with the message in it. That address is visible in your website's code, so
 it may attract spam.
 
@@ -998,10 +1006,24 @@ input, and an expired token is replaced invisibly.
 
 | Attribute | Meaning |
 | --- | --- |
-| `data-osf-key`, `data-osf-url`, `data-osf-v` | the form, the installation and its version; filled in for you |
+| `data-osf-key`, `data-osf-url` | the form and the installation; filled in for you |
+| `data-osf-embed` | the format of the embed code, always `1` so far; filled in for you |
 | `data-osf-contact` | the public contact email for the panels; leave it out for no email buttons |
 | `data-osf-load="focus"` | make no request at all until someone uses the form |
 | `data-osf-ui="none"` | no built-in UI; use the events below |
+| `data-osf-layout="none"` | leave the button where it is when the form uses Turnstile |
+
+**The Turnstile row.** For a form with Turnstile, the widget is on the left and your button on the
+right of one row, and the space for the widget is kept free before it appears. If the form is too
+narrow for both, the button goes below the widget at full width. The width of the form decides, not
+that of the window. Your button keeps its own styling; it is moved into a `<div class="osf-row">`, so
+a CSS rule like `form > button` no longer matches it. `data-osf-layout="none"` puts the widget above
+the button instead and does not move it.
+
+**Confetti.** *Celebrate with confetti when a message is sent*, on the form's page, fires one short
+burst from the send button. It is off by default and never changes the embed code. Its small script
+is loaded from your installation, and only for forms that use it. There is no confetti for visitors
+who prefer reduced motion, in a hidden tab or with `data-osf-ui="none"`.
 
 **Forms added later.** Call `window.openSendForm.init()` after adding a form to the page. It is safe
 to repeat, and runs by itself on Astro's `astro:page-load` event. A `<script>` that is inserted with
@@ -1012,8 +1034,11 @@ allow it by its hash or load the script directly instead. The form then works, w
 form instead of the panels, and connects when the page loads:
 
 ```html
-<script src="https://forms.example.com/embed/osf.js?v=VERSION" defer></script>
+<script src="https://forms.example.com/embed/osf.js" defer></script>
 ```
+
+Browsers keep `osf.js` for an hour and then ask whether it has changed, so an upgrade reaches your
+websites within the hour. An address that ends in `?v=...`, from older embed code, is kept for a year.
 
 **Embed code from before the starter** (a form with an `action` and the script line above) keeps
 working in the same way. But if `osf.js` itself is blocked, such a form still posts to the
@@ -1024,7 +1049,7 @@ styles are touched, and these CSS variables can be set on the page:
 
 | Variable | Controls |
 | --- | --- |
-| `--osf-accent` / `--osf-on-accent` | button colour / its text |
+| `--osf-accent` / `--osf-on-accent` | colour of the buttons in the dialog, and some of the confetti / the text on them |
 | `--osf-error` | error text and field outline |
 | `--osf-radius` | corner radius |
 | `--osf-surface` / `--osf-overlay-bg` | dialog background / the success overlay |
@@ -1049,7 +1074,8 @@ It respects `prefers-reduced-motion` and the success dialog is focus-trapped
 Each connection fault also gives one browser console warning, with the page's origin.
 
 There is a manual test checklist at `/embed/manual.html` (dev only). The browser tests are
-`tests/browser/embed-resilience.mjs`; how to run them is at the top of that file.
+`tests/browser/embed-resilience.mjs` and, for the notices in the admin panel,
+`tests/browser/embed-admin.mjs`; how to run them is at the top of each file.
 
 ## Public API (v1)
 
@@ -1081,7 +1107,8 @@ itself. A form posted without JavaScript gets the message as a page.
 ### `GET /v1/form/{form_key}/token`
 Issues a short-lived submit token for a form. The request's `Origin` must
 be in the form's allowlist. Returns `{"ok":true,"token":"<ts>.<hmac>","min_seconds":3}`, plus
-`"turnstile":{"sitekey":"..."}` for a form with Turnstile. `min_seconds` is `MIN_SUBMIT_SECONDS`:
+`"turnstile":{"sitekey":"..."}` for a form with Turnstile and `"confetti":true` for a form with
+confetti. `min_seconds` is `MIN_SUBMIT_SECONDS`:
 how old the token must be when you submit with it.
 Failures: `unknown_form` (unknown/inactive key), `origin_not_allowed`.
 The embed JS calls this to connect the form, and again on `token_expired`.

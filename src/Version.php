@@ -9,5 +9,5 @@ namespace OpenSendForm;
  */
 final class Version
 {
-    public const STRING = '0.5.4';
+    public const STRING = '0.6.0';
 }

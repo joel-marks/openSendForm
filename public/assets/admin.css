@@ -783,6 +783,9 @@ section > h1:first-child { margin-top: 0; }
         background: var(--osf-bg-raised);
     }
 
+    /* The forms table's column widths are for the table, not for the cards. */
+    .osf-table--forms td:nth-child(n) { width: 100%; }
+
     .osf-table td {
         display: flex;
         justify-content: space-between;
@@ -1000,6 +1003,36 @@ input[type="checkbox"].osf-switch:focus-visible {
 .osf-badge--info   { background: var(--osf-info-subtle);    color: var(--osf-info); }
 .osf-badge--muted  { background: var(--osf-bg-inset);       color: var(--osf-text-muted); }
 
+.osf-badge[hidden] { display: none; }
+.osf-badge--wrap   { white-space: normal; border-radius: var(--osf-radius); }
+
+/* --- Embed code notices (form edit page) ------------------------------- */
+
+/* Filled in by admin.js; no gap while empty. */
+.osf-embed-status:empty,
+.osf-embed-warning:empty { margin: 0; }
+
+.osf-embed-warning {
+    margin: var(--osf-space-1) 0;
+    color: var(--osf-warning);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.osf-embed-parts {
+    margin: 0 0 var(--osf-space-4);
+    padding: 0;
+    list-style: none;
+}
+
+.osf-embed-parts pre {
+    max-height: 12rem;
+    margin: var(--osf-space-1) 0 var(--osf-space-3);
+    padding: var(--osf-space-2) var(--osf-space-3);
+}
+
+.osf-flash > form { margin-bottom: 0; }
+
 /* --- Click-to-copy key ------------------------------------------------ */
 
 .osf-copy {
@@ -1009,7 +1042,7 @@ input[type="checkbox"].osf-switch:focus-visible {
     flex-wrap: wrap;
 }
 
-.osf-copy code { font-size: 0.85rem; }
+.osf-copy code { font-size: 0.85rem; min-width: 0; overflow-wrap: anywhere; }
 
 /* Compact utility button variant: sits directly beside the value it acts on
    (a copy target, a DNS record) rather than in an action group. */

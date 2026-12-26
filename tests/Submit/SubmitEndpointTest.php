@@ -508,6 +508,17 @@ final class SubmitEndpointTest extends TestCase
         self::assertSame(9, $json['min_seconds']);
     }
 
+    public function testTheTokenReplyAsksForConfettiOnlyWhenTheFormWantsIt(): void
+    {
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/v1/form/' . $this->form['form_key'] . '/token')
+            ->withHeader('Origin', self::ORIGIN);
+        self::assertArrayNotHasKey('confetti', $this->json($this->handle($request)));
+
+        $this->db->execute('UPDATE forms SET confetti = 1');
+        self::assertTrue($this->json($this->handle($request))['confetti']);
+    }
+
     public function testTokenEndpointRejectsUnknownForm(): void
     {
         $request = (new ServerRequestFactory())

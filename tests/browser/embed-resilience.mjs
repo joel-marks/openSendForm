@@ -7,7 +7,8 @@
  * the submission with an HTML check page, sometimes with status 200. Forms then
  * used to post natively: the visitor left the website and the message was lost.
  * This proves that it cannot happen again: no navigation, no lost text, no false
- * "Message sent", and recovery without a reload.
+ * "Message sent", and recovery without a reload. It also checks the Turnstile row,
+ * the confetti and the addresses of the scripts.
  *
  * HOW IT WORKS
  * ------------
@@ -24,8 +25,10 @@
  *   npx playwright install firefox chromium
  *   node tests/browser/embed-resilience.mjs [part of a test's name]
  *   node tests/browser/embed-resilience.mjs --screenshots <folder>
+ *   PART=1/3 node tests/browser/embed-resilience.mjs    one third of the tests, to
+ *                                                       run the parts side by side
  *
- * About a minute. EXIT CODE: 0 iff every check passed in both browsers.
+ * About a minute and a half in one go. EXIT CODE: 0 iff every check passed in both browsers.
  */
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -39,7 +42,7 @@ const ROOT = join(import.meta.dirname, '../..');
 const SITE = 'https://shop.example.net';
 const OSF = 'https://forms.example.org';
 const EMAIL = 'visitor@example.com';
-const PARALLEL = 10;
+const PARALLEL = Number(process.env.PARALLEL ?? 10);
 
 // --- The scratch installation -------------------------------------------------
 
@@ -66,8 +69,8 @@ const forms = JSON.parse(php(`
   use OpenSendForm\\Embed\\EmbedCode; use OpenSendForm\\Form\\FormRepository; use OpenSendForm\\Storage\\{Database, MigrationRunner};
   $db = Database::connect(getenv('DB_DSN')); (new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   $repo = new FormRepository($db); $out = [];
-  foreach (['plain' => [false, null], 'second' => [false, null], 'contact' => [false, 'hello@shop.example.net'], 'nojs' => [true, null], 'nojsTurnstile' => [true, null]] as $name => [$nojs, $contact]) {
-    $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], true, 30, true, $nojs, $contact);
+  foreach (['plain' => [false, null], 'second' => [false, null], 'contact' => [false, 'hello@shop.example.net'], 'nojs' => [true, null], 'nojsTurnstile' => [true, null], 'party' => [false, null]] as $name => [$nojs, $contact]) {
+    $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], true, 30, true, $nojs, $contact, $name === 'party');
     if ($name === 'nojsTurnstile') { $repo->setTurnstile($form['id'], 'site', 'secret'); $form = $repo->findById($form['id']); }
     $out[$name] = ['id' => $form['id'], 'key' => $form['form_key'], 'code' => EmbedCode::forForm($form, '${OSF}')];
   }
@@ -103,7 +106,9 @@ const MAINTENANCE = json({ ok: false, error: { code: 'maintenance', message: 'Te
 const TURNSTILE = `window.turnstile = {
   render(box, options) {
     window.cf = options; window.cfResets = 0;
-    box.innerHTML = '<div style="height:65px;border:1px solid">widget</div>';
+    // The sizes in Cloudflare's documentation.
+    const size = window.cfInvisible ? '' : options.size === 'compact' ? 'width:150px;height:140px' : 'width:300px;height:65px';
+    box.innerHTML = window.cfInvisible ? '<div></div>' : '<div style="box-sizing:border-box;border:1px solid;line-height:1.2;' + size + '">widget</div>';
     if (!window.cfManual) setTimeout(() => options.callback('response-0'), 20);
     return 'w1';
   },
@@ -116,10 +121,10 @@ const TURNSTILE = `window.turnstile = {
  * @param fault  { script, token, submit }: a handler for that request, or null to let it through.
  * @param fast   true: the timeouts of 8 s and 30 s end after 2 s. { retry }: the waits between retries, in ms.
  */
-async function open(browser, body, { fault = {}, fast = false, head = '', url = `${SITE}/`, context: extra = {}, init, turnstile, local = LOCAL, go = true, html: page_ = null } = {}) {
+async function open(browser, body, { fault = {}, fast = false, head = '', url = `${SITE}/`, context: extra = {}, init, turnstile, local = LOCAL, go = true, quirks = false, html: page_ = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, ...extra });
   const page = await context.newPage();
-  const t = { page, context, fault, requests: [], warnings: [], navigations: 0, body: page_ ?? `${body}` };
+  const t = { page, context, fault, quirks, requests: [], warnings: [], navigations: 0, body: page_ ?? `${body}` };
   page.on('console', (m) => { if (m.type() === 'warning' && m.text().startsWith('openSendForm')) t.warnings.push(m.text()); });
   page.on('framenavigated', (f) => { if (f === page.mainFrame()) t.navigations++; });
   t.count = (kind) => t.requests.filter((r) => r.kind === kind).length;
@@ -130,7 +135,7 @@ async function open(browser, body, { fault = {}, fast = false, head = '', url = 
     if (at.origin === new URL(url).origin && !at.pathname.startsWith('/embed/') && !at.pathname.startsWith('/v1/')) {
       return route.fulfill({
         contentType: 'text/html',
-        body: `<!DOCTYPE html><html lang="en"><head><title>Shop</title><meta name="viewport" content="width=device-width">${head}</head><body>${t.body}</body></html>`,
+        body: `${t.quirks ? '' : '<!DOCTYPE html>'}<html lang="en"><head><title>Shop</title><meta name="viewport" content="width=device-width">${head}</head><body>${t.body}</body></html>`,
       });
     }
     if (at.hostname === 'challenges.cloudflare.com') {
@@ -138,13 +143,14 @@ async function open(browser, body, { fault = {}, fast = false, head = '', url = 
       return t.fault.turnstile ? t.fault.turnstile(route) : route.fulfill({ contentType: 'text/javascript', body: TURNSTILE });
     }
     if (at.origin !== OSF) return route.abort();
-    const kind = at.pathname === '/embed/osf.js' ? 'script' : at.pathname.endsWith('/token') ? 'token' : at.pathname.endsWith('/submit') ? 'submit' : 'other';
+    const kind = at.pathname === '/embed/osf.js' ? 'script' : at.pathname === '/embed/confetti.js' ? 'confetti' : at.pathname.endsWith('/token') ? 'token' : at.pathname.endsWith('/submit') ? 'submit' : 'other';
     t.requests.push({ kind, url: request.url(), type: request.resourceType(), data: request.postData(), at: Date.now() });
     if (t.fault[kind]) return t.fault[kind](route);
-    if (kind === 'token' && turnstile) return json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } })(route);
+    if (kind === 'token' && turnstile) return json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' }, ...(turnstile === 'party' ? { confetti: true } : {}) })(route);
     if (kind === 'submit' && turnstile) return json({ ok: true })(route);
-    const response = await route.fetch({ url: local + at.pathname + at.search, maxRedirects: 0 });
-    return route.fulfill({ response });
+    // A test may end, and close its page, with a request under way.
+    const response = await route.fetch({ url: local + at.pathname + at.search, maxRedirects: 0 }).catch(() => null);
+    return (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
   });
   await page.addInitScript((quick) => {
     window.events = [];
@@ -200,6 +206,12 @@ const fill = async (page, text) => {
   await page.fill('[name=email]', EMAIL);
   await page.fill('[name=message]', text);
 };
+/** A fault that waits, so that the text is there before the form fails. */
+const held = (fault) => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  return Object.assign(async (route) => { await gate; return fault(route); }, { release });
+};
 const button = (page) => page.locator('form [type=submit]');
 const panel = (page) => page.locator('.osf-panel');
 const press = (page, name) => page.getByRole('button', { name }).click();
@@ -236,9 +248,9 @@ async function shows(page, [heading, text], buttons) {
   equal('panel buttons', await panel(page).locator('button,a').allInnerTexts(), buttons);
 }
 
-const { plain, second, contact, nojs, nojsTurnstile } = forms;
-const focusMode = (form) => form.code.replace('data-osf-v=', 'data-osf-load="focus" data-osf-v=');
-const silent = (form) => form.code.replace('data-osf-v=', 'data-osf-ui="none" data-osf-v=');
+const { plain, second, contact, nojs, nojsTurnstile, party } = forms;
+const focusMode = (form) => form.code.replace('data-osf-embed=', 'data-osf-load="focus" data-osf-embed=');
+const silent = (form) => form.code.replace('data-osf-embed=', 'data-osf-ui="none" data-osf-embed=');
 const oldCode = (form) => `<form action="${OSF}/v1/form/${form.key}/submit" method="post"
       data-osf-key="${form.key}" data-osf-url="${OSF}">
   <label>Your email <input type="email" name="email" required></label>
@@ -777,9 +789,11 @@ for (const kind of ['script', 'token']) {
       await t.context.close();
     };
     tests[`${kind} answered with ${name}: typed, then sent`] = async (b) => {
-      const t = await open(b, focusMode(plain), { fast: true, fault: { [kind]: fault } });
+      const later = held(fault);
+      const t = await open(b, focusMode(plain), { fast: true, fault: { [kind]: later } });
       const text = unique(`${kind}-${name.replace(' ', '')}`);
       await fill(t.page, text);
+      later.release();
       await shows(t.page, TEXT.early, ['Try again', 'Copy message']);
       await button(t.page).click();
       await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
@@ -829,9 +843,11 @@ const FORMS = {
 for (const [kind, form] of Object.entries(FORMS)) {
   /** A form that could not connect, with something typed. */
   const unconnected = async (b, name) => {
-    const t = await open(b, form.code(), { fault: { token: html(200) } });
+    const later = held(html(200));
+    const t = await open(b, form.code(), { fault: { token: later } });
     const text = unique(`${name}-${kind.replace(' ', '')}`);
     await fill(t.page, text);
+    later.release();
     return [t, text];
   };
   tests[`${kind}: back after a send that never left, says so until the next send`] = async (b) => {
@@ -923,8 +939,10 @@ Object.assign(tests, {
     await t.context.close();
   },
   async 'Try again with nothing to send: no line'(b) {
-    const t = await open(b, focusMode(plain), { fault: { token: html(200) } });
+    const later = held(html(200));
+    const t = await open(b, focusMode(plain), { fault: { token: later } });
     await fill(t.page, 'x');
+    later.release();
     await panel(t.page).waitFor();
     t.fault = {};
     await press(t.page, 'Try again');
@@ -1003,7 +1021,7 @@ Object.assign(tests, {
   },
   async 'a starter from before this change works with the new osf.js'(b) {
     const old = readFileSync(join(ROOT, 'tests/browser/fixtures/starter-3d52d87.js'), 'utf8');
-    const code = plain.code.replace(/<script>[^]*<\/script>/, () => `<script>${old}</script>`);
+    const code = plain.code.replace('data-osf-embed="1"', 'data-osf-v="0.5.4"').replace(/<script>[^]*<\/script>/, () => `<script>${old}</script>`);
     const t = await open(b, code, { fault: { submit: html(200) } });
     const text = unique('old-starter');
     await fill(t.page, text);
@@ -1017,6 +1035,345 @@ Object.assign(tests, {
     await sent(t.page);
     equal('stored once', stored(text).length, 1);
     await t.stayed();
+    await t.context.close();
+  },
+});
+
+// --- The addresses of the scripts ---------------------------------------------------
+
+Object.assign(tests, {
+  async 'osf.js: the same address for every version, a fresh one on retries'(b) {
+    const t = await open(b, plain.code, { fault: { script: html(403) } });
+    await panel(t.page).waitFor();
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await connected(t);
+    const [first, retry] = t.requests.filter((r) => r.kind === 'script').map((r) => r.url);
+    equal('first', first, `${OSF}/embed/osf.js`);
+    ok(`retry: ${retry}`, /\/embed\/osf\.js\?retry=\d+$/.test(retry));
+    await t.context.close();
+  },
+  async 'caching: an hour and a 304, a year for ?v='() {
+    for (const script of ['osf.js', 'confetti.js']) {
+      const plainAddress = await fetch(`${LOCAL}/embed/${script}`);
+      equal('one hour', plainAddress.headers.get('cache-control'), 'public, max-age=3600');
+      const again = await fetch(`${LOCAL}/embed/${script}`, { headers: { 'if-none-match': plainAddress.headers.get('etag') } });
+      equal('not modified', again.status, 304);
+    }
+    equal('a year', (await fetch(`${LOCAL}/embed/osf.js?v=0.5.3`)).headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  },
+});
+
+// --- The Turnstile row --------------------------------------------------------------
+
+const WIDTHS = [280, 375, 768, 1280];
+const SHOP = `<style>body{margin:12px;font:16px/1.5 sans-serif}label{display:block;margin:0 0 16px}
+  input,textarea{display:block;width:100%;box-sizing:border-box}
+  form [type=submit]{margin:10px 0 20px;padding:10px 24px;border:3px solid rgb(9,8,7);border-radius:11px;background:rgb(20,90,60);color:rgb(250,250,240);font:700 17px serif}</style>`;
+const at = (width) => ({ viewport: { width, height: 900 } });
+/** Where things are, in whole pixels, and how the button looks. */
+const layout = (page) => page.evaluate(() => {
+  const box = (node) => {
+    if (!node) return null;
+    const { left, right, top, bottom } = node.getBoundingClientRect();
+    return { left: Math.round(left), right: Math.round(right), top: Math.round(top), bottom: Math.round(bottom), middle: Math.round((top + bottom) / 2) };
+  };
+  const find = (selector) => document.querySelector(selector);
+  const send = find('form [type=submit]'), look = getComputedStyle(send);
+  return {
+    form: box(find('form')), send: box(send), widget: box(find('.osf-cf > div > div')), row: box(find('.osf-row')),
+    note: box(find('.osf-panel,.osf-line')), overflow: document.documentElement.scrollWidth > innerWidth,
+    height: document.documentElement.scrollHeight,
+    look: [look.backgroundColor, look.color, look.font, look.padding, look.borderTopWidth, look.borderTopLeftRadius],
+  };
+});
+const close = (what, a, b2, by = 1) => ok(`${what}: ${a} and ${b2}`, Math.abs(a - b2) <= by);
+function sideBySide(l) {
+  equal('widget on the left edge', l.widget.left, l.form.left);
+  equal('button on the right edge', l.send.right, l.form.right);
+  close('vertically centred', l.widget.middle, l.send.middle);
+}
+function stacked(l) {
+  equal('widget on the left edge', l.widget.left, l.form.left);
+  ok('button below the widget', l.send.top >= l.widget.bottom);
+  equal('button full width', [l.send.left, l.send.right], [l.form.left, l.form.right]);
+}
+
+for (const width of WIDTHS) {
+  tests[`Turnstile row: ${width}px wide, with a panel and a line below it`] = async (b) => {
+    const before = await open(b, focusMode(plain), { head: SHOP, context: at(width) });
+    const { look } = await layout(before.page);
+    await before.context.close();
+
+    const t = await open(b, plain.code, { head: SHOP, context: at(width), turnstile: true, fault: { submit: html(200) } });
+    await connected(t);
+    // At 280 the smaller, compact widget leaves room for a short button.
+    const check = width === 375 ? stacked : sideBySide;
+    let l = await layout(t.page);
+    check(l);
+    ok('no sideways scrolling', !l.overflow);
+    equal('the look of the button', l.look, look);
+    equal('compact only where the normal widget does not fit', await t.page.evaluate(() => window.cf.size), width === 280 ? 'compact' : 'normal');
+
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    const under = async () => {
+      l = await layout(t.page);
+      check(l);
+      ok('below the row', l.note.top >= Math.max(l.send.bottom, l.widget.bottom));
+      equal('full width', [l.note.left, l.note.right], [l.form.left, l.form.right]);
+      ok('no sideways scrolling', !l.overflow);
+    };
+    await under();
+    t.fault = {};
+    await online(t.page);
+    await cameBack(t, LINE.doubt);
+    await under();
+    await button(t.page).click();
+    await sent(t.page);
+    await t.context.close();
+  };
+  tests[`Turnstile row: ${width}px wide, nothing moves when the widget appears`] = async (b) => {
+    let release;
+    const waiting = new Promise((r) => { release = r; });
+    const t = await open(b, `${plain.code}<p id="after">After</p>`, { head: SHOP, context: at(width), turnstile: true, fault: {
+      turnstile: async (route) => { await waiting; await route.fulfill({ contentType: 'text/javascript', body: TURNSTILE }); },
+    } });
+    await t.page.locator('.osf-row').waitFor();
+    const place = async () => { const l = await layout(t.page); return [l.send, l.row, l.height]; };
+    const reserved = await place();
+    release();
+    await connected(t);
+    equal('the same places', await place(), reserved);
+    await t.context.close();
+  };
+  tests[`no Turnstile: ${width}px wide, the button stays as it was`] = async (b) => {
+    const t = await open(b, focusMode(plain), { head: SHOP, context: at(width) });
+    const before = await layout(t.page);
+    await t.page.focus('[name=email]');
+    await connected(t);
+    equal('nothing moved', await layout(t.page), before);
+    equal('no row', await t.page.locator('.osf-row,.osf-cf').count(), 0);
+    await t.context.close();
+  };
+}
+
+Object.assign(tests, {
+  async 'Turnstile row: the width of the form decides, not the window'(b) {
+    const t = await open(b, `<div id="column" style="width:340px">${plain.code}</div>`, { head: SHOP, context: at(1280), turnstile: true });
+    await connected(t);
+    stacked(await layout(t.page));
+    await t.page.evaluate(() => { document.getElementById('column').style.width = '600px'; });
+    sideBySide(await layout(t.page));
+    await t.context.close();
+
+    const small = await open(b, plain.code.replace('>Send<', '>Send your message<'), { head: SHOP, context: at(280), turnstile: true });
+    await connected(small);
+    const l = await layout(small.page);
+    stacked(l);
+    ok('no sideways scrolling', !l.overflow);
+    await small.context.close();
+  },
+  async 'Turnstile row: a full-width button, a flex parent and a grid form'(b) {
+    for (const [css, wrap] of [
+      ['form [type=submit]{width:100%}', (c) => c],
+      ['.actions{display:flex;justify-content:center}', (c) => c.replace(/<button[^]*?<\/button>/, (x) => `<div class="actions">${x}</div>`)],
+      ['form{display:grid;grid-template-columns:1fr 1fr;gap:10px}', (c) => c],
+    ]) {
+      const t = await open(b, wrap(plain.code), { head: `${SHOP}<style>${css}</style>`, context: at(1280), turnstile: true });
+      await connected(t);
+      sideBySide(await layout(t.page));
+      await t.page.setViewportSize({ width: 375, height: 900 });
+      stacked(await layout(t.page));
+      await t.context.close();
+    }
+  },
+  async 'Turnstile row: data-osf-layout=none and data-osf-ui=none leave the button alone'(b) {
+    for (const code of [plain.code.replace('data-osf-embed=', 'data-osf-layout="none" data-osf-embed='), silent(plain)]) {
+      const t = await open(b, code, { head: SHOP, context: at(1280), turnstile: true });
+      await connected(t);
+      const l = await layout(t.page);
+      equal('no row', l.row, null);
+      ok('widget above the button', l.widget.bottom <= l.send.top && l.widget.left === l.form.left && l.send.left === l.form.left);
+      equal('parent', await button(t.page).evaluate((n) => n.parentNode.tagName), 'FORM');
+      await t.context.close();
+    }
+  },
+  async 'Turnstile row: an invisible widget leaves no gap'(b) {
+    const t = await open(b, focusMode(plain), { head: SHOP, context: at(768), turnstile: true, init: () => { window.cfInvisible = true; } });
+    const before = await layout(t.page);
+    await t.page.focus('[name=email]');
+    await connected(t);
+    await until('the row is gone', async () => !(await layout(t.page)).row);
+    const l = await layout(t.page);
+    equal('button', l.send, before.send);
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await sent(t.page);
+    await t.context.close();
+  },
+  async 'Turnstile row: keeps the focus, and a click that is under way'(b) {
+    const t = await open(b, focusMode(plain), { head: SHOP, context: at(1280), turnstile: true });
+    await button(t.page).focus();
+    await connected(t);
+    equal('focus', await t.page.evaluate(() => document.activeElement.textContent), 'Send');
+    await t.context.close();
+
+    for (const quirks of [false, true]) {
+      const later = held(json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } }));
+      const slow = await open(b, plain.code, { quirks, head: SHOP, context: at(1280), turnstile: true, fault: {
+        token: later,
+      } });
+      await fill(slow.page, 'x');
+      await until('a token request', () => slow.count('token') === 1);
+      await button(slow.page).hover();
+      await slow.page.mouse.down();
+      later.release();
+      await slow.page.waitForTimeout(1500);
+      equal('not moved while pressed', await slow.page.locator('.osf-row').count(), 0);
+      await slow.page.mouse.up();
+      await sent(slow.page);
+      await slow.context.close();
+    }
+  },
+  async 'Turnstile row: right after coming back from the "not available" panel'(b) {
+    const t = await open(b, plain.code, { head: SHOP, context: at(1280), turnstile: true, fault: { token: html(200) } });
+    await shows(t.page, TEXT.b, ['Try again']);
+    t.fault = {};
+    await press(t.page, 'Try again');
+    await connected(t);
+    sideBySide(await layout(t.page));
+    equal('normal size', await t.page.evaluate(() => window.cf.size), 'normal');
+    await t.context.close();
+  },
+});
+
+Object.assign(tests, {
+  async 'a click is not lost when osf.js arrives while the button is pressed'(b) {
+    for (const quirks of [false, true]) {
+      const later = held(async (route) => route.fulfill({ response: await route.fetch({ url: `${LOCAL}/embed/osf.js` }) }));
+      const t = await open(b, plain.code, { quirks, fault: { script: later } });
+      const text = unique('pressed-early');
+      await fill(t.page, text);
+      await button(t.page).hover();
+      await t.page.mouse.down();
+      later.release();
+      await t.page.waitForTimeout(700);
+      await t.page.mouse.up();
+      await sent(t.page);
+      equal('stored once', stored(text).length, 1);
+      await t.stayed();
+      await t.context.close();
+    }
+  },
+});
+
+// --- Confetti -------------------------------------------------------------------------
+
+const confetti = (page) => page.locator('.osf-confetti');
+/** Counts bursts, however short. */
+const countBursts = () => {
+  window.bursts = 0;
+  new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => { if (n.className === 'osf-confetti') window.bursts++; })))
+    .observe(document, { subtree: true, childList: true });
+};
+for (const width of WIDTHS) {
+  tests[`confetti: ${width}px wide, one burst above the dialog that blocks nothing`] = async (b) => {
+    const t = await open(b, party.code, { head: SHOP, context: at(width), init: countBursts });
+    await connected(t);
+    equal('not loaded before Send', t.count('confetti'), 0);
+    await fill(t.page, unique('party'));
+    await button(t.page).click();
+    await confetti(t.page).waitFor({ timeout: 12000 });
+    const started = Date.now();
+    const seen = await t.page.evaluate(() => {
+      const c = document.querySelector('.osf-confetti'), s = getComputedStyle(c);
+      const ok = document.querySelector('.osf-dialog button').getBoundingClientRect();
+      return {
+        top: !c.showPopover || c.matches(':popover-open'), z: s.zIndex, events: s.pointerEvents, position: s.position,
+        hidden: c.getAttribute('aria-hidden'), size: [c.clientWidth, c.clientHeight],
+        under: document.elementFromPoint(ok.left + ok.width / 2, ok.top + ok.height / 2).textContent,
+        focus: document.activeElement.textContent, wide: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    equal('canvas', seen, { top: true, z: '2147483647', events: 'none', position: 'fixed', hidden: 'true', size: [width, 900], under: 'OK', focus: 'OK', wide: false });
+    await until('something is drawn', () => t.page.evaluate(() => {
+      const c = document.querySelector('.osf-confetti');
+      return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v);
+    }), 1000);
+    await t.page.getByRole('button', { name: 'OK' }).click();
+    await t.page.getByRole('button', { name: 'Send another' }).waitFor();
+    await confetti(t.page).waitFor({ state: 'detached', timeout: 4000 });
+    const lasted = Date.now() - started;
+    ok(`lasted ${lasted} ms`, lasted > 1000 && lasted < 2600);
+    equal('bursts', await t.page.evaluate(() => window.bursts), 1);
+    equal('address', t.requests.filter((r) => r.kind === 'confetti').map((r) => r.url), [`${OSF}/embed/confetti.js`]);
+    await t.context.close();
+  };
+}
+Object.assign(tests, {
+  async 'confetti: never without a confirmed success'(b) {
+    const t = await open(b, party.code, { init: countBursts, fault: { submit: html(200) } });
+    await fill(t.page, unique('party-lost'));
+    await button(t.page).click();
+    await panel(t.page).waitFor();
+    t.fault = { submit: json({ ok: false, error: { code: 'invalid_email', message: 'Bad address.' } }, 400) };
+    await press(t.page, 'Try again');
+    await t.page.getByText('Bad address.').last().waitFor({ timeout: 12000 });
+    await t.page.waitForTimeout(500);
+    equal('bursts', await t.page.evaluate(() => window.bursts), 0);
+    t.fault = {};
+    await button(t.page).click();
+    await sent(t.page);
+    await until('one burst', async () => await t.page.evaluate(() => window.bursts) === 1);
+    equal('loaded once', t.count('confetti'), 1);
+    await t.context.close();
+  },
+  async 'confetti: not for other forms, reduced motion, data-osf-ui=none or a hidden tab'(b) {
+    for (const [name, code, options, loads] of [
+      ['off', plain.code, {}, 0],
+      ['reduced motion', party.code, { context: { reducedMotion: 'reduce' } }, 0],
+      ['ui none', silent(party), {}, 0],
+      ['hidden tab', party.code, { init: () => Object.defineProperty(document, 'hidden', { get: () => window.away ?? false }) }, 1],
+    ]) {
+      const t = await open(b, code, options);
+      await t.page.evaluate(countBursts);
+      await connected(t);
+      await fill(t.page, unique('no-party'));
+      if (name === 'hidden tab') await t.page.evaluate(() => { window.away = true; });
+      await button(t.page).click();
+      await until('success', async () => (await t.events()).includes('success'));
+      await t.page.waitForTimeout(600);
+      equal(`${name}: requests and bursts`, [t.count('confetti'), await t.page.evaluate(() => window.bursts)], [loads, 0]);
+      await t.context.close();
+    }
+  },
+  async 'confetti: a file that does not load changes nothing'(b) {
+    for (const fault of [html(403), html(200), (route) => route.abort(), () => {}]) {
+      const errors = [];
+      const t = await open(b, party.code, { fault: { confetti: fault }, init: countBursts });
+      t.page.on('pageerror', (e) => { if (!/syntax|unexpected|expected expression/i.test(e.message)) errors.push(e.message); });
+      const text = unique('party-blocked');
+      await fill(t.page, text);
+      await button(t.page).click();
+      await sent(t.page);
+      await t.page.waitForTimeout(400);
+      equal('stored, bursts, errors', [stored(text).length, await t.page.evaluate(() => window.bursts), errors], [1, 0, []]);
+      equal('events', (await t.events()).filter((e) => e.startsWith('error')), []);
+      await t.context.close();
+    }
+  },
+  async 'confetti: the accent of the website is among the colours'(b) {
+    const t = await open(b, party.code, { head: '<style>:root{--osf-accent:rgb(1,2,3)}</style>', init: () => {
+      window.colours = new Set();
+      const { set, get } = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'fillStyle');
+      Object.defineProperty(CanvasRenderingContext2D.prototype, 'fillStyle', { get, set(v) { window.colours.add(v); set.call(this, v); } });
+    } });
+    await fill(t.page, unique('accent'));
+    await button(t.page).click();
+    await confetti(t.page).waitFor({ timeout: 12000 });
+    await until('colours', () => t.page.evaluate(() => window.colours.has('rgb(1,2,3)') && window.colours.size === 6), 1500);
     await t.context.close();
   },
 });
@@ -1056,9 +1413,28 @@ async function screenshots(folder) {
       }
     }
   }
-  await Promise.all(jobs.map((job) => job()));
+  // G: the Turnstile row (stacked on a phone), H: a panel below it, I: confetti part way through.
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [device, viewport] of [['desktop', { width: 1000, height: 640 }], ['phone', { width: 360, height: 700 }]]) {
+      for (const state of ['G', 'H', 'I']) {
+        jobs.push(async () => {
+          const t = await open(b, `<h1>Contact us</h1>${state === 'I' ? party.code : contact.code}`, {
+            head: `${head}<style>:root{--osf-accent:#b5452c;--osf-surface:light-dark(#fff,#2a2825);--osf-overlay-bg:light-dark(#fbfaf7eb,#1b1a18eb)}form [type=submit]{background:#b5452c;color:#fff;border:0;border-radius:8px}</style>`,
+            context: { viewport, colorScheme, deviceScaleFactor: 2 }, turnstile: state === 'I' ? 'party' : true, fault: state === 'H' ? { submit: html(200) } : {},
+          });
+          await connected(t);
+          await fill(t.page, 'Hello, do you have this lamp in green?');
+          if (state === 'H') { await button(t.page).click(); await panel(t.page).waitFor(); }
+          if (state === 'I') { await button(t.page).click(); await t.page.locator('.osf-confetti').waitFor({ timeout: 12000 }); await t.page.waitForTimeout(250); }
+          await t.page.screenshot({ path: join(folder, `${state}-${colorScheme}-${device}.png`), fullPage: state !== 'I' });
+          await t.context.close();
+        });
+      }
+    }
+  }
+  for (let running = jobs.splice(0, 6); running.length; running = jobs.splice(0, 6)) await Promise.all(running.map((job) => job()));
   await b.close();
-  console.log(`${jobs.length} screenshots in ${folder}`);
+  console.log(`Screenshots are in ${folder}`);
 }
 
 // --- Runner -------------------------------------------------------------------------
@@ -1068,12 +1444,17 @@ try {
   if (process.argv[2] === '--screenshots') {
     await screenshots(process.argv[3]);
   } else {
-    const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? ''));
+    const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
+    const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? '')).filter((_, i) => i % parts === part - 1);
     await Promise.all([firefox, chromium].map(async (engine) => {
-      const browser = await engine.launch();
+      // Many pages in one Firefox ran slow at random, and tests timed out. With a
+      // browser for each page they did not.
+      const shared = engine === firefox ? null : await engine.launch();
       const queue = [...wanted];
-      let passed = 0;
-      await Promise.all(Array.from({ length: PARALLEL }, async () => {
+      let passed = 0, version;
+      await Promise.all(Array.from({ length: Math.min(PARALLEL, wanted.length) }, async () => {
+        const browser = shared ?? await engine.launch();
+        version = browser.version();
         for (let next; (next = queue.shift());) {
           const [name, run] = next;
           let timer;
@@ -1084,9 +1465,10 @@ try {
           });
           clearTimeout(timer);
         }
+        if (!shared) await browser.close();
       }));
-      console.log(`${engine.name()} ${browser.version()}: ${passed} of ${wanted.length} passed`);
-      await browser.close();
+      console.log(`${engine.name()} ${version}: ${passed} of ${wanted.length} passed`);
+      await shared?.close();
     }));
   }
 } finally {

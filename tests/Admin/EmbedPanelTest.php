@@ -14,7 +14,6 @@ use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Tests\Support\FakeSession;
 use OpenSendForm\Tests\Support\FixedClock;
-use OpenSendForm\Version;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -68,9 +67,8 @@ final class EmbedPanelTest extends TestCase
         self::assertStringContainsString('This form needs JavaScript.', $body);
         self::assertStringContainsString('data-osf-key=&quot;' . $key . '&quot;', $body);
         self::assertStringContainsString('data-osf-url=&quot;' . self::HOST . '&quot;', $body);
-        // The starter builds the ?v= address of osf.js from this.
-        self::assertStringContainsString('data-osf-v=&quot;' . Version::STRING . '&quot;', $body);
-        self::assertStringContainsString('/embed/osf.js?v=', $body);
+        self::assertStringContainsString('data-osf-embed=&quot;1&quot;', $body);
+        self::assertStringNotContainsString('embed/osf.js?v=', $body);
         // A copy button reuses the existing [data-copy] enhancement.
         self::assertStringContainsString('data-copy=', $body);
         // The honeypot ships as a hidden field in the static snippet itself, so

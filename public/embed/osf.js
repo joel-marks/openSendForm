@@ -7,8 +7,10 @@
  * Current embed code contains a small inline starter (templates/embed/starter.js)
  * that loads this file and owns connecting, failing and recovering. It calls
  *   openSendForm.attach(form, host) -> { connect(), send() }
- * where host is { say(text), connect(), fail(code) }. Starters live on other
- * people's websites for years, so THIS CONTRACT MUST NOT CHANGE.
+ * where host is { say(text), connect(), fail(code, sent) }. Starters live on other
+ * people's websites for years, so THIS CONTRACT MUST NOT CHANGE. sent (a later
+ * addition that older starters ignore) is true when the message left and no
+ * answer from openSendForm came back.
  *
  * Forms without a starter (embed code from before it, or a page that blocks
  * inline scripts) get the simpler host at the end of this file.
@@ -174,7 +176,7 @@
     var announce = host.say;
     var formError = null;
     var state = {
-      token: null, tokenAt: 0, submitting: false, lastFocus: null,
+      token: null, tokenAt: 0, tokenAge: TOKEN_AGE_MS, submitting: false, lastFocus: null,
       box: null, widget: null, cfToken: null, cfError: false
     };
 
@@ -203,6 +205,9 @@
         }
         state.token = data.token;
         state.tokenAt = performance.now();
+        // A second more than the server asks for, as it counts whole seconds.
+        var min = data.min_seconds;
+        state.tokenAge = Number.isInteger(min) && min >= 0 ? Math.max(TOKEN_AGE_MS, (min + 1) * 1000) : TOKEN_AGE_MS;
         code = 'turnstile_failed_to_load';
         if (data.turnstile && data.turnstile.sitekey && state.widget === null) {
           return setupTurnstile(data.turnstile.sitekey);
@@ -254,7 +259,7 @@
 
     function attempt(isRetry) {
       (state.token ? Promise.resolve() : connect()).then(function () {
-        return pause(Math.max(0, state.tokenAt + TOKEN_AGE_MS - performance.now()));
+        return pause(Math.max(0, state.tokenAt + state.tokenAge - performance.now()));
       }).then(function () {
         return waitForCheck(performance.now() + CHECK_MS);
       }).then(function (checked) {
@@ -270,7 +275,7 @@
             }
             return data;
           })
-          .then(function (data) { handleResult(data, isRetry); }, lost);
+          .then(function (data) { handleResult(data, isRetry); }, function (error) { lost(error, true); });
       }).catch(lost);
     }
 
@@ -281,13 +286,13 @@
       return pause(200).then(function () { return waitForCheck(deadline); });
     }
 
-    /** No answer from openSendForm, so the message cannot be called sent. */
-    function lost(error) {
+    /** Not connected, or no answer. sent: the submit request was started. */
+    function lost(error, sent) {
       if (!state.submitting) { return; } // already answered
       state.token = null;
       resetTurnstile(); // its response may have been used
       setSubmitting(false);
-      host.fail((error && error.code) || 'network_error');
+      host.fail((error && error.code) || 'network_error', sent === true);
     }
 
     function serialize() {
@@ -481,7 +486,7 @@
     var ui = form.getAttribute('data-osf-ui') !== 'none';
     var live = el('div', { 'class': 'osf-vh', 'aria-live': 'polite', role: 'status' });
     if (!ui) { live.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)'; }
-    var state = '', fault = '', pending = false, tried = false, tries = 0, timer = null;
+    var state = '', fault = '', pending = false, tried = false, unsure = false, tries = 0, timer = null, line = null;
     var osf = attach(form, { say: say, connect: connect, fail: fail });
 
     form.parentNode.appendChild(live);
@@ -493,6 +498,7 @@
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       if (pending) { return; }
+      drop();
       tried = true;
       if (state === 'ready') { osf.send(); return; }
       pending = true;
@@ -500,7 +506,7 @@
       say('Connecting');
       connect();
     });
-    form.addEventListener('osf:success', function () { tried = false; });
+    form.addEventListener('osf:success', function () { tried = unsure = false; });
     window.addEventListener('online', retry);
     document.addEventListener('visibilitychange', retry);
     connect();
@@ -514,7 +520,7 @@
       osf.connect().then(function () {
         var send = pending;
         state = 'ready';
-        if (fault) { osf.clear(); say('This form is working again.'); }
+        if (fault) { recovered(!send); }
         fault = '';
         tries = 0;
         pending = false;
@@ -528,7 +534,25 @@
       if (state === 'failed' && !document.hidden && form.isConnected) { connect(); }
     }
 
-    function fail(code) {
+    /** own: it came back by itself, so a line by the button says where things are. */
+    function recovered(own) {
+      var text = own && tried ? 'Connected again. ' + (unsure && fault !== 'maintenance'
+        ? 'We could not confirm your last message. Press Send to send it again.'
+        : 'Your message has not been sent yet. Press Send to try again.') : 'This form is working again.';
+      osf.clear();
+      say(text);
+      if (!own || !ui) { return; }
+      line = el('p', { 'class': 'osf-line' }, text);
+      var button = findSubmit(form);
+      if (button) { button.parentNode.insertBefore(line, button.nextSibling); } else { form.appendChild(line); }
+    }
+
+    function drop() {
+      if (line) { line.parentNode.removeChild(line); line = null; }
+    }
+
+    function fail(code, sent) {
+      if (sent) { unsure = true; }
       var isNew = code !== fault || pending;
       if (code !== fault) {
         console.warn('openSendForm: ' + code + ' on ' + location.origin
@@ -541,6 +565,7 @@
       if (tries < 10) { timer = setTimeout(retry, ([15, 15, 30][tries++] || 60) * 1000); }
       if (!isNew) { return; }
       var message = explain(code);
+      drop();
       osf.clear();
       say(message);
       dispatch(form, 'osf:error', { code: code, message: message });
@@ -549,9 +574,12 @@
 
     function explain(code) {
       var text;
-      if (tried || typed()) {
+      if (unsure && code !== 'maintenance') {
+        text = 'We could not confirm that your message was sent'
+          + '. It may not have arrived.' + ' Everything you typed is still here.';
+      } else if (tried || typed()) {
         text = (tried ? 'Your message has not been sent' : 'This form cannot send right now')
-          + '. The form lost its connection. Everything you typed is still here.';
+          + '. The form lost its connection.' + ' Everything you typed is still here.';
       } else {
         text = 'This form is not available right now. It could not connect.'
           + (code === 'maintenance' ? '' : ' If you use a VPN or privacy tool, that may be why.');

@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 final class EmbedCodeTest extends TestCase
 {
     /** The starter is pasted into every page with a form. */
-    private const STARTER_CEILING = 7168;
+    private const STARTER_CEILING = 8192;
 
     private static function read(string $path): string
     {
@@ -86,7 +86,13 @@ final class EmbedCodeTest extends TestCase
             ' If you use a VPN or privacy tool, that may be why.',
             'Your message has not been sent',
             'This form cannot send right now',
-            'The form lost its connection. Everything you typed is still here.',
+            'The form lost its connection.',
+            ' Everything you typed is still here.',
+            'We could not confirm that your message was sent',
+            'It may not have arrived.',
+            'Connected again. ',
+            'We could not confirm your last message. Press Send to send it again.',
+            'Your message has not been sent yet. Press Send to try again.',
             'to Allowed origins in openSendForm.',
             'This form is working again.',
             'https://opensendform.com/guides/',

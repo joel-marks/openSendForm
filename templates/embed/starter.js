@@ -13,7 +13,7 @@ const adopt = (form) => {
 	const { osfUrl, osfV, osfLoad, osfUi, osfContact } = form.dataset;
 	const button = form.querySelector('[type=submit],button:not([type])') || doc.createElement('button');
 	const live = doc.createElement('div');
-	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried;
+	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line;
 	const say = (text) => { live.textContent = text; };
 	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
 	const typed = () => [...form.elements].some((f) => f.type !== 'hidden' && (f.selectedIndex > 0
@@ -55,13 +55,18 @@ const adopt = (form) => {
 		form.style.display = '';
 		if (focused) (back || button).focus();
 	};
-	const fail = (code) => {
+	// sent: the message left, and no answer says what became of it.
+	const fail = (code, sent) => {
+		if (sent) unsure = 1;
+		const doubt = unsure && code !== 'maintenance';
 		const empty = !tried && (panel ? !form.offsetHeight : !typed());
 		const heading = empty ? 'This form is not available right now'
+			: doubt ? 'We could not confirm that your message was sent'
 			: tried ? 'Your message has not been sent' : 'This form cannot send right now';
 		const { hostname, origin } = location;
 		const local = /^(localhost|127\.0\.0\.1|\[::1\])$|\.(localhost|test)$/.test(hostname);
-		let text = empty ? 'It could not connect.' : 'The form lost its connection. Everything you typed is still here.';
+		let text = empty ? 'It could not connect.' : (doubt ? 'It may not have arrived.' : 'The form lost its connection.')
+			+ ' Everything you typed is still here.';
 		if (empty && code !== 'maintenance') text += ' If you use a VPN or privacy tool, that may be why.';
 		if (local && code === 'token_failed') {
 			text += `\n\nThis form is not connected. Add ${origin} to Allowed origins in openSendForm.`;
@@ -81,6 +86,7 @@ const adopt = (form) => {
 		const at = doc.activeElement, focused = panel ? panel.contains(at) : empty && form.contains(at);
 		if (!panel) back = focused && at;
 		hide();
+		line?.remove();
 		panel = doc.createElement('div');
 		panel.className = 'osf-panel';
 		panel.innerHTML = `<style>.osf-panel{margin:1em 0;padding:1em;white-space:pre-line;overflow-wrap:anywhere}
@@ -94,8 +100,8 @@ const adopt = (form) => {
 			const { href, type } = event.target;
 			if (event.target !== again) return href ? mail(event) : type && copy();
 			tries = 0;
-			asked = 1;
 			if (tried) return button.click();
+			asked = 1;
 			label('Connecting');
 			connect();
 		};
@@ -114,10 +120,22 @@ const adopt = (form) => {
 			await osf.connect();
 		} catch (error) { return fail(error.code || 'script_failed'); }
 		state = 'ready';
-		if (fault) say('This form is working again.');
+		// When it came back by itself, a line takes the place of the panel.
+		const own = fault && !asked && !pending;
+		const news = own && tried ? 'Connected again. ' + (unsure && fault !== 'maintenance'
+			? 'We could not confirm your last message. Press Send to send it again.'
+			: 'Your message has not been sent yet. Press Send to try again.') : 'This form is working again.';
+		if (fault) say(news);
+		const seen = own && panel;
 		fault = asked = tries = 0;
 		hide();
 		label();
+		if (seen) {
+			line = doc.createElement('p');
+			line.className = 'osf-line';
+			line.textContent = news;
+			(button.isConnected ? button : form).after(line);
+		}
 		emit('osf:ready');
 		if (pending) osf.send();
 		pending = 0;
@@ -127,13 +145,14 @@ const adopt = (form) => {
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		tried = 1;
+		line?.remove();
 		if (state === 'ready') return osf.send();
 		pending = 1;
 		label('Connecting');
 		say('Connecting');
 		connect();
 	});
-	form.addEventListener('osf:success', () => { tried = 0; });
+	form.addEventListener('osf:success', () => { tried = unsure = 0; });
 	['focusin', 'pointerdown'].forEach((type) => form.addEventListener(type, begin));
 	addEventListener('online', retry);
 	doc.addEventListener('visibilitychange', retry);

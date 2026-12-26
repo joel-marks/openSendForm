@@ -2992,3 +2992,16 @@ and operator-approved.
   153 and Chromium 151, all passing (scratch database, faults by interception, Turnstile stubbed).
 - Deviations: osf.js never submits natively, not even for allow_nojs (its code works natively when no script runs).
   Turnstile's own answer was stubbed at the token and submit endpoints, so nothing contacted Cloudflare.
+
+
+## 2026-12-26 - Embed resilience: visible recovery, honest wording, minimum age
+- Branch: feature/embed-resilience (pull request 59)
+- Tasks: a visible line when a form reconnects by itself (starter and osf.js host); "could not confirm" wording
+  when a submit request got no valid reply; `min_seconds` in the token reply; default embed code for allow_nojs
+  with Turnstile; `updateForm` requires `contactEmail`; limits starter 8 KB (8,018 bytes), osf.js 26 KB
+  (25,573); README, manual test page, rulings in CONTEXT.md, QUESTIONS.md 1, 2 and 5 resolved.
+- Test results: PHPUnit 1135 tests OK. `tests/browser/embed-resilience.mjs`: 65 checks in Firefox 153 and
+  Chromium 151, all passing. Screenshots in `_to-delete/embed-states/` (D-F are the reconnected states).
+- Deviations: `updateForm` also requires `allowNojs`, as PHP allows no default before a required argument. The
+  unconfirmed wording outlasts later failed retries (QUESTIONS.md, embed resilience 10). `attach` passes a second
+  argument, `fail(code, sent)`, which older starters ignore. No new dependencies; no version bump.

@@ -8,7 +8,7 @@ install serves many websites. End-to-end and release-ready as **v0.5.4**: a v1 A
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. **Not released yet (after 0.5.4):** forms survive a
-blocked or broken connection (see The embed). Suite: **1132 tests**, plus 47 browser checks each in
+blocked or broken connection (see The embed). Suite: **1135 tests**, plus 65 browser checks each in
 Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
@@ -51,17 +51,25 @@ Firefox and Chromium. CI runs the tests + a package build/verify on every PR/pus
 Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-POST decisions:
 - **A form never takes the visitor to the openSendForm address, unless allow_nojs is on.**
 - **Assume nothing about the host, domain, IP or security software;** never hardcode an installation address.
-- `MIN_SUBMIT_SECONDS` and the server pipeline do not change.
+- `MIN_SUBMIT_SECONDS` and the server pipeline do not change. No message id will be added.
+- **Visible recovery:** a form that reconnects by itself after a failure the visitor saw swaps the panel for a
+  line by the button ("Connected again. ..." after a send, else "This form is working again."), announced once,
+  gone on the next submit or failure. No line when the visitor's own action reconnects and sends.
+- **Honest wording:** a submit request without a valid openSendForm reply reads "We could not confirm that your
+  message was sent". It stays so until a success. No request started, and maintenance: "has not been sent".
+- **Minimum age:** the token reply has `min_seconds`; osf.js waits max(4, min_seconds + 1) s, 4 if invalid.
+- **allow_nojs with Turnstile** generates the default code, so toggling Turnstile then changes the embed code.
 
 - `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
-  starter `templates/embed/starter.js` (limit 7 KB, now 7,155 bytes). The README and `tests/embed-manual.html`
+  starter `templates/embed/starter.js` (limit 8 KB, now 8,018 bytes). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - The starter loads `osf.js` (within one screen height, or on first use; `data-osf-load="focus"` waits for
-  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 24 KB.
+  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 26 KB (now 25,573 bytes).
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
-  customers' websites for years, so a new `osf.js` must work with every old one.
+  customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
+  starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
 - The token request is the probe: 8 s for `osf.js`, 8 s for token + Turnstile widget. Submit: 30 s.
-- Only `{"ok":true}` is success. A token is at least 4 s old before a submit. Automatic retries only reconnect;
+- Only `{"ok":true}` is success. Automatic retries only reconnect;
   a message is sent only after a visitor's action.
 - Codes: `script_failed`, `token_failed`, `turnstile_failed_to_load`, `maintenance`, `network_error`,
   `turnstile_incomplete`. `osf:ready` when connected. `openSendForm.init()` for later forms.

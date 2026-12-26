@@ -233,13 +233,13 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
         <p class="osf-copy">
             <button type="button" class="secondary outline" data-copy="<?= h($snippet) ?>" data-copied-form="embed-copied"><?= icon('copy') ?> Copy embed code</button>
         </p>
-        <pre><code><?= h($snippet) ?></code></pre>
         <form id="embed-copied" method="post" action="/admin/forms/<?= (int) $formId ?>/embed/copied">
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
             <input type="hidden" name="fingerprint" value="<?= h($embedFingerprint) ?>">
             <button type="submit" class="secondary osf-btn-sm">I have copied it</button>
             <small>For when you select the code by hand. openSendForm then tells you when it changes.</small>
         </form>
+        <pre><code><?= h($snippet) ?></code></pre>
         <small>Theme it with CSS variables (<code>--osf-accent</code>,
             <code>--osf-error</code>, <code>--osf-radius</code>, …) and listen for
             <code>osf:ready</code> / <code>osf:success</code> / <code>osf:error</code> events. See the

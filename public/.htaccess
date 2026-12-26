@@ -31,7 +31,7 @@
 # automatically on hosts without mod_deflate.
 <IfModule mod_deflate.c>
     AddOutputFilterByType DEFLATE text/html text/plain text/css \
-        application/javascript application/json image/svg+xml
+        application/javascript text/javascript application/json image/svg+xml
 </IfModule>
 
 # --- Caching for static assets --------------------------------------------

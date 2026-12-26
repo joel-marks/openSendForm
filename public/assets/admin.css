@@ -783,6 +783,9 @@ section > h1:first-child { margin-top: 0; }
         background: var(--osf-bg-raised);
     }
 
+    /* The forms table's column widths are for the table, not for the cards. */
+    .osf-table--forms td:nth-child(n) { width: 100%; }
+
     .osf-table td {
         display: flex;
         justify-content: space-between;
@@ -1039,7 +1042,7 @@ input[type="checkbox"].osf-switch:focus-visible {
     flex-wrap: wrap;
 }
 
-.osf-copy code { font-size: 0.85rem; }
+.osf-copy code { font-size: 0.85rem; min-width: 0; overflow-wrap: anywhere; }
 
 /* Compact utility button variant: sits directly beside the value it acts on
    (a copy target, a DNS record) rather than in an action group. */

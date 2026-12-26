@@ -1377,9 +1377,28 @@ async function screenshots(folder) {
       }
     }
   }
-  await Promise.all(jobs.map((job) => job()));
+  // G: the Turnstile row (stacked on a phone), H: a panel below it, I: confetti part way through.
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [device, viewport] of [['desktop', { width: 1000, height: 640 }], ['phone', { width: 360, height: 700 }]]) {
+      for (const state of ['G', 'H', 'I']) {
+        jobs.push(async () => {
+          const t = await open(b, `<h1>Contact us</h1>${state === 'I' ? party.code : contact.code}`, {
+            head: `${head}<style>:root{--osf-accent:#b5452c;--osf-surface:light-dark(#fff,#2a2825);--osf-overlay-bg:light-dark(#fbfaf7eb,#1b1a18eb)}form [type=submit]{background:#b5452c;color:#fff;border:0;border-radius:8px}</style>`,
+            context: { viewport, colorScheme, deviceScaleFactor: 2 }, turnstile: state === 'I' ? 'party' : true, fault: state === 'H' ? { submit: html(200) } : {},
+          });
+          await connected(t);
+          await fill(t.page, 'Hello, do you have this lamp in green?');
+          if (state === 'H') { await button(t.page).click(); await panel(t.page).waitFor(); }
+          if (state === 'I') { await button(t.page).click(); await t.page.locator('.osf-confetti').waitFor({ timeout: 12000 }); await t.page.waitForTimeout(250); }
+          await t.page.screenshot({ path: join(folder, `${state}-${colorScheme}-${device}.png`), fullPage: state !== 'I' });
+          await t.context.close();
+        });
+      }
+    }
+  }
+  for (let running = jobs.splice(0, 6); running.length; running = jobs.splice(0, 6)) await Promise.all(running.map((job) => job()));
   await b.close();
-  console.log(`${jobs.length} screenshots in ${folder}`);
+  console.log(`Screenshots are in ${folder}`);
 }
 
 // --- Runner -------------------------------------------------------------------------

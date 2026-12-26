@@ -154,7 +154,8 @@ final class Routes
 
         $token = $tokens->issue($form['form_key']);
 
-        $extra = ['token' => $token];
+        // min_seconds tells the embed how long to wait before it sends.
+        $extra = ['token' => $token, 'min_seconds' => $tokens->minAgeSeconds()];
 
         // Advertise the public sitekey when (and only when) this form has
         // Turnstile enabled, so the embed JS can render the widget. The

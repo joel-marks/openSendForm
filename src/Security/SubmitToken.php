@@ -43,6 +43,14 @@ final class SubmitToken
     }
 
     /**
+     * How old a token must be before a submission with it is accepted.
+     */
+    public function minAgeSeconds(): int
+    {
+        return $this->minAgeSeconds;
+    }
+
+    /**
      * Issue a fresh token for a form, stamped with the current time.
      */
     public function issue(string $formKey): string

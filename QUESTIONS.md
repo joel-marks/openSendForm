@@ -802,8 +802,9 @@ Found by installing the release zip and causing each failure. The app was not ch
 
 ## Embed polish (feature/embed-polish, 2026-12-26) - non-blocking
 
-1. **Saving a form now stays on its edit page** instead of going to the list, because the notices and the embed
-   code are there. Agreed?
+1. **APPROVED (2026-12-26).** **Saving a form now stays on its edit page** instead of going to the list, because the notices and the embed
+   code are there.
+   *Ruling:* saving a form stays on its edit page.
 2. **Warnings follow the real effect.** With Turnstile on, changing *Allow submissions without JavaScript* does not
    change the code, so no warning appears although the setting is marked. Going back to the settings of the last
    copied code reads "has not changed".

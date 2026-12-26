@@ -26,21 +26,21 @@ final class FormRepositoryTest extends TestCase
         $id = $repo->createForm('A', 'a@example.com', ['https://example.com'])['id'];
         self::assertNull($repo->findById($id)['contact_email']);
 
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, ' hi@example.com ');
+        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, ' hi@example.com ', false);
         self::assertSame('hi@example.com', $repo->findById($id)['contact_email']);
 
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, '');
+        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, '', false);
         self::assertNull($repo->findById($id)['contact_email']);
     }
 
     /** A default would let a caller that forgets it erase a saved address. */
-    public function testUpdateFormCannotBeCalledWithoutTheContactEmail(): void
+    public function testUpdateFormCannotBeCalledWithoutTheContactEmailOrConfetti(): void
     {
         $parameters = (new \ReflectionMethod(FormRepository::class, 'updateForm'))->getParameters();
-        $last = end($parameters);
+        $names = array_map(static fn (\ReflectionParameter $p): string => $p->getName(), $parameters);
 
-        self::assertSame('contactEmail', $last->getName());
-        self::assertFalse($last->isOptional());
+        self::assertSame(['contactEmail', 'confetti'], array_slice($names, -2));
+        self::assertFalse(end($parameters)->isOptional());
     }
 
     /** @dataProvider unusableContacts */

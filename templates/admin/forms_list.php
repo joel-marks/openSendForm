@@ -5,6 +5,7 @@ use function OpenSendForm\Admin\icon;
 /**
  * @var array<int, array<string, mixed>> $forms
  * @var array<int, string> $turnstileFaults Forms whose Turnstile cannot work, by id.
+ * @var array<int, bool> $embedChanged Whether the website needs new embed code, by id.
  * @var string $csrf
  */
 ?>
@@ -35,7 +36,14 @@ use function OpenSendForm\Admin\icon;
                     && ($form['turnstile_secret'] ?? null) !== null;
                 ?>
                 <tr>
-                    <td data-label="Name"><a href="/admin/forms/<?= h((string) $id) ?>/edit"><?= h((string) $form['name']) ?></a></td>
+                    <td data-label="Name">
+                        <div>
+                            <a href="/admin/forms/<?= h((string) $id) ?>/edit"><?= h((string) $form['name']) ?></a>
+                            <?php if ($embedChanged[$id] ?? false): ?>
+                                <span class="osf-badge osf-badge--warn osf-badge--wrap">embed code changed</span>
+                            <?php endif; ?>
+                        </div>
+                    </td>
                     <td data-label="Key">
                         <span class="osf-copy">
                             <code><?= h((string) $form['form_key']) ?></code>

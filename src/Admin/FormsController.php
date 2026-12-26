@@ -7,6 +7,7 @@ namespace OpenSendForm\Admin;
 use InvalidArgumentException;
 use OpenSendForm\Auth\Csrf;
 use OpenSendForm\Embed\EmbedCode;
+use OpenSendForm\Embed\EmbedStatus;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Turnstile\TurnstileFaults;
@@ -35,6 +36,7 @@ final class FormsController
         ResponseInterface $response
     ): ResponseInterface {
         $forms = self::forms($c)->listForms();
+        $installUrl = self::installUrl($request);
 
         return AdminView::renderPage($c, $response, 'forms_list', [
             'title' => 'Forms',
@@ -43,6 +45,10 @@ final class FormsController
                 static fn (array $form): ?string => self::turnstileFault($c, $form),
                 array_column($forms, null, 'id')
             )),
+            'embedChanged' => array_map(
+                static fn (array $form): bool => EmbedStatus::of($form, $installUrl)->notice === EmbedStatus::CHANGED,
+                array_column($forms, null, 'id')
+            ),
         ], 'forms');
     }
 
@@ -80,7 +86,8 @@ final class FormsController
                 $input['retentionDays'],
                 $input['isActive'],
                 $input['allowNojs'],
-                $input['contact']
+                $input['contact'],
+                $input['confetti']
             );
             self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
@@ -113,9 +120,7 @@ final class FormsController
             return self::redirect($response, '/admin/forms');
         }
 
-        $vars = self::formVars($c, $form);
-        $vars['installUrl'] = self::installUrl($request);
-        $vars['snippet'] = self::snippet($form, $vars['installUrl']);
+        $vars = self::formVars($c, $form) + self::embedVars($form, self::installUrl($request));
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms');
     }
@@ -155,19 +160,108 @@ final class FormsController
                 $input['retentionDays'],
                 $input['isActive'],
                 $input['allowNojs'],
-                $input['contact']
+                $input['contact'],
+                $input['confetti']
             );
             self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
             return self::renderInvalid($c, $request, $response, $form, $data, $e->getMessage(), 422);
         }
 
-        self::flash($c)->success('Form "' . $input['name'] . '" updated.');
+        $saved = self::forms($c)->findById((int) $form['id']) ?? $form;
+        $settings = EmbedCode::settings($saved);
+        // Going back to the settings on the website is no change for the website.
+        if ($settings === EmbedCode::settings($form) || EmbedStatus::copiedSettings($saved) === $settings) {
+            self::flash($c)->success('Saved. Your website code has not changed.');
+        } else {
+            self::flash($c)->add(
+                'success',
+                'Saved. Your website code has changed. Copy it again and update your website.',
+                ['href' => '/admin/forms/' . (int) $form['id'] . '/edit#embed', 'text' => 'Go to the embed code']
+            );
+        }
         if (!$checked) {
             self::flash($c)->info(TurnstileKeys::NOT_CHECKED);
         }
 
-        return self::redirect($response, '/admin/forms');
+        return self::redirect($response, '/admin/forms/' . (int) $form['id'] . '/edit');
+    }
+
+    // --- Embed code: what the website has ---------------------------------
+
+    /**
+     * Remember that the shown embed code was copied: sent by admin.js after a
+     * press of Copy, or by the "I have copied it" button. The fingerprint says
+     * which code the page showed; if it is not the current one any more, nothing
+     * is recorded.
+     */
+    public static function embedCopied(
+        ContainerInterface $c,
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        array $args
+    ): ResponseInterface {
+        return self::embedAction($c, $request, $response, $args, static function (array $form, array $data) use ($c, $request): ?string {
+            $record = EmbedStatus::recordFor($form, self::installUrl($request), (string) ($data['fingerprint'] ?? ''));
+            if ($record === null) {
+                return 'The embed code has changed since you opened this page. Please copy it again.';
+            }
+            self::forms($c)->setEmbedCopied((int) $form['id'], $record);
+
+            return null;
+        }, 'Noted. This page will tell you when the embed code changes.');
+    }
+
+    public static function embedDismiss(
+        ContainerInterface $c,
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        array $args
+    ): ResponseInterface {
+        return self::embedAction($c, $request, $response, $args, static function (array $form) use ($c): ?string {
+            self::forms($c)->dismissEmbedNotice((int) $form['id']);
+
+            return null;
+        });
+    }
+
+    /**
+     * Check the token and the form, run the action, and answer: a status code
+     * for admin.js, a redirect with a message for a normal form post.
+     *
+     * @param array<string, string> $args
+     * @param callable(array<string, mixed>, array<string, mixed>): ?string $action Returns an error, or null.
+     */
+    private static function embedAction(
+        ContainerInterface $c,
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        array $args,
+        callable $action,
+        string $done = ''
+    ): ResponseInterface {
+        $data = self::formData($request);
+        $form = self::forms($c)->findById((int) ($args['id'] ?? 0));
+        $status = 204;
+        if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
+            [$status, $error] = [400, 'Your session expired. Please try again.'];
+        } elseif ($form === null) {
+            [$status, $error] = [404, 'That form no longer exists.'];
+        } else {
+            $error = $action($form, $data);
+            $status = $error === null ? 204 : 409;
+        }
+
+        if (str_contains($request->getHeaderLine('Accept'), 'application/json')) {
+            return $response->withStatus($status);
+        }
+        if ($error !== null) {
+            self::flash($c)->error($error);
+        } elseif ($done !== '') {
+            self::flash($c)->success($done);
+        }
+
+        return self::redirect($response, $form === null ? '/admin/forms' : '/admin/forms/' . (int) $form['id'] . '/edit');
     }
 
     // --- Enable / disable -------------------------------------------------
@@ -314,7 +408,7 @@ final class FormsController
      * @param array<string, mixed> $data
      * @return array{name: string, recipient: string, origins: array<int, string>,
      *               storeContent: bool, retentionDays: int, isActive: bool,
-     *               allowNojs: bool, contact: string, tsSitekey: string, tsSecret: string}
+     *               allowNojs: bool, contact: string, confetti: bool, tsSitekey: string, tsSecret: string}
      */
     private static function readInput(array $data): array
     {
@@ -327,6 +421,7 @@ final class FormsController
             'isActive'      => isset($data['is_active']),
             'allowNojs'     => isset($data['allow_nojs']),
             'contact'       => (string) ($data['contact_email'] ?? ''),
+            'confetti'      => isset($data['confetti']),
             'tsSitekey'     => (string) ($data['turnstile_sitekey'] ?? ''),
             'tsSecret'      => (string) ($data['turnstile_secret'] ?? ''),
         ];
@@ -401,6 +496,7 @@ final class FormsController
             'isActive'          => true,
             'allowNojs'         => false,
             'contact'           => '',
+            'confetti'          => false,
             'turnstileSitekey'  => '',
             'turnstileSecretSet' => false,
             'error'             => '',
@@ -426,6 +522,7 @@ final class FormsController
             'isActive'          => (int) $form['is_active'] === 1,
             'allowNojs'         => (int) $form['allow_nojs'] === 1,
             'contact'           => (string) $form['contact_email'],
+            'confetti'          => $form['confetti'] === 1,
             'turnstileSitekey'  => (string) ($form['turnstile_sitekey'] ?? ''),
             'turnstileSecretSet' => ($form['turnstile_secret'] ?? null) !== null,
             'turnstileFault'    => self::turnstileFault($c, $form),
@@ -462,15 +559,16 @@ final class FormsController
             'isActive'           => isset($data['is_active']),
             'allowNojs'          => isset($data['allow_nojs']),
             'contact'            => (string) ($data['contact_email'] ?? ''),
+            'confetti'           => isset($data['confetti']),
             'turnstileSitekey'   => (string) ($data['turnstile_sitekey'] ?? ''),
             // Never echo the secret; keep the existing set/not-set state.
             'turnstileSecretSet' => $form !== null && ($form['turnstile_secret'] ?? null) !== null,
             'turnstileFault'     => $form === null ? null : self::turnstileFault($c, $form),
             'error'              => $message,
-            // The embed panel only renders for an existing form (it needs a key).
-            'installUrl'         => self::installUrl($request),
-            'snippet'            => $form === null ? '' : self::snippet($form, self::installUrl($request)),
         ];
+        // The embed panel only renders for an existing form (it needs a key).
+        $installUrl = self::installUrl($request);
+        $vars += $form === null ? ['installUrl' => $installUrl] : self::embedVars($form, $installUrl);
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms', $status);
     }
@@ -500,13 +598,26 @@ final class FormsController
     }
 
     /**
-     * The embed code for a saved form, as saved; empty without a known address.
+     * The embed code for a saved form, as saved, and what is known about the
+     * code on the website. The code is empty without a known address.
      *
      * @param array<string, mixed> $form
+     * @return array<string, mixed>
      */
-    private static function snippet(array $form, string $installUrl): string
+    private static function embedVars(array $form, string $installUrl): array
     {
-        return $installUrl === '' ? '' : EmbedCode::forForm($form, $installUrl);
+        return [
+            'installUrl'  => $installUrl,
+            'snippet'     => $installUrl === '' ? '' : EmbedCode::forForm($form, $installUrl),
+            'embedFingerprint' => $installUrl === '' ? '' : EmbedStatus::fingerprint($form, $installUrl),
+            'embedStatus' => EmbedStatus::of($form, $installUrl),
+            // As saved, for admin.js to compare with what is being typed.
+            'savedForm'   => [
+                'contact'   => (string) $form['contact_email'],
+                'nojs'      => $form['allow_nojs'] === 1,
+                'turnstile' => $form['turnstile_sitekey'] !== null && $form['turnstile_secret'] !== null,
+            ],
+        ];
     }
 
     /**

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Embed;
 
-use OpenSendForm\Version;
 use RuntimeException;
 
 /**
@@ -16,43 +15,50 @@ use RuntimeException;
  * submissions without JavaScript keeps its action and a working button, and is
  * marked with data-osf-nojs - unless it uses Turnstile, which cannot work
  * without JavaScript, so it gets the default code.
+ *
+ * The code changes only with the form's settings (see settings()), the address,
+ * or a new starter. It does not contain the app's version.
  */
 final class EmbedCode
 {
+    /** The number in data-osf-embed. Raise it only when the format changes. */
+    public const FORMAT = 1;
+
+    /**
+     * The form settings that the embed code depends on, as they affect it.
+     *
+     * @param array<string, mixed> $form A hydrated form (see FormRepository).
+     * @return array{contact: string, nojs: bool}
+     */
+    public static function settings(array $form): array
+    {
+        $turnstile = (string) ($form['turnstile_sitekey'] ?? '') !== ''
+            && (string) ($form['turnstile_secret'] ?? '') !== '';
+
+        return [
+            'contact' => (string) ($form['contact_email'] ?? ''),
+            'nojs'    => (int) ($form['allow_nojs'] ?? 0) === 1 && !$turnstile,
+        ];
+    }
+
     /**
      * @param array<string, mixed> $form    A hydrated form (see FormRepository).
      * @param string               $baseUrl The installation's address.
      */
     public static function forForm(array $form, string $baseUrl): string
     {
-        $turnstile = (string) ($form['turnstile_sitekey'] ?? '') !== ''
-            && (string) ($form['turnstile_secret'] ?? '') !== '';
+        $settings = self::settings($form);
 
-        return self::build(
-            $baseUrl,
-            (string) $form['form_key'],
-            (string) ($form['contact_email'] ?? ''),
-            (int) ($form['allow_nojs'] ?? 0) === 1 && !$turnstile
-        );
+        return self::build($baseUrl, (string) $form['form_key'], $settings['contact'], $settings['nojs']);
     }
 
     public static function build(
         string $baseUrl,
         string $formKey,
         string $contactEmail = '',
-        bool $allowNojs = false,
-        string $version = Version::STRING
+        bool $allowNojs = false
     ): string {
-        $base = rtrim($baseUrl, '/');
-        $native = $allowNojs
-            ? ' action="' . self::esc($base . '/v1/form/' . $formKey . '/submit') . '" method="post" data-osf-nojs' . "\n     "
-            : '';
-        $contact = $contactEmail === '' ? '' : "\n      data-osf-contact=\"" . self::esc($contactEmail) . '"';
-        $note = $allowNojs ? '' : "  <p data-osf-note>This form needs JavaScript.</p>\n";
-        $off = $allowNojs ? '' : ' disabled';
-
-        return '<form' . $native . ' data-osf-key="' . self::esc($formKey) . '" data-osf-url="' . self::esc($base) . '"'
-            . ' data-osf-v="' . self::esc($version) . '"' . $contact . ">\n"
+        return self::formTag($baseUrl, $formKey, $contactEmail, $allowNojs) . "\n"
             . "  <label>Your email\n"
             . "    <input type=\"email\" name=\"email\" required>\n"
             . "  </label>\n"
@@ -60,10 +66,36 @@ final class EmbedCode
             . "    <textarea name=\"message\" required></textarea>\n"
             . "  </label>\n"
             . "  <input type=\"text\" name=\"_osf_hp\" style=\"display:none\" aria-hidden=\"true\" tabindex=\"-1\" autocomplete=\"off\">\n"
-            . $note
-            . "  <button type=\"submit\"{$off}>Send</button>\n"
+            . ($allowNojs ? '' : '  ' . self::NOTE . "\n")
+            . '  ' . self::button($allowNojs) . "\n"
             . "</form>\n"
-            . "<script>\n" . self::starter() . "</script>\n";
+            . self::script() . "\n";
+    }
+
+    /** The line for visitors without JavaScript. */
+    public const NOTE = '<p data-osf-note>This form needs JavaScript.</p>';
+
+    /** The opening form tag. */
+    public static function formTag(string $baseUrl, string $formKey, string $contactEmail, bool $allowNojs): string
+    {
+        $base = rtrim($baseUrl, '/');
+        $native = $allowNojs
+            ? ' action="' . self::esc($base . '/v1/form/' . $formKey . '/submit') . '" method="post" data-osf-nojs' . "\n     "
+            : '';
+        $contact = $contactEmail === '' ? '' : "\n      data-osf-contact=\"" . self::esc($contactEmail) . '"';
+
+        return '<form' . $native . ' data-osf-key="' . self::esc($formKey) . '" data-osf-url="' . self::esc($base) . '"'
+            . ' data-osf-embed="' . self::FORMAT . '"' . $contact . '>';
+    }
+
+    public static function button(bool $allowNojs): string
+    {
+        return '<button type="submit"' . ($allowNojs ? '' : ' disabled') . '>Send</button>';
+    }
+
+    public static function script(): string
+    {
+        return "<script>\n" . self::starter() . '</script>';
     }
 
     public static function starter(): string

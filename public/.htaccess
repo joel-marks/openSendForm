@@ -9,6 +9,11 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Embed code from before 0.6.0 loads osf.js with ?v=<version>. See the caching
+    # rules for the embed scripts below.
+    RewriteCond %{QUERY_STRING} (^|&)v=
+    RewriteRule ^embed/[a-z]+\.js$ - [E=OSF_VERSIONED:1]
+
     # The front controller itself needs no rewriting.
     RewriteRule ^index\.php$ - [L]
 
@@ -26,12 +31,12 @@
 # automatically on hosts without mod_deflate.
 <IfModule mod_deflate.c>
     AddOutputFilterByType DEFLATE text/html text/plain text/css \
-        application/javascript application/json image/svg+xml
+        application/javascript text/javascript application/json image/svg+xml
 </IfModule>
 
 # --- Caching for static assets --------------------------------------------
-# Tell browsers to cache CSS/JS/images for a month. The embed script and admin
-# assets are versioned by the app, so a long cache is safe and speeds up repeat
+# Tell browsers to cache CSS/JS/images for a month. The admin assets have the
+# app's version in their address, so a long cache is safe and speeds up repeat
 # visits. HTML is never cached here so admin pages always reload fresh.
 <IfModule mod_expires.c>
     ExpiresActive On
@@ -41,6 +46,26 @@
     ExpiresByType image/png "access plus 1 month"
     ExpiresByType image/x-icon "access plus 1 month"
 </IfModule>
+
+# --- Caching for the embed scripts ----------------------------------------
+# Websites load these from an address that never changes, so browsers check for a
+# new version after an hour. The ETag makes that check a short "not modified"
+# answer. An address with ?v= is new for each version and is cached for a year.
+<FilesMatch "^(osf|confetti)\.js$">
+    FileETag MTime Size
+    <IfModule mod_expires.c>
+        ExpiresByType application/javascript "access plus 1 hour"
+        ExpiresByType text/javascript "access plus 1 hour"
+    </IfModule>
+    <IfModule mod_headers.c>
+        Header set Cache-Control "public, max-age=3600"
+        Header set Cache-Control "public, max-age=31536000, immutable" env=OSF_VERSIONED
+        Header unset Expires
+        # Compression adds "-gzip" to the ETag, which Apache then does not
+        # recognise when the browser sends it back.
+        RequestHeader edit "If-None-Match" "-gzip\"" "\""
+    </IfModule>
+</FilesMatch>
 
 # --- Security niceties -----------------------------------------------------
 # Never serve the directory listing if index.php is missing for some reason.

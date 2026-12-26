@@ -124,8 +124,16 @@ Do not use these settings on your hosting. Your forms would accept messages, but
 
 ## Troubleshooting
 
-**"Could not reach the server. Please check your connection and try again."**
-Often the origin is not in the list. The browser then hides the real answer from the page. Open the developer tools, look at the **Network** tab and find the request that ends in `/submit`. If the response says `origin_not_allowed`, compare your address bar with the form's allowed origins.
+**"This form is not available right now", or "This form cannot send right now"**
+The form could not connect. On local addresses the message goes on: "This form is not connected. Add http://localhost:5173 to Allowed origins in openSendForm." Add exactly that address to the form, then press **Try again**.
+
+If the address is already in the list, open the developer tools, look at the **Network** tab and find the request that ends in `/token`. The console has a line that starts with `openSendForm:` and names the problem.
+
+**"We could not confirm that your message was sent"**
+The message left, but no answer came back. Check **Submissions** before you send it again.
+
+**"This form needs JavaScript."**
+The script part of the embed code is missing or blocked. Paste the whole code again.
 
 **"Origin is not allowed for this form."**
 The same problem. Check the port, and `localhost` against `127.0.0.1`.
@@ -134,7 +142,6 @@ The same problem. Check the port, and `localhost` against `127.0.0.1`.
 Remove the page name. Use `http://localhost:5173`, not `http://localhost:5173/contact`.
 
 **It says "Message sent", but no email arrives.**
-- You may have sent the form within three seconds of loading the page. openSendForm treats that as a bot and drops the message without saying so. Wait a moment and try again.
 - Look under **Submissions** in the admin panel. If the message is listed there, check your settings under **Email > Settings**.
 
 **"The email domain cannot receive mail."**

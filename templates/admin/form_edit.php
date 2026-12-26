@@ -130,8 +130,9 @@ $snippet = $snippet ?? '';
                 button does nothing without it. On, visitors without JavaScript will
                 be taken to the openSendForm address<?= $installUrl === '' ? '' : ' (' . h($installUrl) . ')' ?>
                 when they send the form, and there is less spam protection. A form
-                with Turnstile cannot be sent without JavaScript either way. After
-                changing this, copy the embed code again.
+                with Turnstile cannot be sent without JavaScript either way, so it
+                gets the default embed code: turning Turnstile on or off then changes
+                the embed code. After changing either, copy the embed code again.
             </small>
         </div>
     </fieldset>
@@ -187,7 +188,8 @@ $snippet = $snippet ?? '';
             <?php if ($turnstileSitekey !== '' && $turnstileSecretSet): ?>
                 visitors cannot send this form, because Turnstile needs JavaScript.
                 <em>Allow submissions without JavaScript</em> has no effect while
-                Turnstile is on.
+                Turnstile is on, and this is the default embed code. Turning
+                Turnstile off changes it, so copy it again then.
             <?php elseif (!$allowNojs): ?>
                 visitors cannot send this form: it says that it needs JavaScript,
                 and its button is off. To accept their messages,

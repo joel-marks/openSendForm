@@ -14,7 +14,8 @@ use RuntimeException;
  * The form has no action, so it can never take a visitor away from the website,
  * and its button is off until the starter turns it on. A form that allows
  * submissions without JavaScript keeps its action and a working button, and is
- * marked with data-osf-nojs.
+ * marked with data-osf-nojs - unless it uses Turnstile, which cannot work
+ * without JavaScript, so it gets the default code.
  */
 final class EmbedCode
 {
@@ -24,11 +25,14 @@ final class EmbedCode
      */
     public static function forForm(array $form, string $baseUrl): string
     {
+        $turnstile = (string) ($form['turnstile_sitekey'] ?? '') !== ''
+            && (string) ($form['turnstile_secret'] ?? '') !== '';
+
         return self::build(
             $baseUrl,
             (string) $form['form_key'],
             (string) ($form['contact_email'] ?? ''),
-            (int) ($form['allow_nojs'] ?? 0) === 1
+            (int) ($form['allow_nojs'] ?? 0) === 1 && !$turnstile
         );
     }
 

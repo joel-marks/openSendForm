@@ -134,6 +134,29 @@ final class EmbedPanelTest extends TestCase
         }
     }
 
+    public function testTurnstileOnGivesTheDefaultCodeEvenWhenAllowedWithoutJavaScript(): void
+    {
+        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], false, 30, true, true);
+        $this->forms->setTurnstile((int) $form['id'], 'site', 'secret');
+        $this->login();
+
+        $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
+        $code = (string) strstr($body, 'id="embed"');
+
+        self::assertStringNotContainsString('action=&quot;', $code);
+        self::assertStringNotContainsString('data-osf-nojs', (string) strstr($code, '&lt;/form&gt;', true));
+        self::assertStringContainsString('&lt;button type=&quot;submit&quot; disabled&gt;', $code);
+        self::assertStringContainsString('This form needs JavaScript.', $code);
+        self::assertStringContainsString(
+            'turning Turnstile on or off then changes the embed code',
+            (string) preg_replace('/\s+/', ' ', $body)
+        );
+
+        $this->forms->setTurnstile((int) $form['id'], null, null);
+        $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
+        self::assertStringContainsString('method=&quot;post&quot; data-osf-nojs', $body);
+    }
+
     public function testTheContactEmailIsSavedCheckedAndPutInTheEmbedCode(): void
     {
         $this->login();

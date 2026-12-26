@@ -1,14 +1,14 @@
 # openSendForm — current state
 
-Last updated: 2026-12-26 (feature/embed-polish, Claude Code)
+Last updated: 2026-12-26 (after the v0.6.0 release, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end and release-ready as **v0.6.0**: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, current release **v0.6.0**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **0.6.0 is released by pushing its tag after the merge;** every website
-then needs the new embed code once. Suite: **1157 tests**, plus 94 embed and 10 admin browser checks each in
+with rollback, and zero-noise monitoring. **0.6.0 was released on 2026-12-26** (pull request 60); every website
+needs the new embed code once. Suite: **1157 tests**, plus 94 embed and 10 admin browser checks each in
 Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
@@ -189,7 +189,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## Packaging
 `bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.6.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
-1.5 MB** (verified; now about 943,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
+1.5 MB** (verified; now about 970,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
 installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app never loads.
 
 ## Known gaps / not built (by design)

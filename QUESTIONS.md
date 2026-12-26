@@ -816,5 +816,7 @@ Found by installing the release zip and causing each failure. The app was not ch
 6. **Copying separate parts** is recorded once all parts were copied, or with "I have copied it".
 7. **A form from before 0.6.0 whose notice was dismissed** has no record, so a later change shows only the
    message after saving, not the lasting notice.
-8. **Release notes** come from `.github/release-notes/<tag>.md`, a small addition to release.yml that first runs
+8. **Old embed code (without a starter) on a slow connection:** osf.js now waits until a pressed button is released
+   before it wraps the form, for both kinds of code.
+9. **Release notes** come from `.github/release-notes/<tag>.md`, a small addition to release.yml that first runs
    with the v0.6.0 tag.

@@ -8,7 +8,7 @@ install serves many websites. End-to-end and release-ready as **v0.6.0**: a v1 A
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. **0.6.0 is released by pushing its tag after the merge;** every website
-then needs the new embed code once. Suite: **1157 tests**, plus 93 embed and 10 admin browser checks each in
+then needs the new embed code once. Suite: **1157 tests**, plus 94 embed and 10 admin browser checks each in
 Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
@@ -65,7 +65,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   starter `templates/embed/starter.js` (limit 8 KB, now 8,006 bytes). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - The starter loads `osf.js` (within one screen height, or on first use; `data-osf-load="focus"` waits for
-  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 28 KB (now 28,535 bytes).
+  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 28 KB (now 28,596 bytes).
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
   customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
   starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
@@ -80,6 +80,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **The embed code has no app version.** `data-osf-embed="1"` is the format (`EmbedCode::FORMAT`); raise it only when
   the format changes. `/embed/*.js`: one hour and an ETag, one year with `?v=` (old code). The rules are in
   `public/.htaccess` and, for the fallback and dev, `Routes::embedScript`.
+- osf.js never moves the form or the button while the button is pressed (`released()`): the click would be lost.
 - **Turnstile row:** osf.js moves the button into `.osf-row` with the widget and reserves the widget's space at the
   token reply. Flex wrapping stacks them by the form's width. Starters put panels after the button, inside the
   row; osf.js's CSS gives them their own line. Below 300px the compact widget is used. `data-osf-layout="none"` opts out.

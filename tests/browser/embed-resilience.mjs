@@ -121,10 +121,10 @@ const TURNSTILE = `window.turnstile = {
  * @param fault  { script, token, submit }: a handler for that request, or null to let it through.
  * @param fast   true: the timeouts of 8 s and 30 s end after 2 s. { retry }: the waits between retries, in ms.
  */
-async function open(browser, body, { fault = {}, fast = false, head = '', url = `${SITE}/`, context: extra = {}, init, turnstile, local = LOCAL, go = true, html: page_ = null } = {}) {
+async function open(browser, body, { fault = {}, fast = false, head = '', url = `${SITE}/`, context: extra = {}, init, turnstile, local = LOCAL, go = true, quirks = false, html: page_ = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, ...extra });
   const page = await context.newPage();
-  const t = { page, context, fault, requests: [], warnings: [], navigations: 0, body: page_ ?? `${body}` };
+  const t = { page, context, fault, quirks, requests: [], warnings: [], navigations: 0, body: page_ ?? `${body}` };
   page.on('console', (m) => { if (m.type() === 'warning' && m.text().startsWith('openSendForm')) t.warnings.push(m.text()); });
   page.on('framenavigated', (f) => { if (f === page.mainFrame()) t.navigations++; });
   t.count = (kind) => t.requests.filter((r) => r.kind === kind).length;
@@ -135,7 +135,7 @@ async function open(browser, body, { fault = {}, fast = false, head = '', url = 
     if (at.origin === new URL(url).origin && !at.pathname.startsWith('/embed/') && !at.pathname.startsWith('/v1/')) {
       return route.fulfill({
         contentType: 'text/html',
-        body: `<!DOCTYPE html><html lang="en"><head><title>Shop</title><meta name="viewport" content="width=device-width">${head}</head><body>${t.body}</body></html>`,
+        body: `${t.quirks ? '' : '<!DOCTYPE html>'}<html lang="en"><head><title>Shop</title><meta name="viewport" content="width=device-width">${head}</head><body>${t.body}</body></html>`,
       });
     }
     if (at.hostname === 'challenges.cloudflare.com') {
@@ -205,6 +205,12 @@ const unique = (name) => `msg-${name}-${process.pid}-${++serial}-end`;
 const fill = async (page, text) => {
   await page.fill('[name=email]', EMAIL);
   await page.fill('[name=message]', text);
+};
+/** A fault that waits, so that the text is there before the form fails. */
+const held = (fault) => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  return Object.assign(async (route) => { await gate; return fault(route); }, { release });
 };
 const button = (page) => page.locator('form [type=submit]');
 const panel = (page) => page.locator('.osf-panel');
@@ -783,9 +789,11 @@ for (const kind of ['script', 'token']) {
       await t.context.close();
     };
     tests[`${kind} answered with ${name}: typed, then sent`] = async (b) => {
-      const t = await open(b, focusMode(plain), { fast: true, fault: { [kind]: fault } });
+      const later = held(fault);
+      const t = await open(b, focusMode(plain), { fast: true, fault: { [kind]: later } });
       const text = unique(`${kind}-${name.replace(' ', '')}`);
       await fill(t.page, text);
+      later.release();
       await shows(t.page, TEXT.early, ['Try again', 'Copy message']);
       await button(t.page).click();
       await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
@@ -835,9 +843,11 @@ const FORMS = {
 for (const [kind, form] of Object.entries(FORMS)) {
   /** A form that could not connect, with something typed. */
   const unconnected = async (b, name) => {
-    const t = await open(b, form.code(), { fault: { token: html(200) } });
+    const later = held(html(200));
+    const t = await open(b, form.code(), { fault: { token: later } });
     const text = unique(`${name}-${kind.replace(' ', '')}`);
     await fill(t.page, text);
+    later.release();
     return [t, text];
   };
   tests[`${kind}: back after a send that never left, says so until the next send`] = async (b) => {
@@ -929,8 +939,10 @@ Object.assign(tests, {
     await t.context.close();
   },
   async 'Try again with nothing to send: no line'(b) {
-    const t = await open(b, focusMode(plain), { fault: { token: html(200) } });
+    const later = held(html(200));
+    const t = await open(b, focusMode(plain), { fault: { token: later } });
     await fill(t.page, 'x');
+    later.release();
     await panel(t.page).waitFor();
     t.fault = {};
     await press(t.page, 'Try again');
@@ -1208,18 +1220,22 @@ Object.assign(tests, {
     equal('focus', await t.page.evaluate(() => document.activeElement.textContent), 'Send');
     await t.context.close();
 
-    const slow = await open(b, plain.code, { head: SHOP, context: at(1280), turnstile: true, fault: {
-      token: async (route) => { await new Promise((r) => setTimeout(r, 900)); return json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } })(route); },
-    } });
-    await fill(slow.page, 'x');
-    await until('a token request', () => slow.count('token') === 1);
-    await button(slow.page).hover();
-    await slow.page.mouse.down();
-    await slow.page.waitForTimeout(1500);
-    equal('not moved while pressed', await slow.page.locator('.osf-row').count(), 0);
-    await slow.page.mouse.up();
-    await sent(slow.page);
-    await slow.context.close();
+    for (const quirks of [false, true]) {
+      const later = held(json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } }));
+      const slow = await open(b, plain.code, { quirks, head: SHOP, context: at(1280), turnstile: true, fault: {
+        token: later,
+      } });
+      await fill(slow.page, 'x');
+      await until('a token request', () => slow.count('token') === 1);
+      await button(slow.page).hover();
+      await slow.page.mouse.down();
+      later.release();
+      await slow.page.waitForTimeout(1500);
+      equal('not moved while pressed', await slow.page.locator('.osf-row').count(), 0);
+      await slow.page.mouse.up();
+      await sent(slow.page);
+      await slow.context.close();
+    }
   },
   async 'Turnstile row: right after coming back from the "not available" panel'(b) {
     const t = await open(b, plain.code, { head: SHOP, context: at(1280), turnstile: true, fault: { token: html(200) } });
@@ -1230,6 +1246,26 @@ Object.assign(tests, {
     sideBySide(await layout(t.page));
     equal('normal size', await t.page.evaluate(() => window.cf.size), 'normal');
     await t.context.close();
+  },
+});
+
+Object.assign(tests, {
+  async 'a click is not lost when osf.js arrives while the button is pressed'(b) {
+    for (const quirks of [false, true]) {
+      const later = held(async (route) => route.fulfill({ response: await route.fetch({ url: `${LOCAL}/embed/osf.js` }) }));
+      const t = await open(b, plain.code, { quirks, fault: { script: later } });
+      const text = unique('pressed-early');
+      await fill(t.page, text);
+      await button(t.page).hover();
+      await t.page.mouse.down();
+      later.release();
+      await t.page.waitForTimeout(700);
+      await t.page.mouse.up();
+      await sent(t.page);
+      equal('stored once', stored(text).length, 1);
+      await t.stayed();
+      await t.context.close();
+    }
   },
 });
 
@@ -1411,10 +1447,14 @@ try {
     const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
     const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? '')).filter((_, i) => i % parts === part - 1);
     await Promise.all([firefox, chromium].map(async (engine) => {
-      const browser = await engine.launch();
+      // Many pages in one Firefox ran slow at random, and tests timed out. With a
+      // browser for each page they did not.
+      const shared = engine === firefox ? null : await engine.launch();
       const queue = [...wanted];
-      let passed = 0;
-      await Promise.all(Array.from({ length: PARALLEL }, async () => {
+      let passed = 0, version;
+      await Promise.all(Array.from({ length: Math.min(PARALLEL, wanted.length) }, async () => {
+        const browser = shared ?? await engine.launch();
+        version = browser.version();
         for (let next; (next = queue.shift());) {
           const [name, run] = next;
           let timer;
@@ -1425,9 +1465,10 @@ try {
           });
           clearTimeout(timer);
         }
+        if (!shared) await browser.close();
       }));
-      console.log(`${engine.name()} ${browser.version()}: ${passed} of ${wanted.length} passed`);
-      await browser.close();
+      console.log(`${engine.name()} ${version}: ${passed} of ${wanted.length} passed`);
+      await shared?.close();
     }));
   }
 } finally {

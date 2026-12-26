@@ -19,8 +19,7 @@
  * answered {"ok":true}. Reserved wire fields: _osf_token, _osf_hp (honeypot),
  * _osf_cf (Turnstile). See the README.
  *
- * Indentation is 2-space (not the repo's 4) to keep this shipped client asset
- * as small as possible; see HISTORY/QUESTIONS on the size budget.
+ * Indented with 2 spaces to keep it small; its size has a limit.
  */
 (function () {
   'use strict';
@@ -174,7 +173,7 @@
     form.setAttribute('data-osf-init', '1');
     if (ui) { injectStyles(); }
 
-    var root = wrap(form, 'osf-root');
+    var root = null;
     var announce = host.say;
     var formError = null;
     var state = {
@@ -195,12 +194,29 @@
     }
 
     /**
-     * The probe: a fresh token and, if the form uses Turnstile, its widget.
-     * Rejects with a code: token_failed, turnstile_failed_to_load or maintenance.
+     * Waits while the button is pressed: moving it then would lose the click.
+     * (:active alone never matches in a page without a doctype.)
      */
+    function released() {
+      var submit = findSubmit(form);
+      return submit && submit.matches('button:active,input:active')
+        ? pause(50).then(released) : Promise.resolve();
+    }
+
     function connect() {
+      return released().then(function () {
+        root = root || wrap(form, 'osf-root');
+        return probe();
+      });
+    }
+
+    /**
+     * A fresh token and, if the form uses Turnstile, its widget. Rejects with a
+     * code: token_failed, turnstile_failed_to_load or maintenance.
+     */
+    function probe() {
       var code = 'token_failed';
-      var probe = request(formUrl + '/token', { method: 'GET' }, CONNECT_MS).then(function (data) {
+      var reply = request(formUrl + '/token', { method: 'GET' }, CONNECT_MS).then(function (data) {
         if (!data || data.ok !== true || !data.token) {
           if (data && data.error && data.error.code === 'maintenance') { code = 'maintenance'; }
           throw new Error(code);
@@ -216,21 +232,16 @@
           return setupTurnstile(data.turnstile.sitekey);
         }
       });
-      return within(CONNECT_MS, probe, function () {
+      return within(CONNECT_MS, reply, function () {
         if (!window.turnstile) { turnstilePromise = null; } // may hang for good
       }).catch(function () { throw { code: code }; });
     }
 
     function setupTurnstile(sitekey) {
-      var submit = findSubmit(form);
-      if (!state.box) {
-        // A button that moves while it is pressed loses the click.
-        if (submit && submit.matches(':active')) {
-          return pause(50).then(function () { return setupTurnstile(sitekey); });
-        }
-        placeBox(submit);
-      }
-      return loadTurnstile().then(function () {
+      return released().then(function () {
+        if (!state.box) { placeBox(findSubmit(form)); }
+        return loadTurnstile();
+      }).then(function () {
         if (state.widget !== null) { return; }
         state.widget = window.turnstile.render(state.box, {
           sitekey: sitekey,
@@ -436,10 +447,8 @@
       });
     }
 
-    // Server error codes that belong to a specific field, mapped to that
-    // field's name. A code listed here attaches its message to ONLY that one
-    // input; any code not listed (or whose field is absent) renders solely in
-    // the form-level strip — never duplicated under every field.
+    // Error codes that belong to a field: the message goes to that field only.
+    // Any other code, or a missing field, gives a message above the form.
     var FIELD_FOR_CODE = { invalid_email: 'email', email_domain_invalid: 'email' };
 
     function showError(code, message) {

@@ -3013,12 +3013,16 @@ and operator-approved.
   ETag; Turnstile row; confetti per form (`public/embed/confetti.js`); code-change notices on the form page and in
   the list (`Embed\EmbedStatus`, migration 014 for both); install, turnstile and local-testing guides; README and
   manual test page; version 0.6.0 and release notes for site owners.
-- Sizes: starter 8,006 bytes, osf.js 28,535, confetti.js 3,539.
-- Test results: PHPUnit 1157 tests OK (was 1135). In Firefox 153 and Chromium 151: `embed-resilience.mjs` 93 checks
+- Sizes: starter 8,006 bytes, osf.js 28,596, confetti.js 3,539.
+- Test results: PHPUnit 1157 tests OK (was 1135). In Firefox 153 and Chromium 151: `embed-resilience.mjs` 94 checks
   (was 65) and the new `embed-admin.mjs` 10 checks, all passing. Docs build, link check and 17 checker tests OK.
   Caching checked with a local Apache 2.4.67, also compressed. The reserved space was measured with Cloudflare's
   real widget and its public test keys (visible and invisible): no movement. Screenshots in `_to-delete/embed-polish/`.
 - Deviations: saving a form stays on its edit page. Small fixes outside the list, needed for the widths tested: the
   form key wraps, and the cards of the forms list use their full width on phones. `text/javascript`, the type newer
   Apache versions use, is now compressed too. An old event fallback was removed from osf.js to stay under its limit.
+  Bug found and fixed: when osf.js arrived while a visitor was pressing Send, wrapping the form lost the click, so
+  nothing was sent (in main since the embed resilience sprint, or earlier; it showed as random test failures).
+  Three tests of the embed suite depended on the order of events and were made deterministic; each Firefox page now
+  has its own browser, because pages that shared one timed out at random.
   No new dependencies.

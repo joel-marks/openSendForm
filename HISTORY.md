@@ -2984,7 +2984,7 @@ and operator-approved.
   recovery, copy and email; `data-osf-load=focus`; `openSendForm.init()` and `astro:page-load`; token at least 4 s old
   and up to 10 s for Turnstile before each submit; distinct `osf:error` codes and `osf:ready`; one console warning
   per fault and a hint on local names; contact email per form (migration 013); neutral page at `/`; a new likely
-  cause on the GET submit page; osf.js limit 16 -> 24 KB (24,070 bytes); README and manual test page.
+  cause on the GET submit page; osf.js limit 16 -> 24 KB (24,068 bytes); README and manual test page.
 - No code came from a fix/embed-reliability branch or pull request: neither exists.
 - Bugs found on the way and fixed: after a refused email address, the next try with Turnstile failed once because
   its response was used up; Firefox's `moveBefore` takes the focus from a textarea; the 'Sent' dialog had an em dash.

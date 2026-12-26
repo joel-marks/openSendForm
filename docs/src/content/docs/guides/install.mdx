@@ -283,14 +283,15 @@ If a path is wrong, the job fails and **Status > Monitoring** still says "The ho
 2. Paste the code into the HTML of a page on your website, where the form should be.
 3. Upload the page.
 
-Keep the `<form>` tag and the `<script>` line as they are. You can change the fields between them.
+The code has two parts: a form and a script. Keep the `<form>` tag, the hidden field and everything in the `<script>` as they are. You can change the fields.
+
+If you select the code by hand instead of pressing the button, press **I have copied it** afterwards. openSendForm then tells you on the form's page if your website ever needs new code.
 
 ### Send a test
 
 1. Open the page on your website. Use its public address, not the file on your computer.
-2. Wait a few seconds. A form that is sent within three seconds is treated as spam.
-3. Fill in the form with a real email address and press **Send**.
-4. Check the recipient's inbox, and the spam folder.
+2. Fill in the form with a real email address and press **Send**.
+3. Check the recipient's inbox, and the spam folder.
 
 **Result:** the page says **Message sent**, and an email arrives with the subject "New form submission: Contact". In the admin panel, **Submissions** shows the message as **sent**.
 
@@ -383,16 +384,32 @@ Open **Submissions** in the admin panel and look at the newest line.
 
 | What you see | Cause and fix |
 | --- | --- |
-| Nothing new | The form was sent within three seconds. Wait a little and try again |
+| Nothing new | The message was treated as spam, for example because a browser extension filled in the hidden field. Try another browser |
 | **received** | Sending is off. Turn on **Send emails for new submissions** under **Email > Settings**. If the **Dashboard** says that `mbstring` is missing, turn that extension on. The waiting messages are then sent within the hour |
 | **failed** or **dead** | The mail server refused it. Read **Last error**, fix the settings, then retry it from the same page |
 | **sent** | Your mail server accepted it. Look in the spam folder, then open **Email > Deliverability** and follow the advice there |
 
-### The website says "Could not reach the server"
+### The website says "This form is not available right now"
+
+You may also see "This form cannot send right now" or "Your message has not been sent". The form could not connect to openSendForm.
 
 **Cause:** usually, the website's address is not among the form's allowed origins.
 
 **Fix:** compare the address bar with **Allowed origins (one per line)**. `https://example.com` and `https://www.example.com` are different.
+
+If the addresses match, open `https://forms.example.com/health`. It must show a short line of text with `"status":"ok"`. If you see a page such as "One moment, please", your hosting's security software is in the way. Ask your host to exempt the address of openSendForm.
+
+### The website says "We could not confirm that your message was sent"
+
+**Cause:** the message left the browser, but no answer came back. It may have arrived.
+
+**Fix:** look under **Submissions** before you send it again. If it happens often, ask your host about security software, as above.
+
+### The website says "This form needs JavaScript"
+
+**Cause:** the script part of the embed code is missing, or the website does not allow scripts in the page.
+
+**Fix:** press **Copy embed code** again and paste all of it. Some website builders remove scripts from pasted code. Use their block for custom HTML.
 
 ## What next
 

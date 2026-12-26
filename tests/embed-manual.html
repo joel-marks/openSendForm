@@ -102,8 +102,15 @@
     appears at the email field only, and the text stays.</li>
   <li><strong>token_expired (invisible retry):</strong> lower <code>TOKEN_MAX_AGE_SECONDS</code> to
     a few seconds, load the form, wait past it, then send. It still succeeds without an error.</li>
-  <li><strong>Turnstile (optional):</strong> for a form with Turnstile, the widget is above the
-    button. Send before it is done: after 10 seconds the form asks you to complete it.</li>
+  <li><strong>Turnstile (optional):</strong> for a form with Turnstile, the widget is on the left and
+    the button on the right of one row. Make the window narrow: the button moves below the widget and
+    fills the line. Block <code>/submit</code> and send: the panel is below the row, at full width.
+    Send before the widget is done: after 10 seconds the form asks you to complete it.</li>
+  <li><strong>Button left alone:</strong> with <em>No Turnstile row</em> ticked, the widget is above the
+    button, which stays where it was.</li>
+  <li><strong>Confetti:</strong> turn on <em>Celebrate with confetti when a message is sent</em> for the
+    form, reload and send. One burst comes from the button, above the "Message sent" dialog. OK works at
+    once. Nothing happens with reduced motion turned on in your system.</li>
   <li><strong>Keyboard and screen reader:</strong> do the two failure checks with the keyboard only.
     Panels are announced, and focus is never lost.</li>
   <li><strong>JavaScript off:</strong> disable JavaScript and reload. The form says that it needs
@@ -121,7 +128,8 @@
     url: (params.get('url') || location.origin).replace(/\/+$/, ''),
     contact: params.get('contact') || '',
     load: params.get('load') || '',
-    ui: params.get('ui') || ''
+    ui: params.get('ui') || '',
+    layout: params.get('layout') || ''
   };
 
   var config = document.createElement('form');
@@ -129,6 +137,7 @@
     text('Form key', 'key'), text('Installation URL', 'url'), text('Contact email', 'contact'),
     tick('Wait for focus (data-osf-load="focus")', 'load', 'focus'),
     tick('No built-in UI (data-osf-ui="none")', 'ui', 'none'),
+    tick('No Turnstile row (data-osf-layout="none")', 'layout', 'none'),
     Object.assign(document.createElement('button'), { textContent: 'Mount form' })
   );
   document.getElementById('config').append(config);

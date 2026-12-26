@@ -15,7 +15,7 @@ You need:
 
 - a Cloudflare account (the free plan is enough, and your website does not have to use Cloudflare)
 - a form in openSendForm that already works
-- the current embed code on your website, including its script line
+- the current embed code on your website, including its script
 - PHP's `curl` extension on your hosting, which nearly every host has. **Status > Environment** shows it
 
 Turnstile needs JavaScript. A visitor without JavaScript cannot send a form that uses it, even if **Allow submissions without JavaScript** is on.
@@ -61,13 +61,15 @@ This list is separate from **Allowed origins** in openSendForm. Your website mus
 
 openSendForm asks Cloudflare whether the secret key is right. If it is not, nothing is saved and the page says so. If Cloudflare cannot be reached, the key is saved and you are told that it could not be checked.
 
-The list of forms now shows **on** in the **Turnstile** column. You do not need to change the snippet on your website.
+The list of forms now shows **on** in the **Turnstile** column.
+
+You do not need to change the code on your website, with one exception: if **Allow submissions without JavaScript** is on, turning Turnstile on or off changes the embed code. The form's page then says so and shows what to replace.
 
 The secret key is never shown again. To keep it when you edit the form later, leave **Secret key** blank.
 
 ## 3. Check that it works
 
-1. Open the page with your form and reload it. The Turnstile box appears above the send button.
+1. Open the page with your form and reload it. The Turnstile box appears on the left, beside the send button. In a narrow form, the button is below it.
 2. Fill in the form and send it.
 3. Open the email that arrives. Near the end, look for this line:
 
@@ -78,6 +80,10 @@ The secret key is never shown again. To keep it when you edit the form later, le
 If one email arrives without that line, Cloudflare could not be reached at that moment. openSendForm lets messages through then, so that a fault there does not cost you real messages.
 
 If the secret key stops working later, your messages still arrive. The **Dashboard** and the form's page then say **Turnstile is not protecting this form**, and you get one email about it if the [scheduled tasks](/guides/install/#step-7-add-the-scheduled-tasks) are set up.
+
+### If the button should stay where it is
+
+openSendForm moves the send button into one row with the Turnstile box. To keep your own layout, add `data-osf-layout="none"` to the `<form>` tag on your website. The box then appears above the button.
 
 ## Turn it off
 
@@ -90,9 +96,11 @@ If the secret key stops working later, your messages still arrive. The **Dashboa
 ### The widget does not appear
 
 - Check that the **Turnstile** column says **on** in the list of forms.
-- Check that the script line from the embed code is on your page. The snippet does not work with Turnstile without it. Press **Copy embed code** on the form's page to get it again.
+- Check that the whole embed code is on your page, including the script. Press **Copy embed code** on the form's page to get it again.
 - Your website may have a Content Security Policy that blocks Turnstile. Allow `https://challenges.cloudflare.com` in both `script-src` and `frame-src`.
 - An ad blocker or privacy extension may block it. Try another browser.
+
+If the box cannot load, the form says that it is not available or cannot send, and tries again by itself.
 
 ### The widget shows an error
 
@@ -105,9 +113,13 @@ Open your browser's developer tools and look in the console for a Turnstile erro
 | `400070` | The site key is turned off | Check the widget in Cloudflare |
 | starts with `300` or `600` | Cloudflare thinks the visitor is a bot | Try again, or try another browser or network |
 
+### "Please complete the security check, then send again."
+
+The form was sent before the check was finished. It waits ten seconds for the check, then asks. Wait for the tick and send again.
+
 ### "The Turnstile challenge response is missing."
 
-The form was sent before the check was finished, or the widget did not load. Wait for the tick. If there is no widget, see [above](#the-widget-does-not-appear).
+The widget showed an error, or your website has a form without the embed script. Look at the widget, and see [above](#the-widget-shows-an-error).
 
 ### "The Turnstile challenge could not be verified. Please try again."
 

@@ -141,16 +141,16 @@
   function wrap(form) {
     var root = el('div', { 'class': 'osf-root' });
     var active = document.activeElement;
-    var start = null, end = null;
+    var inside = form.contains(active);
+    var start = inside ? active.selectionStart : null, end = inside ? active.selectionEnd : null;
     form.parentNode.insertBefore(root, form);
     if (root.moveBefore && root.isConnected) {
-      root.moveBefore(form, null); // keeps focus, selection and keyboard state
-      return root;
+      root.moveBefore(form, null); // keeps focus and the on-screen keyboard
+    } else {
+      root.appendChild(form);
     }
-    var inside = form.contains(active);
-    if (inside) { start = active.selectionStart; end = active.selectionEnd; }
-    root.appendChild(form);
-    if (inside) {
+    // Firefox's moveBefore still takes the focus away from a textarea.
+    if (inside && document.activeElement !== active) {
       active.focus({ preventScroll: true });
       if (typeof start === 'number') { active.setSelectionRange(start, end); }
     }
@@ -406,7 +406,7 @@
 
       var dialog = el('div', { 'class': 'osf-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId });
       dialog.appendChild(el('h2', { id: titleId }, 'Message sent'));
-      dialog.appendChild(el('p', null, 'Thanks — your message has been sent.'));
+      dialog.appendChild(el('p', null, 'Thanks - your message has been sent.'));
       var ok = el('button', { type: 'button', 'class': 'osf-btn' }, 'OK');
       dialog.appendChild(ok);
 

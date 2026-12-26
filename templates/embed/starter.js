@@ -20,11 +20,11 @@ const adopt = (form) => {
 		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value)));
 	// The filled-in fields as "Label: value" lines, without hidden and reserved ones.
 	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
-		const found = form.elements[name], f = found.labels ? found : found[0];
+		const found = form.elements[name], f = found.type ? found : found[0];
 		const box = /checkbox|radio/.test(f.type);
 		if (/^_osf_/.test(name) || /hidden|password|file/.test(f.type)
 			|| !(box || f.offsetHeight) || !value.trim()) return [];
-		return (!box && f.labels[0] ? f.labels[0].innerText.trim().split('\n')[0] : name) + ': ' + value;
+		return (!box && f.labels[0] ? f.labels[0].innerText.trim().split(/\s*\n/)[0] : name) + ': ' + value;
 	}).join('\n');
 	const copy = async () => {
 		const ok = await navigator.clipboard?.writeText(message()).then(() => 1, () => 0);

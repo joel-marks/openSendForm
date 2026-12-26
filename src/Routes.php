@@ -43,11 +43,11 @@ final class Routes
             return $res->withStatus(204);
         });
 
-        // GET / has no page of its own; bounce straight to the sign-in screen.
-        // (When the instance isn't installed yet, InstallStateMiddleware
+        // GET / names the service and nothing more; it never points to the
+        // sign-in screen. (When the instance isn't installed yet, InstallStateMiddleware
         // redirects to /install before routing ever reaches this handler.)
         $app->get('/', function (ServerRequestInterface $req, ResponseInterface $res): ResponseInterface {
-            return $res->withHeader('Location', '/admin/login')->withStatus(302);
+            return SubmitHtmlPage::home($res);
         });
 
         // The embed client artefact, served with a long immutable cache (the

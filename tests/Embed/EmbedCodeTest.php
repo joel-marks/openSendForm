@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OpenSendForm\Tests\Embed;
+
+use OpenSendForm\Embed\EmbedCode;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The generated embed code and its starter script. How they behave is tested in
+ * real browsers: tests/browser/embed-resilience.mjs.
+ */
+final class EmbedCodeTest extends TestCase
+{
+    /** The starter is pasted into every page with a form. */
+    private const STARTER_CEILING = 7168;
+
+    private static function read(string $path): string
+    {
+        return (string) file_get_contents(dirname(__DIR__, 2) . '/' . $path);
+    }
+
+    public function testByDefaultTheFormCannotLeaveTheWebsite(): void
+    {
+        $form = self::formPart(EmbedCode::build('https://forms.example.com/', 'osf_KEY'));
+
+        self::assertStringContainsString('data-osf-key="osf_KEY" data-osf-url="https://forms.example.com"', $form);
+        self::assertDoesNotMatchRegularExpression('/\s(action|method|formaction)=/', $form);
+        self::assertStringContainsString('<button type="submit" disabled>', $form);
+        self::assertStringContainsString('<p data-osf-note>This form needs JavaScript.</p>', $form);
+        self::assertStringContainsString('name="_osf_hp"', $form);
+        self::assertStringNotContainsString('data-osf-contact', $form);
+        self::assertStringNotContainsString('data-osf-nojs', $form);
+    }
+
+    public function testAllowNojsKeepsTheNativeForm(): void
+    {
+        $form = self::formPart(EmbedCode::build('https://forms.example.com', 'osf_KEY', '', true));
+
+        self::assertStringContainsString(
+            '<form action="https://forms.example.com/v1/form/osf_KEY/submit" method="post" data-osf-nojs',
+            $form
+        );
+        self::assertStringContainsString('<button type="submit">', $form);
+        self::assertStringNotContainsString('needs JavaScript', $form);
+    }
+
+    public function testValuesAreEscaped(): void
+    {
+        $form = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', "o'neil@example.com"));
+
+        self::assertStringContainsString('data-osf-contact="o&#039;neil@example.com"', $form);
+    }
+
+    public function testTheStarterIsSmallAndSafeToInline(): void
+    {
+        $starter = EmbedCode::starter();
+
+        self::assertLessThanOrEqual(self::STARTER_CEILING, strlen($starter));
+        self::assertStringNotContainsStringIgnoringCase('</script', $starter);
+        self::assertStringNotContainsString('<!--', $starter);
+        // Would be read as a template tag by some site generators.
+        self::assertDoesNotMatchRegularExpression('/\{\{|\{%/', $starter);
+        self::assertDoesNotMatchRegularExpression('/[^\x00-\x7F]/', $starter);
+        // One "openSendForm" installation is as good as another: no address is built in.
+        self::assertStringNotContainsString('app.opensendform', $starter);
+    }
+
+    public function testTheStarterParsesUnderNode(): void
+    {
+        if (trim((string) shell_exec('command -v node 2>/dev/null')) === '') {
+            self::markTestSkipped('node is not available to run the --check parse gate.');
+        }
+        exec('node --check ' . escapeshellarg(dirname(__DIR__, 2) . '/templates/embed/starter.js') . ' 2>&1', $output, $exit);
+        self::assertSame(0, $exit, implode("\n", $output));
+    }
+
+    /** Old embed code has no starter; osf.js then says the same things. */
+    public function testBothScriptsUseTheSameWording(): void
+    {
+        $osf = self::read('public/embed/osf.js');
+        foreach ([
+            'This form is not available right now',
+            'It could not connect.',
+            ' If you use a VPN or privacy tool, that may be why.',
+            'Your message has not been sent',
+            'This form cannot send right now',
+            'The form lost its connection. Everything you typed is still here.',
+            'to Allowed origins in openSendForm.',
+            'This form is working again.',
+            'https://opensendform.com/guides/',
+        ] as $text) {
+            self::assertStringContainsString($text, EmbedCode::starter());
+            self::assertStringContainsString($text, $osf);
+        }
+    }
+
+    public function testNeitherScriptSubmitsNatively(): void
+    {
+        foreach ([EmbedCode::starter(), self::read('public/embed/osf.js')] as $script) {
+            self::assertDoesNotMatchRegularExpression('/form\.submit\s*\(|setAttribute\(\s*\'action\'/', $script);
+        }
+    }
+
+    /** The version in the README's example changes with releases; nothing else may differ. */
+    public function testTheReadmeShowsTheGeneratedCode(): void
+    {
+        $readme = self::read('README.md');
+        self::assertSame(1, preg_match('/data-osf-v="([^"]+)"/', $readme, $m));
+
+        self::assertStringContainsString(
+            "```html\n" . EmbedCode::build('https://forms.example.com', 'osf_YOURKEY', '', false, $m[1]) . "```",
+            $readme
+        );
+    }
+
+    public function testTheManualTestPageUsesTheCurrentStarter(): void
+    {
+        self::assertStringContainsString("<script>\n" . EmbedCode::starter() . '</script>', self::read('tests/embed-manual.html'));
+    }
+
+    private static function formPart(string $code): string
+    {
+        self::assertStringContainsString("</form>\n<script>\n" . EmbedCode::starter() . '</script>', $code);
+
+        return (string) strstr($code, '</form>', true);
+    }
+}

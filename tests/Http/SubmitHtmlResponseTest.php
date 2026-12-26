@@ -186,6 +186,7 @@ final class SubmitHtmlResponseTest extends TestCase
         self::assertStringContainsString('method="post"', $body);
         self::assertStringContainsString('http://', $body);
         self::assertStringContainsString('nested inside another form', $body);
+        self::assertStringContainsString('A security check on the hosting server', $body);
         self::assertStringContainsString('href="' . self::ORIGIN . '/contact"', $body);
     }
 

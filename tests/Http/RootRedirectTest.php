@@ -17,7 +17,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
  */
 final class RootRedirectTest extends TestCase
 {
-    public function testInstalledRootRedirectsToAdminLogin(): void
+    public function testInstalledRootNamesTheServiceAndNothingMore(): void
     {
         $config = Config::fromValues(['APP_ENV' => 'testing', 'APP_SECRET' => 'root-redirect-secret']);
         // No install paths supplied: the gate is disabled, i.e. the app
@@ -29,7 +29,13 @@ final class RootRedirectTest extends TestCase
             (new ServerRequestFactory())->createServerRequest('GET', '/')
         );
 
-        self::assertSame(302, $response->getStatusCode());
-        self::assertSame('/admin/login', $response->getHeaderLine('Location'));
+        $body = (string) $response->getBody();
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('', $response->getHeaderLine('Location'));
+        self::assertStringContainsString('text/html', $response->getHeaderLine('Content-Type'));
+        self::assertStringContainsString('<h1>openSendForm</h1>', $body);
+        self::assertStringContainsString('handles forms for other websites', $body);
+        self::assertStringNotContainsString('/admin/', str_replace('/assets/', '', $body));
+        self::assertStringNotContainsString('login', $body);
     }
 }

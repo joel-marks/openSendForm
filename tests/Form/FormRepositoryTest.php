@@ -20,6 +20,38 @@ final class FormRepositoryTest extends TestCase
         return new FormRepository($db);
     }
 
+    public function testContactEmailIsOptionalTrimmedAndCleared(): void
+    {
+        $repo = $this->repo();
+        $id = $repo->createForm('A', 'a@example.com', ['https://example.com'])['id'];
+        self::assertNull($repo->findById($id)['contact_email']);
+
+        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, ' hi@example.com ');
+        self::assertSame('hi@example.com', $repo->findById($id)['contact_email']);
+
+        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, '');
+        self::assertNull($repo->findById($id)['contact_email']);
+    }
+
+    /** @dataProvider unusableContacts */
+    public function testUnusableContactEmailsAreRefused(string $contact): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid contact email');
+        $this->repo()->createForm('A', 'a@example.com', ['https://example.com'], false, 30, true, false, $contact);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function unusableContacts(): array
+    {
+        return [
+            'no address'       => ['hello'],
+            'two addresses'    => ['a@example.com, b@example.com'],
+            'adds link fields' => ['a?bcc=b@example.com'],
+            'markup'           => ['"<b>"@example.com'],
+        ];
+    }
+
     public function testCreateFormReturnsHydratedFormWithGeneratedKey(): void
     {
         $repo = $this->repo();

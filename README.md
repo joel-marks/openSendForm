@@ -485,8 +485,8 @@ the left (above the content on narrow screens). Bookmarks from before version
   each linking through to the filtered submissions view.
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
-  recipient, allowed origins (one per line), the *retain content after
-  delivery* toggle, retention days, active state and the optional Turnstile
+  recipient, an optional public contact email, allowed origins (one per line),
+  the *retain content after delivery* toggle, retention days, active state and the optional Turnstile
   key pair. Forms can be enabled/disabled from the list.
 - **Submissions** (`/admin/submissions`) - a paginated (50/page), filterable
   table of delivery **metadata only** - id, form, created, status, attempts
@@ -751,57 +751,245 @@ unreachable - so enable HSTS at the web-server/host level if you want it.
 
 ## Embedding a form
 
-Put a form on any website in two pastes. The admin **form-edit** screen shows
-this snippet ready-filled with your form's key and this installation's URL
-(**Embed code** panel, with a copy button).
-
-**1 - a plain HTML form** (edit the fields to taste; keep the `<form>` wrapper
-and its `data-osf-*` attributes):
+Paste one piece of code into any website. The admin **form-edit** screen shows it ready-filled
+with your form's key and this installation's URL (**Embed code** panel, with a copy button).
+It is a plain HTML form and a small script, the *starter*. Edit the fields to taste; keep the
+`<form>` tag with its `data-osf-*` attributes, the hidden `_osf_hp` field, the button's `type`
+and the script as they are:
 
 ```html
-<form action="https://forms.example.com/v1/form/osf_YOURKEY/submit" method="post"
-      data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com">
-  <label>Your email <input type="email" name="email" required></label>
-  <label>Message <textarea name="message" required></textarea></label>
-  <button type="submit">Send</button>
+<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-v="0.5.4">
+  <label>Your email
+    <input type="email" name="email" required>
+  </label>
+  <label>Message
+    <textarea name="message" required></textarea>
+  </label>
+  <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">
+  <p data-osf-note>This form needs JavaScript.</p>
+  <button type="submit" disabled>Send</button>
 </form>
+<script>
+// openSendForm starter: loads osf.js, and looks after the form when it can't.
+(() => {
+const api = window.openSendForm = window.openSendForm || {};
+if (api.start) return api.start();
+const doc = document;
+const load = (src) => new Promise((resolve, reject) => {
+	const done = () => api.attach ? resolve() : reject({});
+	if (api.attach) return done();
+	setTimeout(done, 8000);
+	doc.head.append(Object.assign(doc.createElement('script'), { src, onload: done, onerror: done }));
+});
+const adopt = (form) => {
+	const { osfUrl, osfV, osfLoad, osfUi, osfContact } = form.dataset;
+	const button = form.querySelector('[type=submit],button:not([type])') || doc.createElement('button');
+	const live = doc.createElement('div');
+	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried;
+	const say = (text) => { live.textContent = text; };
+	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
+	const typed = () => [...form.elements].some((f) => f.type !== 'hidden' && (f.selectedIndex > 0
+		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value)));
+	// The filled-in fields as "Label: value" lines, without hidden and reserved ones.
+	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
+		const found = form.elements[name], f = found.labels ? found : found[0];
+		const box = /checkbox|radio/.test(f.type);
+		if (/^_osf_/.test(name) || /hidden|password|file/.test(f.type)
+			|| !(box || f.offsetHeight) || !value.trim()) return [];
+		return (!box && f.labels[0] ? f.labels[0].innerText.trim().split('\n')[0] : name) + ': ' + value;
+	}).join('\n');
+	const copy = async () => {
+		const ok = await navigator.clipboard?.writeText(message()).then(() => 1, () => 0);
+		panel.lastChild.textContent = ok ? 'Message copied.' : 'Could not copy your message.';
+		return ok;
+	};
+	const mail = async (event) => {
+		const link = (body) => `mailto:${osfContact}?subject=Message%20from%20${location.hostname}&body=${encodeURIComponent(body)}`;
+		const href = event.target.href = link(message().replace(/\r?\n/g, '\r\n'));
+		if (href.length <= 1800) return;
+		event.preventDefault();
+		if (await copy()) location.href = link('Your message is copied. Paste it here.');
+	};
+	// Sets the text of the buttons, or puts it back.
+	const label = (text) => {
+		if (osfUi === 'none') return;
+		const content = button.matches('input') ? 'value' : 'innerHTML';
+		kept = kept || button[content];
+		button[content] = text || kept;
+		if (!text) kept = '';
+		if (again) again.textContent = text || 'Try again';
+	};
+	const hide = () => {
+		if (!panel) return;
+		const focused = panel.contains(doc.activeElement);
+		panel.remove();
+		panel = again = 0;
+		form.style.display = '';
+		if (focused) (back || button).focus();
+	};
+	const fail = (code) => {
+		const empty = !tried && (panel ? !form.offsetHeight : !typed());
+		const heading = empty ? 'This form is not available right now'
+			: tried ? 'Your message has not been sent' : 'This form cannot send right now';
+		const { hostname, origin } = location;
+		const local = /^(localhost|127\.0\.0\.1|\[::1\])$|\.(localhost|test)$/.test(hostname);
+		let text = empty ? 'It could not connect.' : 'The form lost its connection. Everything you typed is still here.';
+		if (empty && code !== 'maintenance') text += ' If you use a VPN or privacy tool, that may be why.';
+		if (local && code === 'token_failed') {
+			text += `\n\nThis form is not connected. Add ${origin} to Allowed origins in openSendForm.`;
+		}
+		const news = code !== fault || pending || asked;
+		if (code !== fault) console.warn(`openSendForm: ${code} on ${origin}. Help: https://opensendform.com/guides/${
+			local ? 'local-testing' : 'install'}`);
+		state = 'failed';
+		fault = code;
+		pending = asked = 0;
+		label();
+		if (tries < 10) timer = setTimeout(retry, ([15, 15, 30][tries++] || 60) * 1000);
+		if (!news) return;
+		say(`${heading}. ${text}`);
+		emit('osf:error', { code, message: live.textContent });
+		if (osfUi === 'none') return;
+		const at = doc.activeElement, focused = panel ? panel.contains(at) : empty && form.contains(at);
+		if (!panel) back = focused && at;
+		hide();
+		panel = doc.createElement('div');
+		panel.className = 'osf-panel';
+		panel.innerHTML = `<style>.osf-panel{margin:1em 0;padding:1em;white-space:pre-line;overflow-wrap:anywhere}
+.osf-panel,.osf-panel :is(button,a){border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
+.osf-panel :is(button,a){display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}
+</style><strong>${heading}</strong><p>${text}</p><button type="button">Try again</button>${
+			osfContact ? `<a href="mailto:">${empty ? 'Email us instead' : 'Send by email'}</a>` : ''}${
+			empty ? '' : '<button type="button">Copy message</button>'}<div role="status"></div>`;
+		again = panel.querySelector('button');
+		panel.onclick = (event) => {
+			const { href, type } = event.target;
+			if (event.target !== again) return href ? mail(event) : type && copy();
+			tries = 0;
+			asked = 1;
+			if (tried) return button.click();
+			label('Connecting');
+			connect();
+		};
+		(empty || !button.isConnected ? form : button).after(panel);
+		if (empty) form.style.display = 'none';
+		if (focused) again.focus();
+	};
+	const connect = async () => {
+		if (state === 'connecting') return;
+		state = 'connecting';
+		clearTimeout(timer);
+		try {
+			// A retry gets a new address, as an error page may be cached.
+			await load(`${osfUrl}/embed/osf.js?v=${osfV}${fault ? '&retry=' + Date.now() : ''}`);
+			osf = osf || api.attach(form, { say, connect, fail });
+			await osf.connect();
+		} catch (error) { return fail(error.code || 'script_failed'); }
+		state = 'ready';
+		if (fault) say('This form is working again.');
+		fault = asked = tries = 0;
+		hide();
+		label();
+		emit('osf:ready');
+		if (pending) osf.send();
+		pending = 0;
+	};
+	const retry = () => { if (state === 'failed' && !doc.hidden && form.isConnected) connect(); };
+	const begin = () => { if (!state) connect(); };
+	form.addEventListener('submit', (event) => {
+		event.preventDefault();
+		tried = 1;
+		if (state === 'ready') return osf.send();
+		pending = 1;
+		label('Connecting');
+		say('Connecting');
+		connect();
+	});
+	form.addEventListener('osf:success', () => { tried = 0; });
+	['focusin', 'pointerdown'].forEach((type) => form.addEventListener(type, begin));
+	addEventListener('online', retry);
+	doc.addEventListener('visibilitychange', retry);
+	form.dataset.osfInit = 1;
+	live.setAttribute('role', 'status');
+	live.style = 'position:fixed;clip-path:inset(50%)';
+	form.after(live);
+	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
+	button.disabled = false;
+	if (form.contains(doc.activeElement)) begin();
+	else if (osfLoad !== 'focus') new IntersectionObserver((seen) => seen.pop().isIntersecting && begin(),
+		{ rootMargin: '100% 0px' }).observe(form);
+};
+api.start = () => doc.querySelectorAll('form[data-osf-v]:not([data-osf-init])').forEach(adopt);
+api.init = api.init || api.start;
+doc.addEventListener('astro:page-load', () => api.init());
+api.start();
+})();
+</script>
 ```
 
-**2 - one script line** (anywhere on the page; `?v=` busts the long cache when
-you upgrade):
+That is the whole integration - no build step, no dependencies, no other markup. A page can have
+several forms; each has its own copy of the starter, and running it again is harmless.
+
+**A form never takes the visitor away from the website.** The form has no `action`, and its button
+is off until the starter turns it on. Without JavaScript, or where inline scripts are blocked, it
+says "This form needs JavaScript" and does nothing. The exception is a form with **Allow submissions
+without JavaScript** on (`forms.allow_nojs`): its code keeps the `action` and a working button, so a
+visitor without JavaScript is taken to the openSendForm address, which shows whether the message was
+sent. That knowingly gives up the token's min-time bot check for those messages; the origin
+allowlist, rate limits, honeypot and email validation still apply. A form with Turnstile cannot be
+sent without JavaScript either way.
+
+**Connecting.** The starter loads `osf.js` and asks for a submit token when the form is within about
+one screen height, or as soon as someone uses it. The connection counts as working only when
+openSendForm itself answered with a token and, for a form with Turnstile, the widget has loaded.
+A security check page from the hosting server does not count, whatever its status code. If someone
+sends the form before that, the button says "Connecting" and the message goes out as soon as it can.
+
+**When the connection fails** the visitor sees a panel in the page, not another website:
+
+- With nothing typed yet, the panel replaces the fields.
+- Otherwise the form and its text stay, and the panel is next to the button, with a button that
+  copies the message.
+
+*Try again* connects again and, if the visitor had pressed Send, sends the message. The form also
+tries again by itself for a while, when the browser comes back online and when the tab is opened
+again, but it never sends a message that way. If the form has a **Contact email**, the panels have a
+button that opens an email with the message in it. That address is visible in your website's code, so
+it may attract spam.
+
+`"Message sent"` is only ever shown when openSendForm confirmed it. The script waits until the token
+is at least 4 seconds old before it sends, because the server silently drops faster submissions
+(`MIN_SUBMIT_SECONDS`, 3 by default; do not set it above 4). While sending there is a spinner; then
+an in-page "Message sent" confirmation and a "Send another" reset. Field errors attach to their
+input, and an expired token is replaced invisibly.
+
+**Attributes** on the `<form>` tag:
+
+| Attribute | Meaning |
+| --- | --- |
+| `data-osf-key`, `data-osf-url`, `data-osf-v` | the form, the installation and its version; filled in for you |
+| `data-osf-contact` | the public contact email for the panels; leave it out for no email buttons |
+| `data-osf-load="focus"` | make no request at all until someone uses the form |
+| `data-osf-ui="none"` | no built-in UI; use the events below |
+
+**Forms added later.** Call `window.openSendForm.init()` after adding a form to the page. It is safe
+to repeat, and runs by itself on Astro's `astro:page-load` event. A `<script>` that is inserted with
+`innerHTML` does not run, so at least one starter must be in the page itself.
+
+**Pages that block inline scripts.** With a Content Security Policy that forbids the starter, either
+allow it by its hash or load the script directly instead. The form then works, with a message in the
+form instead of the panels, and connects when the page loads:
 
 ```html
-<script src="https://forms.example.com/embed/osf.js?v=0.0.1" defer></script>
+<script src="https://forms.example.com/embed/osf.js?v=VERSION" defer></script>
 ```
 
-That is the whole integration - no build step, no dependencies, no other
-markup. Multiple forms on one page each initialise independently.
+**Embed code from before the starter** (a form with an `action` and the script line above) keeps
+working in the same way. But if `osf.js` itself is blocked, such a form still posts to the
+openSendForm address. Copy the current code to your website to prevent that.
 
-**No-JavaScript guarantee.** With the script absent, blocked or broken the form
-still POSTs directly to the endpoint (its `action`) and the server answers with
-a readable "Message sent" / error HTML page that links back - so a form is
-never dead, but whether the message is actually relayed by email depends on a
-per-form setting (the admin form-edit "Allow submissions without JavaScript"
-checkbox, `forms.allow_nojs`):
-- **Off (default).** A no-JS post carries no submit token (only the JS injects
-  one), so it gets an honest error page - *"This form requires JavaScript to
-  submit. Your message was not sent."* - and nothing is stored or delivered.
-- **On.** A no-JS post is accepted and delivered like any other submission.
-  This knowingly waives the token's min-time bot check for that subset of
-  traffic; origin allowlist, rate limits, the honeypot (the snippet now embeds
-  it as a hidden field so it protects no-JS posts too), and email validation
-  still apply. A form with Turnstile enabled cannot be submitted without
-  JavaScript either way, since Turnstile itself requires the script.
-
-With the script running, submission goes over `fetch`: a submitting spinner, an
-in-page "Message sent" confirmation and a "Send another" reset, inline
-field-level errors (e.g. a bad email attaches to the email input), invisible
-token refresh-and-retry on expiry, an injected honeypot, and - when the form has
-Turnstile enabled - the Cloudflare widget above the submit button.
-
-**Theming.** The script injects one namespaced `<style>` (every class is
-`.osf-`-prefixed; no global styles are touched) driven by CSS variables you can
-override on the page:
+**Theming.** Panels use the page's own font and colours. Every class is `.osf-`-prefixed, no global
+styles are touched, and these CSS variables can be set on the page:
 
 | Variable | Controls |
 | --- | --- |
@@ -809,18 +997,28 @@ override on the page:
 | `--osf-error` | error text and field outline |
 | `--osf-radius` | corner radius |
 | `--osf-surface` / `--osf-overlay-bg` | dialog background / the success overlay |
-| `--osf-border` | the submitted-panel border |
+| `--osf-border` | the border of the panels |
 
 It respects `prefers-reduced-motion` and the success dialog is focus-trapped
 (Esc or OK closes, focus returns to the form).
 
-**Events.** The script dispatches CustomEvents on the `<form>` element for
-integrators: `osf:submit`, `osf:success` (`detail.data` is the JSON response)
-and `osf:error` (`detail.code`, `detail.message`). Add `data-osf-ui="none"` to
-the form to suppress all built-in UI and drive your own from these events.
+**Events.** CustomEvents on the `<form>` element: `osf:ready` (connected, also after a failure),
+`osf:submit`, `osf:success` (`detail.data` is the JSON response) and `osf:error` (`detail.code`,
+`detail.message`). Besides the API's own codes, `osf:error` has one for each way to fail:
 
-There is a manual test checklist for every state at `/embed/manual.html`
-(dev only), documented at the top of `tests/embed-manual.html`.
+| Code | Meaning |
+| --- | --- |
+| `script_failed` | `osf.js` did not load |
+| `token_failed` | no valid answer to the token request: blocked, offline, or the origin is not allowed |
+| `turnstile_failed_to_load` | connected, but the Turnstile widget did not load |
+| `maintenance` | openSendForm is being upgraded |
+| `network_error` | no valid answer when sending, so the message is not confirmed |
+| `turnstile_incomplete` | the visitor has not completed the security check |
+
+Each connection fault also gives one browser console warning, with the page's origin.
+
+There is a manual test checklist at `/embed/manual.html` (dev only). The browser tests are
+`tests/browser/embed-resilience.mjs`; how to run them is at the top of that file.
 
 ## Public API (v1)
 
@@ -846,15 +1044,14 @@ than 15:
 {"ok":false,"error":{"code":"maintenance","message":"Temporarily unavailable, please try again in a minute."}}
 ```
 
-`osf.js` shows that message and keeps what the visitor typed. A form posted without
-JavaScript gets the same message as a page.
+The embed code keeps what the visitor typed, says that it cannot send, and connects again by
+itself. A form posted without JavaScript gets the message as a page.
 
 ### `GET /v1/form/{form_key}/token`
 Issues a short-lived submit token for a form. The request's `Origin` must
 be in the form's allowlist. Returns `{"ok":true,"token":"<ts>.<hmac>"}`.
 Failures: `unknown_form` (unknown/inactive key), `origin_not_allowed`.
-The embed JS calls this before rendering a form and refreshes it on
-`token_expired`.
+The embed JS calls this to connect the form, and again on `token_expired`.
 
 ### `POST /v1/form/{form_key}/submit`
 Accepts `application/x-www-form-urlencoded`, `multipart/form-data` or
@@ -926,7 +1123,13 @@ a mailbox that accepts mail. Create it as described under *The service mailbox*.
 opened the submit URL as a page instead of posting the form. Check that the form
 tag has `method="post"`, that its `action` starts with `https://` (an `http://`
 address gets redirected, which drops the submission), and that the snippet is
-not nested inside another form.
+not nested inside another form. A security check on the hosting server can cause it too: ask
+your host to exempt the openSendForm address.
+
+**A form says that it is not available, or that it cannot send?** It got no valid answer from
+openSendForm. Open `/health` on the openSendForm address: it must show JSON. If you see a check page
+("One moment, please" or similar), ask your host to exempt that address from its bot protection. If
+`/health` is fine, check the form's allowed origins.
 
 **Host resource warnings?** The hourly `monitor:run` drives exactly one real
 submission through the full pipeline (token fetch, a short min-submit-time wait,

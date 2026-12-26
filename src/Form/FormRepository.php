@@ -35,7 +35,7 @@ final class FormRepository
      *        caller; each is normalised and validated.
      * @return array<string, mixed> The created form (hydrated).
      *
-     * @throws InvalidArgumentException on a bad recipient email, origin or
+     * @throws InvalidArgumentException on a bad recipient or contact email, origin or
      *         retention value, or when no origins are supplied.
      */
     public function createForm(
@@ -45,12 +45,14 @@ final class FormRepository
         bool $storeContent = false,
         int $retentionDays = 30,
         bool $isActive = true,
-        bool $allowNojs = false
+        bool $allowNojs = false,
+        ?string $contactEmail = null
     ): array {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
         $retentionDays = $this->normaliseRetentionDays($retentionDays);
+        $contactEmail = $this->normaliseContact($contactEmail);
 
         $key = FormKey::generate();
         $now = self::now();
@@ -58,10 +60,10 @@ final class FormRepository
         $this->db->execute(
             'INSERT INTO forms
                 (form_key, name, recipient_email, allowed_origins,
-                 store_content, retention_days, is_active, allow_nojs, created_at, updated_at)
+                 store_content, retention_days, is_active, allow_nojs, contact_email, created_at, updated_at)
              VALUES
                 (:form_key, :name, :recipient_email, :allowed_origins,
-                 :store_content, :retention_days, :is_active, :allow_nojs, :created_at, :updated_at)',
+                 :store_content, :retention_days, :is_active, :allow_nojs, :contact_email, :created_at, :updated_at)',
             [
                 'form_key'        => $key,
                 'name'            => $name,
@@ -71,6 +73,7 @@ final class FormRepository
                 'retention_days'  => $retentionDays,
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
+                'contact_email'   => $contactEmail,
                 'created_at'      => $now,
                 'updated_at'      => $now,
             ]
@@ -95,7 +98,7 @@ final class FormRepository
      * @param array<int, string> $allowedOrigins
      * @return bool True if a row was updated.
      *
-     * @throws InvalidArgumentException on a bad recipient email, origin or
+     * @throws InvalidArgumentException on a bad recipient or contact email, origin or
      *         retention value, or when no origins are supplied.
      */
     public function updateForm(
@@ -106,12 +109,14 @@ final class FormRepository
         bool $storeContent,
         int $retentionDays,
         bool $isActive,
-        bool $allowNojs = false
+        bool $allowNojs = false,
+        ?string $contactEmail = null
     ): bool {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
         $retentionDays = $this->normaliseRetentionDays($retentionDays);
+        $contactEmail = $this->normaliseContact($contactEmail);
 
         $statement = $this->db->execute(
             'UPDATE forms
@@ -122,6 +127,7 @@ final class FormRepository
                     retention_days = :retention_days,
                     is_active = :is_active,
                     allow_nojs = :allow_nojs,
+                    contact_email = :contact_email,
                     updated_at = :now
               WHERE id = :id',
             [
@@ -132,6 +138,7 @@ final class FormRepository
                 'retention_days'  => $retentionDays,
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
+                'contact_email'   => $contactEmail,
                 'now'             => self::now(),
                 'id'              => $id,
             ]
@@ -303,6 +310,27 @@ final class FormRepository
     }
 
     /**
+     * The public contact address, or null for none.
+     *
+     * It becomes a mailto link, so characters with a meaning in a link, and
+     * quoted names, are refused.
+     *
+     * @throws InvalidArgumentException if it is not a usable email address.
+     */
+    private function normaliseContact(?string $contactEmail): ?string
+    {
+        $contactEmail = trim((string) $contactEmail);
+        if ($contactEmail === '') {
+            return null;
+        }
+        if (filter_var($contactEmail, FILTER_VALIDATE_EMAIL) === false || strpbrk($contactEmail, '?&%#"\\/') !== false) {
+            throw new InvalidArgumentException("Invalid contact email: {$contactEmail}");
+        }
+
+        return $contactEmail;
+    }
+
+    /**
      * @throws InvalidArgumentException if retention is outside the allowed range.
      */
     private function normaliseRetentionDays(int $retentionDays): int
@@ -416,6 +444,8 @@ final class FormRepository
             'retention_days'  => (int) $row['retention_days'],
             'is_active'       => (int) $row['is_active'],
             'allow_nojs'      => (int) $row['allow_nojs'],
+            // Absent for a moment during an upgrade, before migration 013.
+            'contact_email'   => isset($row['contact_email']) ? (string) $row['contact_email'] : null,
             'turnstile_sitekey' => isset($row['turnstile_sitekey']) && $row['turnstile_sitekey'] !== null
                 ? (string) $row['turnstile_sitekey'] : null,
             'turnstile_secret'  => isset($row['turnstile_secret']) && $row['turnstile_secret'] !== null

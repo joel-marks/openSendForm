@@ -758,7 +758,7 @@ It is a plain HTML form and a small script, the *starter*. Edit the fields to ta
 and the script as they are:
 
 ```html
-<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-v="0.5.4">
+<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-embed="1">
   <label>Your email
     <input type="email" name="email" required>
   </label>
@@ -782,7 +782,7 @@ const load = (src) => new Promise((resolve, reject) => {
 	doc.head.append(Object.assign(doc.createElement('script'), { src, onload: done, onerror: done }));
 });
 const adopt = (form) => {
-	const { osfUrl, osfV, osfLoad, osfUi, osfContact } = form.dataset;
+	const { osfUrl, osfLoad, osfUi, osfContact } = form.dataset;
 	const button = form.querySelector('[type=submit],button:not([type])') || doc.createElement('button');
 	const live = doc.createElement('div');
 	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line;
@@ -887,7 +887,7 @@ const adopt = (form) => {
 		clearTimeout(timer);
 		try {
 			// A retry gets a new address, as an error page may be cached.
-			await load(`${osfUrl}/embed/osf.js?v=${osfV}${fault ? '&retry=' + Date.now() : ''}`);
+			await load(`${osfUrl}/embed/osf.js${fault ? '?retry=' + Date.now() : ''}`);
 			osf = osf || api.attach(form, { say, connect, fail });
 			await osf.connect();
 		} catch (error) { return fail(error.code || 'script_failed'); }
@@ -938,7 +938,7 @@ const adopt = (form) => {
 	else if (osfLoad !== 'focus') new IntersectionObserver((seen) => seen.pop().isIntersecting && begin(),
 		{ rootMargin: '100% 0px' }).observe(form);
 };
-api.start = () => doc.querySelectorAll('form[data-osf-v]:not([data-osf-init])').forEach(adopt);
+api.start = () => doc.querySelectorAll('form[data-osf-embed]:not([data-osf-init])').forEach(adopt);
 api.init = api.init || api.start;
 doc.addEventListener('astro:page-load', () => api.init());
 api.start();

@@ -26,17 +26,26 @@ use function OpenSendForm\Admin\icon;
  * @var string      $contact    Public contact email, or empty.
  * @var string      $installUrl Installation base URL, or empty if unknown.
  * @var string      $snippet    The embed code; empty hides its panel.
+ * @var bool        $confetti
+ * @var \OpenSendForm\Embed\EmbedStatus $embedStatus Existing forms only.
+ * @var array{contact: string, nojs: bool, turnstile: bool} $savedForm Existing forms only: as saved.
  */
 $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 
 $installUrl = $installUrl ?? '';
 $snippet = $snippet ?? '';
+$marks = !$isNew && $snippet !== '';
+$mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
 ?>
 <h1><?= $isNew ? 'New form' : 'Edit form' ?></h1>
 
 <?php if (($error ?? '') !== ''): ?>
     <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($error) ?></strong></p>
 <?php endif; ?>
+
+<?php if ($marks) {
+    require __DIR__ . '/_embed_notices.php';
+} ?>
 
 <?php if (($turnstileFault ?? null) !== null): ?>
     <div class="osf-flash osf-flash--error" role="alert">
@@ -56,7 +65,16 @@ $snippet = $snippet ?? '';
     </p>
 <?php endif; ?>
 
-<form method="post" action="<?= h($action) ?>">
+<?php if ($marks): ?>
+    <p>Settings marked <?= $mark ?> need new code on your website. All other settings apply by themselves.</p>
+<?php endif; ?>
+
+<form method="post" action="<?= h($action) ?>"<?php if ($marks): ?>
+
+      data-embed-settings
+      data-saved-contact="<?= h($savedForm['contact']) ?>"
+      data-saved-nojs="<?= $savedForm['nojs'] ? '1' : '' ?>"
+      data-saved-turnstile="<?= $savedForm['turnstile'] ? '1' : '' ?>"<?php endif; ?>>
     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
 
     <div class="osf-field">
@@ -71,11 +89,11 @@ $snippet = $snippet ?? '';
     </div>
 
     <div class="osf-field">
-        <label for="contact_email">Contact email (optional)</label>
+        <label for="contact_email">Contact email (optional) <?= $marks ? $mark : '' ?></label>
         <input type="email" id="contact_email" name="contact_email" value="<?= h($contact) ?>">
+        <p class="osf-embed-warning" data-embed-warning="contact" role="status"></p>
         <small>If the form cannot connect, visitors can write to this address instead.
-            It is visible in your website's code, so it may attract spam. After changing
-            it, copy the embed code again.</small>
+            It is visible in your website's code, so it may attract spam.</small>
     </div>
 
     <div class="osf-field">
@@ -118,13 +136,24 @@ $snippet = $snippet ?? '';
         <small>Inactive forms reject token/submit requests.</small>
     </div>
 
+    <div class="osf-field">
+        <label for="confetti">
+            <input type="checkbox" id="confetti" name="confetti" value="1" <?= $confetti ? 'checked' : '' ?>>
+            Celebrate with confetti when a message is sent
+        </label>
+        <small>One short burst from the send button. Visitors who asked their device for
+            less motion do not see it.</small>
+    </div>
+
     <fieldset>
         <div class="osf-field">
             <label for="allow_nojs">
                 <input type="checkbox" id="allow_nojs" name="allow_nojs" value="1"
                        <?= $allowNojs ? 'checked' : '' ?>>
-                Allow submissions without JavaScript
+                Allow submissions without JavaScript <?= $marks ? $mark : '' ?>
+
             </label>
+            <p class="osf-embed-warning" data-embed-warning="nojs" role="status"></p>
             <small>
                 Off (the default), the form says that it needs JavaScript and its
                 button does nothing without it. On, visitors without JavaScript will
@@ -132,13 +161,15 @@ $snippet = $snippet ?? '';
                 when they send the form, and there is less spam protection. A form
                 with Turnstile cannot be sent without JavaScript either way, so it
                 gets the default embed code: turning Turnstile on or off then changes
-                the embed code. After changing either, copy the embed code again.
+                the embed code.
             </small>
         </div>
     </fieldset>
 
     <fieldset>
-        <legend><strong>Cloudflare Turnstile</strong> (optional)</legend>
+        <legend><strong>Cloudflare Turnstile</strong> (optional)
+            <?php if ($marks): ?><span class="osf-badge osf-badge--info" data-embed-mark="turnstile"<?= $allowNojs ? '' : ' hidden' ?>>on or off changes embed code</span><?php endif; ?></legend>
+        <p class="osf-embed-warning" data-embed-warning="turnstile" role="status"></p>
         <small>
             Provide <em>both</em> a site key and a secret to enable Turnstile,
             or clear the site key to disable it. A new secret is checked with
@@ -200,9 +231,15 @@ $snippet = $snippet ?? '';
                 <em>Allow submissions without JavaScript</em> is on.
             <?php endif; ?></p>
         <p class="osf-copy">
-            <button type="button" class="secondary outline" data-copy="<?= h($snippet) ?>"><?= icon('copy') ?> Copy embed code</button>
+            <button type="button" class="secondary outline" data-copy="<?= h($snippet) ?>" data-copied-form="embed-copied"><?= icon('copy') ?> Copy embed code</button>
         </p>
         <pre><code><?= h($snippet) ?></code></pre>
+        <form id="embed-copied" method="post" action="/admin/forms/<?= (int) $formId ?>/embed/copied">
+            <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
+            <input type="hidden" name="fingerprint" value="<?= h($embedFingerprint) ?>">
+            <button type="submit" class="secondary osf-btn-sm">I have copied it</button>
+            <small>For when you select the code by hand. openSendForm then tells you when it changes.</small>
+        </form>
         <small>Theme it with CSS variables (<code>--osf-accent</code>,
             <code>--osf-error</code>, <code>--osf-radius</code>, …) and listen for
             <code>osf:ready</code> / <code>osf:success</code> / <code>osf:error</code> events. See the

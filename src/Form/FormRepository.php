@@ -46,7 +46,8 @@ final class FormRepository
         int $retentionDays = 30,
         bool $isActive = true,
         bool $allowNojs = false,
-        ?string $contactEmail = null
+        ?string $contactEmail = null,
+        bool $confetti = false
     ): array {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
@@ -60,10 +61,10 @@ final class FormRepository
         $this->db->execute(
             'INSERT INTO forms
                 (form_key, name, recipient_email, allowed_origins,
-                 store_content, retention_days, is_active, allow_nojs, contact_email, created_at, updated_at)
+                 store_content, retention_days, is_active, allow_nojs, contact_email, confetti, created_at, updated_at)
              VALUES
                 (:form_key, :name, :recipient_email, :allowed_origins,
-                 :store_content, :retention_days, :is_active, :allow_nojs, :contact_email, :created_at, :updated_at)',
+                 :store_content, :retention_days, :is_active, :allow_nojs, :contact_email, :confetti, :created_at, :updated_at)',
             [
                 'form_key'        => $key,
                 'name'            => $name,
@@ -74,6 +75,7 @@ final class FormRepository
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
                 'contact_email'   => $contactEmail,
+                'confetti'        => $confetti ? 1 : 0,
                 'created_at'      => $now,
                 'updated_at'      => $now,
             ]
@@ -110,7 +112,8 @@ final class FormRepository
         int $retentionDays,
         bool $isActive,
         bool $allowNojs,
-        ?string $contactEmail
+        ?string $contactEmail,
+        bool $confetti
     ): bool {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
@@ -128,6 +131,7 @@ final class FormRepository
                     is_active = :is_active,
                     allow_nojs = :allow_nojs,
                     contact_email = :contact_email,
+                    confetti = :confetti,
                     updated_at = :now
               WHERE id = :id',
             [
@@ -139,6 +143,7 @@ final class FormRepository
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
                 'contact_email'   => $contactEmail,
+                'confetti'        => $confetti ? 1 : 0,
                 'now'             => self::now(),
                 'id'              => $id,
             ]
@@ -264,6 +269,25 @@ final class FormRepository
         );
 
         return $statement->rowCount() > 0;
+    }
+
+    /**
+     * Remember the embed code that the admin copied (see Embed\EmbedStatus).
+     *
+     * @param array<string, mixed> $record
+     */
+    public function setEmbedCopied(int $id, array $record): void
+    {
+        $this->db->execute(
+            'UPDATE forms SET embed_copied = :record, embed_notice = 0 WHERE id = :id',
+            ['record' => json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), 'id' => $id]
+        );
+    }
+
+    /** Stop recommending the new embed code for a form from before 0.6.0. */
+    public function dismissEmbedNotice(int $id): void
+    {
+        $this->db->execute('UPDATE forms SET embed_notice = 0 WHERE id = :id', ['id' => $id]);
     }
 
     /**
@@ -434,6 +458,8 @@ final class FormRepository
             ? array_values(array_unique(array_map([OriginMatcher::class, 'withoutDefaultPort'], $origins)))
             : [];
 
+        $copied = json_decode((string) ($row['embed_copied'] ?? ''), true);
+
         return [
             'id'              => (int) $row['id'],
             'form_key'        => (string) $row['form_key'],
@@ -446,6 +472,10 @@ final class FormRepository
             'allow_nojs'      => (int) $row['allow_nojs'],
             // Absent for a moment during an upgrade, before migration 013.
             'contact_email'   => isset($row['contact_email']) ? (string) $row['contact_email'] : null,
+            // The same goes for these three and migration 014.
+            'confetti'        => (int) ($row['confetti'] ?? 0),
+            'embed_copied'    => is_array($copied) ? $copied : null,
+            'embed_notice'    => (int) ($row['embed_notice'] ?? 0),
             'turnstile_sitekey' => isset($row['turnstile_sitekey']) && $row['turnstile_sitekey'] !== null
                 ? (string) $row['turnstile_sitekey'] : null,
             'turnstile_secret'  => isset($row['turnstile_secret']) && $row['turnstile_secret'] !== null

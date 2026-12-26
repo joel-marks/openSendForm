@@ -54,7 +54,16 @@
     '.osf-form-error{color:var(--osf-error,#b00020);border:1px solid currentColor;border-radius:var(--osf-radius,6px);padding:.6em .8em;margin:0 0 1em}',
     '.osf-spinner{display:inline-block;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.15em;margin-right:.45em;animation:osf-spin .6s linear infinite}',
     '@keyframes osf-spin{to{transform:rotate(360deg)}}',
-    '.osf-cf{margin:0 0 1em}',
+    // Room for the widget from the moment we know that it will come.
+    '.osf-cf{margin:0 0 1em;min-width:300px;min-height:65px;line-height:0}',
+    '.osf-cf-small{min-width:150px;min-height:140px}',
+    // Widget left, button right. If they do not fit, the button wraps and fills its
+    // line. What a starter puts after the button always gets a line of its own.
+    '.osf-row{display:flex;flex-wrap:wrap;align-items:center;gap:1em;flex:1 1 100%;width:100%;grid-column:1/-1}',
+    '.osf-row>*{margin:0!important;align-self:center!important}',
+    '.osf-row>:not(.osf-cf){flex:1 1 auto}',
+    '.osf-row>.osf-cf{flex:99999 0 auto}',
+    '.osf-row>.osf-panel,.osf-row>.osf-line{flex:0 0 100%;box-sizing:border-box}',
     '.osf-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:1em;background:var(--osf-overlay-bg,rgba(255,255,255,.92));z-index:20}',
     '.osf-dialog{max-width:22rem;width:100%;text-align:center;padding:1.5em;border-radius:var(--osf-radius,6px);background:var(--osf-surface,#fff);box-shadow:0 6px 30px rgba(0,0,0,.18)}',
     '.osf-dialog h2,.osf-submitted h2{margin:0 0 .4em}',
@@ -103,14 +112,7 @@
   }
 
   function dispatch(form, name, detail) {
-    var ev;
-    try {
-      ev = new CustomEvent(name, { detail: detail, bubbles: true });
-    } catch (e) {
-      ev = document.createEvent('CustomEvent');
-      ev.initCustomEvent(name, true, false, detail);
-    }
-    form.dispatchEvent(ev);
+    form.dispatchEvent(new CustomEvent(name, { detail: detail, bubbles: true }));
   }
 
   /** Fetch JSON from the installation. Rejects on anything else, or after ms. */
@@ -139,9 +141,9 @@
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
-  /** Put the form in a wrapper without disturbing someone who is typing in it. */
-  function wrap(form) {
-    var root = el('div', { 'class': 'osf-root' });
+  /** Put the form or its button in a wrapper without disturbing someone who is using it. */
+  function wrap(form, name) {
+    var root = el('div', { 'class': name });
     var active = document.activeElement;
     var inside = form.contains(active);
     var start = inside ? active.selectionStart : null, end = inside ? active.selectionEnd : null;
@@ -172,12 +174,12 @@
     form.setAttribute('data-osf-init', '1');
     if (ui) { injectStyles(); }
 
-    var root = wrap(form);
+    var root = wrap(form, 'osf-root');
     var announce = host.say;
     var formError = null;
     var state = {
       token: null, tokenAt: 0, tokenAge: TOKEN_AGE_MS, submitting: false, lastFocus: null,
-      box: null, widget: null, cfToken: null, cfError: false
+      box: null, widget: null, cfToken: null, cfError: false, confetti: false, party: null
     };
 
     // The snippet's own hidden _osf_hp input protects no-JS posts too; reuse
@@ -208,6 +210,7 @@
         // A second more than the server asks for, as it counts whole seconds.
         var min = data.min_seconds;
         state.tokenAge = Number.isInteger(min) && min >= 0 ? Math.max(TOKEN_AGE_MS, (min + 1) * 1000) : TOKEN_AGE_MS;
+        state.confetti = data.confetti === true;
         code = 'turnstile_failed_to_load';
         if (data.turnstile && data.turnstile.sitekey && state.widget === null) {
           return setupTurnstile(data.turnstile.sitekey);
@@ -219,24 +222,57 @@
     }
 
     function setupTurnstile(sitekey) {
+      var submit = findSubmit(form);
+      if (!state.box) {
+        // A button that moves while it is pressed loses the click.
+        if (submit && submit.matches(':active')) {
+          return pause(50).then(function () { return setupTurnstile(sitekey); });
+        }
+        placeBox(submit);
+      }
       return loadTurnstile().then(function () {
         if (state.widget !== null) { return; }
-        if (!state.box) {
-          var submit = findSubmit(form);
-          state.box = el('div', { 'class': 'osf-cf' });
-          if (submit && submit.parentNode) {
-            submit.parentNode.insertBefore(state.box, submit);
-          } else {
-            form.appendChild(state.box);
-          }
-        }
         state.widget = window.turnstile.render(state.box, {
           sitekey: sitekey,
-          callback: function (t) { state.cfToken = t; state.cfError = false; },
+          size: state.small ? 'compact' : 'normal',
+          callback: function (t) { state.cfToken = t; state.cfError = false; tidy(); },
           'expired-callback': function () { state.cfToken = null; },
           'error-callback': function () { state.cfToken = null; state.cfError = true; }
         });
       });
+    }
+
+    /** A place for the widget: in a row with the button, or above it. */
+    function placeBox(submit) {
+      var cell = el('div');
+      var hidden = form.style.display;
+      form.style.display = ''; // a panel may stand in for the form
+      state.box = cell.appendChild(el('div'));
+      if (!submit) {
+        form.appendChild(cell);
+      } else if (!ui || form.getAttribute('data-osf-layout') === 'none') {
+        submit.parentNode.insertBefore(cell, submit);
+      } else {
+        var css = getComputedStyle(submit);
+        var margin = css.marginTop + ' 0 ' + css.marginBottom;
+        var width = submit.offsetWidth;
+        state.row = wrap(submit, 'osf-row');
+        state.row.style.margin = margin;
+        // A full-width button would never leave room for the widget.
+        if (width > state.row.clientWidth * 0.9) { submit.style.flexBasis = 'max-content'; }
+        state.row.insertBefore(cell, submit);
+      }
+      var space = (state.row || cell).clientWidth;
+      state.small = space > 0 && space < 300;
+      cell.className = 'osf-cf' + (state.small ? ' osf-cf-small' : '');
+      form.style.display = hidden;
+    }
+
+    /** An invisible widget needs no room and no row. */
+    function tidy() {
+      if (!form.offsetHeight || state.box.offsetHeight) { return; }
+      state.box.parentNode.className = '';
+      if (state.row) { state.row.className = ''; state.row.style.margin = ''; }
     }
 
     function resetTurnstile() {
@@ -254,6 +290,7 @@
       dispatch(form, 'osf:submit', {});
       setSubmitting(true);
       announce('Sending…');
+      loadConfetti();
       attempt(false);
     }
 
@@ -313,6 +350,7 @@
         dispatch(form, 'osf:success', { data: data });
         announce('Message sent.');
         if (ui) { showSuccess(); }
+        celebrate();
         return;
       }
 
@@ -335,6 +373,27 @@
       // Every check from Turnstile onwards uses up its response.
       if (/^turnstile_/.test(code) || FIELD_FOR_CODE[code]) { resetTurnstile(); }
       fail(code, message);
+    }
+
+    // Confetti is decoration: if it fails, nothing happens.
+    function loadConfetti() {
+      state.party = null;
+      if (!state.confetti || !ui || matchMedia('(prefers-reduced-motion:reduce)').matches) { return; }
+      state.party = api.confetti ? Promise.resolve() : new Promise(function (resolve, reject) {
+        var s = el('script', { src: base + '/embed/confetti.js' });
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+      state.party.catch(function () {});
+    }
+
+    function celebrate() {
+      var at = performance.now();
+      if (!state.party) { return; }
+      state.party.then(function () {
+        if (!document.hidden && performance.now() - at < 1000) { api.confetti(findSubmit(form) || form); }
+      }).catch(function () {});
     }
 
     /** The server (or the security check) said no; the form stays usable. */

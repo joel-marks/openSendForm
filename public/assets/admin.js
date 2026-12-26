@@ -4,11 +4,15 @@
  * Every feature here is optional: each screen is fully usable with JavaScript
  * disabled (plain inputs, normal form posts, selectable text). This file only
  * upgrades the experience when it runs. No inline handlers, no inline styles,
- * no network calls — served self-hosted so the admin Content-Security-Policy
- * passes untouched.
+ * and no network calls but one (data-copied-form, to this installation) — served
+ * self-hosted so the admin Content-Security-Policy passes untouched.
  *
  * Enhancements, each guarded by the presence of its target:
  *   [data-copy]                  — copy the given text to the clipboard.
+ *   [data-copied-form]           — after a copy, send the form with that id, so that
+ *                                  the server remembers which embed code was copied.
+ *   [data-embed-settings]        — say beside a setting that saving it changes the
+ *                                  embed code.
  *   [data-totp-code]             — replace a plain 6-digit input with six boxes.
  *   [data-totp-recovery-toggle]  — also add a link that swaps the boxes for
  *                                  the plain input, for a recovery code.
@@ -87,8 +91,11 @@
     }
 
     // --- Clipboard copy ------------------------------------------------
-    function writeClipboard(text, button) {
+    function writeClipboard(text, button, onCopied) {
         var done = function (ok) {
+            if (ok && onCopied) {
+                onCopied();
+            }
             if (!button) {
                 return;
             }
@@ -128,9 +135,99 @@
         for (var i = 0; i < buttons.length; i++) {
             buttons[i].addEventListener('click', function (event) {
                 event.preventDefault();
-                writeClipboard(this.getAttribute('data-copy'), this);
+                var button = this;
+                writeClipboard(button.getAttribute('data-copy'), button, function () {
+                    rememberCopied(button);
+                });
             });
         }
+    }
+
+    // --- Embed code: remember what was copied -------------------------
+    // Sends the page's own "I have copied it" form. Of the separate parts, all
+    // must have been copied first.
+    function rememberCopied(button) {
+        var form = document.getElementById(button.getAttribute('data-copied-form') || '');
+        if (!form || !window.fetch) {
+            return;
+        }
+        if (button.hasAttribute('data-copied-part')) {
+            button.setAttribute('data-copied-part', 'done');
+            if (document.querySelector('[data-copied-part]:not([data-copied-part="done"])')) {
+                return;
+            }
+        }
+        fetch(form.action, {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' },
+            body: new URLSearchParams(new FormData(form))
+        }).then(function (response) {
+            if (response.status === 204) {
+                embedStatus('Copied. This page will tell you when the embed code changes.', true);
+            } else if (response.status === 409) {
+                embedStatus('The embed code has changed since you opened this page. Reload the page and copy it again.');
+            }
+        }, function () {
+            /* Not recorded: the notice and its button stay. */
+        });
+    }
+
+    function embedStatus(text, clear) {
+        var status = document.querySelector('[data-embed-status]');
+        var notices = clear ? document.querySelectorAll('[data-embed-notice]') : [];
+        var focused = false;
+        for (var i = 0; i < notices.length; i++) {
+            focused = focused || notices[i].contains(document.activeElement);
+            notices[i].parentNode.removeChild(notices[i]);
+        }
+        if (status) {
+            status.textContent = text;
+            if (focused) {
+                status.focus();
+            }
+        }
+    }
+
+    // --- Embed code: settings that change it --------------------------
+    // The same rule as EmbedCode::settings(): the contact email is in the code,
+    // and so is sending without JavaScript, unless Turnstile is on.
+    function initEmbedSettings() {
+        var form = document.querySelector('form[data-embed-settings]');
+        if (!form) {
+            return;
+        }
+        var fields = form.elements;
+        var saved = {
+            contact: form.getAttribute('data-saved-contact'),
+            nojs: form.getAttribute('data-saved-nojs') === '1',
+            turnstile: form.getAttribute('data-saved-turnstile') === '1'
+        };
+
+        function warn(name, on) {
+            var line = form.querySelector('[data-embed-warning="' + name + '"]');
+            var text = on ? 'Saving this will change your embed code.' : '';
+            if (line.textContent !== text) {
+                line.textContent = text;
+            }
+        }
+
+        function update() {
+            var nojs = fields.allow_nojs.checked;
+            var sitekey = fields.turnstile_sitekey.value.trim() !== '';
+            var secret = fields.turnstile_secret.value.trim() !== '';
+            // Half a pair cannot be saved, so it changes nothing yet.
+            var turnstile = sitekey === (secret || (sitekey && saved.turnstile)) ? sitekey : saved.turnstile;
+            var changes = (nojs && !turnstile) !== (saved.nojs && !saved.turnstile);
+
+            warn('contact', fields.contact_email.value.trim() !== saved.contact);
+            warn('nojs', changes && nojs !== saved.nojs);
+            warn('turnstile', changes && turnstile !== saved.turnstile);
+            form.querySelector('[data-embed-mark="turnstile"]').hidden = !nojs;
+        }
+
+        form.addEventListener('input', update);
+        form.addEventListener('change', update);
+        update();
     }
 
     // --- One submit per form ------------------------------------------
@@ -498,6 +595,7 @@
     function onReady() {
         initThemeToggle();
         initCopyButtons();
+        initEmbedSettings();
         initSubmitOnce();
         initTotpBoxes();
         initQr();

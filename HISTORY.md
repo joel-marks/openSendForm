@@ -3005,3 +3005,20 @@ and operator-approved.
 - Deviations: `updateForm` also requires `allowNojs`, as PHP allows no default before a required argument. The
   unconfirmed wording outlasts later failed retries (QUESTIONS.md, embed resilience 10). `attach` passes a second
   argument, `fail(code, sent)`, which older starters ignore. No new dependencies; no version bump.
+
+
+## 2026-12-26 - 0.6.0: embed polish
+- Branch: feature/embed-polish
+- Tasks: embed code with a format number instead of the app version, plain osf.js address with a one hour cache and an
+  ETag; Turnstile row; confetti per form (`public/embed/confetti.js`); code-change notices on the form page and in
+  the list (`Embed\EmbedStatus`, migration 014 for both); install, turnstile and local-testing guides; README and
+  manual test page; version 0.6.0 and release notes for site owners.
+- Sizes: starter 8,006 bytes, osf.js 28,535, confetti.js 3,539.
+- Test results: PHPUnit 1157 tests OK (was 1135). In Firefox 153 and Chromium 151: `embed-resilience.mjs` 93 checks
+  (was 65) and the new `embed-admin.mjs` 10 checks, all passing. Docs build, link check and 17 checker tests OK.
+  Caching checked with a local Apache 2.4.67, also compressed. The reserved space was measured with Cloudflare's
+  real widget and its public test keys (visible and invisible): no movement. Screenshots in `_to-delete/embed-polish/`.
+- Deviations: saving a form stays on its edit page. Small fixes outside the list, needed for the widths tested: the
+  form key wraps, and the cards of the forms list use their full width on phones. `text/javascript`, the type newer
+  Apache versions use, is now compressed too. An old event fallback was removed from osf.js to stay under its limit.
+  No new dependencies.

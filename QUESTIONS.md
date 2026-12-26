@@ -792,9 +792,29 @@ Found by installing the release zip and causing each failure. The app was not ch
    and "Try again" starts the count again.
 7. **Old embed code** cannot be protected when osf.js itself is blocked, because the form has an action and nothing
    of ours runs. Every website needs the new code copied in.
-8. **The guides are now behind** (docs pages were out of scope): install ("The website says 'Could not reach the
+8. **RESOLVED (2026-12-26, 0.6.0).** **The guides are now behind** (docs pages were out of scope): install ("The website says 'Could not reach the
    server'"), turnstile (mentions the script line) and local-testing. Update them with the release.
 9. **The hourly canary cannot see this fault,** because it tests from the server's own connection.
 10. **"Could not confirm" stays until a success.** After an unanswered send, a later retry or press of Send that
     cannot connect keeps that wording, although that attempt started no request: "has not been sent" could be
     false about the first one. A maintenance reply shows the old wording, as ruled. Agreed?
+
+
+## Embed polish (feature/embed-polish, 2026-12-26) - non-blocking
+
+1. **Saving a form now stays on its edit page** instead of going to the list, because the notices and the embed
+   code are there. Agreed?
+2. **Warnings follow the real effect.** With Turnstile on, changing *Allow submissions without JavaScript* does not
+   change the code, so no warning appears although the setting is marked. Going back to the settings of the last
+   copied code reads "has not changed".
+3. **A short movement remains when the token reply arrives,** because only then does the page know that the form
+   uses Turnstile. The embed code cannot say so: turning Turnstile on would then change it. It normally happens
+   before the form is on screen. Nothing moves when the widget itself appears.
+4. **The button is moved into a new element,** so a site rule like `form > button` stops matching. README and the
+   Turnstile guide name `data-osf-layout="none"` for that.
+5. **Below 300px the compact Turnstile widget is used** (150x140), as the normal one is wider than such a form.
+6. **Copying separate parts** is recorded once all parts were copied, or with "I have copied it".
+7. **A form from before 0.6.0 whose notice was dismissed** has no record, so a later change shows only the
+   message after saving, not the lasting notice.
+8. **Release notes** come from `.github/release-notes/<tag>.md`, a small addition to release.yml that first runs
+   with the v0.6.0 tag.

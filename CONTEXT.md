@@ -1,14 +1,14 @@
 # openSendForm — current state
 
-Last updated: 2026-12-26 (feature/embed-resilience, Claude Code)
+Last updated: 2026-12-26 (feature/embed-polish, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end and release-ready as **v0.5.4**: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end and release-ready as **v0.6.0**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **Not released yet (after 0.5.4):** forms survive a
-blocked or broken connection (see The embed). Suite: **1135 tests**, plus 65 browser checks each in
+with rollback, and zero-noise monitoring. **0.6.0 is released by pushing its tag after the merge;** every website
+then needs the new embed code once. Suite: **1157 tests**, plus 93 embed and 10 admin browser checks each in
 Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
@@ -17,7 +17,8 @@ Firefox and Chromium. CI runs the tests + a package build/verify on every PR/pus
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
 - `_to-delete/` is gitignored and excluded by build/verify-release.
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
-  `embed-resilience.mjs` starts its own server and database; run it after any change to the embed.
+  `embed-resilience.mjs` (`PART=1/2` splits it) and `embed-admin.mjs` start their own server and database; run
+  them after any change to the embed or its notices.
 
 ## Website and docs (docs/)
 - https://opensendform.com: landing page + guides (`/guides/`, reinstall, turnstile,
@@ -47,7 +48,7 @@ Firefox and Chromium. CI runs the tests + a package build/verify on every PR/pus
 - Branding: "openSendForm" in user-facing text, "osf-php" for the zip + package
   metadata, page titles `osf - {page}`. Code identifiers are never renamed.
 
-## The embed (feature/embed-resilience)
+## The embed
 Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-POST decisions:
 - **A form never takes the visitor to the openSendForm address, unless allow_nojs is on.**
 - **Assume nothing about the host, domain, IP or security software;** never hardcode an installation address.
@@ -61,10 +62,10 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **allow_nojs with Turnstile** generates the default code, so toggling Turnstile then changes the embed code.
 
 - `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
-  starter `templates/embed/starter.js` (limit 8 KB, now 8,018 bytes). The README and `tests/embed-manual.html`
+  starter `templates/embed/starter.js` (limit 8 KB, now 8,006 bytes). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - The starter loads `osf.js` (within one screen height, or on first use; `data-osf-load="focus"` waits for
-  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 26 KB (now 25,573 bytes).
+  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 28 KB (now 28,535 bytes).
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
   customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
   starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
@@ -76,6 +77,23 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - Forms without a starter (old code, or blocked inline scripts) get a message in the form instead of panels.
 - `forms.contact_email` (migration 013): optional and public, `data-osf-contact`. Never the recipient address.
 - `/` shows a neutral page without a link to the login.
+- **The embed code has no app version.** `data-osf-embed="1"` is the format (`EmbedCode::FORMAT`); raise it only when
+  the format changes. `/embed/*.js`: one hour and an ETag, one year with `?v=` (old code). The rules are in
+  `public/.htaccess` and, for the fallback and dev, `Routes::embedScript`.
+- **Turnstile row:** osf.js moves the button into `.osf-row` with the widget and reserves the widget's space at the
+  token reply. Flex wrapping stacks them by the form's width. Starters put panels after the button, inside the
+  row; osf.js's CSS gives them their own line. Below 300px the compact widget is used. `data-osf-layout="none"` opts out.
+- **Confetti:** `forms.confetti`, sent as `confetti: true` in the token reply. `/embed/confetti.js` (limit 4 KB, now
+  3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`.
+
+## Embed code notices (admin)
+- `Embed\EmbedStatus` compares the current code with the last copied code (`forms.embed_copied`, JSON: fingerprint,
+  address, settings, script hash; migration 014). States: changed (amber, badge in the list), newer (starter only,
+  neutral), legacy (`embed_notice`, set by the migration for existing forms, dismissible), none.
+- It compares at the address in the copied code; another admin address gives a separate note.
+- Only `EmbedCode::settings()` affects the code. admin.js repeats that rule for the live warning: keep them equal.
+- `POST /admin/forms/{id}/embed/copied` records only if the posted fingerprint is the current code's.
+- Saving a form now stays on its edit page.
 
 ## Submission pipeline order (enforced + tested)
 method/body size -> field hygiene -> form lookup by URL key -> origin allowlist
@@ -123,6 +141,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## MAINTAINER: release flow
 1. Done: key pair and `OSF_RELEASE_SIGNING_KEY` repository secret. Keep a backup.
 2. Bump `src/Version.php` (+ VersionTest) and merge to main.
+   Notes for site owners: `.github/release-notes/vX.Y.Z.md`, put above the generated list.
 3. Tag that commit `vX.Y.Z` and push the tag. `release.yml` checks the secret and
    that the tag matches Version.php, then builds, signs, verifies, writes
    SHA256SUMS and publishes the GitHub Release. A tag containing `-` becomes a
@@ -167,7 +186,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   login's rate-limit buckets, message and 15-minute window.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.5.4). Top-level folder `osf-php/`,
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.6.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
 1.5 MB** (verified; now about 943,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
 installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app never loads.
@@ -180,8 +199,8 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code. The guides
-  (docs/) do not describe the new behaviour yet. QUESTIONS.md, embed resilience.
+- Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
+- QUESTIONS.md, embed polish.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.
 - QUESTIONS.md, docs site and 0.5.4: npm audit, favicon, document roots forced into `public_html`, alert timing.

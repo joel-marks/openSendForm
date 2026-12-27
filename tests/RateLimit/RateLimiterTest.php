@@ -8,6 +8,9 @@ use OpenSendForm\RateLimit\RateLimiter;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Tests\Support\FixedClock;
+use PDO;
+use PDOException;
+use PDOStatement;
 use PHPUnit\Framework\TestCase;
 
 final class RateLimiterTest extends TestCase
@@ -91,6 +94,46 @@ final class RateLimiterTest extends TestCase
         $limiter->hit('ip:x', 5, 60);
 
         self::assertSame(1, $this->rowCount());
+    }
+
+    /** Two first submissions at the same moment: neither may fail, and both count. */
+    public function testAnotherRequestThatMakesTheRowFirstDoesNotBreakThisOne(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'osf-rate-');
+        try {
+            // Makes the same row just before the first INSERT, as a request beside this one would.
+            $pdo = new class ('sqlite:' . $file) extends PDO {
+                public int $raced = 0;
+
+                public function prepare(string $query, array $options = []): PDOStatement|false
+                {
+                    if (str_starts_with($query, 'INSERT INTO rate_counters') && $this->raced++ === 0) {
+                        $this->exec("INSERT INTO rate_counters VALUES ('ip:x', 1699999980, 1)");
+                    }
+
+                    return parent::prepare($query, $options);
+                }
+            };
+            $this->db = new Database($pdo);
+            (new MigrationRunner($this->db, dirname(__DIR__, 2) . '/migrations'))->migrate();
+            $limiter = $this->limiter();
+
+            self::assertTrue($limiter->hit('ip:x', 3, 60)); // 1 was the other request, this is 2
+            self::assertSame(1, $pdo->raced);
+            self::assertTrue($limiter->hit('ip:x', 3, 60));
+            self::assertFalse($limiter->hit('ip:x', 3, 60));
+            self::assertSame(1, $this->rowCount());
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testAnInsertThatFailsForAnotherReasonIsNotHidden(): void
+    {
+        $this->db->execute("CREATE TRIGGER broken BEFORE INSERT ON rate_counters BEGIN SELECT RAISE(ABORT, 'disk'); END");
+
+        $this->expectException(PDOException::class);
+        $this->limiter()->hit('ip:x', 3, 60);
     }
 
     private function rowCount(): int

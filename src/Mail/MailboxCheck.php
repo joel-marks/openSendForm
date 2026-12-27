@@ -42,9 +42,9 @@ final class MailboxCheck
             self::ACCEPTED => "The mail server accepts mail for {$this->address}.",
             self::REJECTED => "The mail server rejected {$this->address}. openSendForm's hourly self-check sends a "
                 . 'test message to this address, so it must be a real mailbox that accepts mail. In cPanel, create it '
-                . 'under Email Accounts, then add an Email Filter for it (From contains "@" -> Discard Message) so it '
-                . 'stays empty forever. That filter deletes everything sent to the address: if you also read mail '
-                . 'there, use Body contains "[openSendForm monitor]" instead.' . $answer,
+                . 'under Email Accounts, then add an Email Filter for it (Body contains "[openSendForm monitor]" -> '
+                . 'Discard Message), so that the test messages do not pile up. Do not discard anything else: when a '
+                . 'form email cannot be delivered, the notice about it (a bounce) comes to this address.' . $answer,
             self::INCONCLUSIVE => "The mail server does not say whether {$this->address} is a real mailbox. "
                 . 'That is not an error. Just make sure that the mailbox exists.' . $answer,
             default => "Could not check {$this->address}: " . ($this->detail === '' ? 'the mail server did not answer.' : $this->detail),

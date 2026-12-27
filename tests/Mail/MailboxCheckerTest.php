@@ -63,8 +63,9 @@ final class MailboxCheckerTest extends TestCase
         foreach ([
             "openSendForm's hourly self-check sends a test message to this address",
             'it must be a real mailbox that accepts mail',
-            'From contains "@" -> Discard Message',
-            'deletes everything',
+            'Body contains "[openSendForm monitor]" -> Discard Message',
+            'Do not discard anything else',
+            'a bounce',
             'The mail server said: "No Such User Here"',
         ] as $text) {
             self::assertStringContainsString($text, $message);

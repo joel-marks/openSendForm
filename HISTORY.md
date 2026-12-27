@@ -3095,3 +3095,12 @@ and operator-approved.
   `embed-admin.mjs` 12 of 12 in both browsers. osf.js 29,036 bytes (limit 29 KB).
 - Not tested: the on-screen keyboard of a phone; simultaneous messages with MySQL.
 - Deviations: not merged and not released, by Joel's instruction: the architect reviews fix 2 first.
+
+
+## 2026-12-27 - Release v0.7.0
+- Branches: feature/ai-integration (pull request 62, merged), chore/state-files-0.7.0
+- Tasks: the architect approved 7e3d8ea, including the fix for simultaneous messages; pull request 62 merged; tagged
+  v0.7.0 on the merge commit 81fc419; CONTEXT.md and QUESTIONS.md corrected.
+- Test results: CI passed on the pull request and on main. The release workflow passed. The downloaded zip (979,046 bytes),
+  signature and SHA256SUMS verify with `--require-signature`. The docs site deployed with the merge.
+- Deviations: the docs for 0.7.0 were online for a short time before the release, because the merge came first.

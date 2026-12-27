@@ -836,7 +836,7 @@ Found by installing the release zip and causing each failure. The app was not ch
    block (block and classic theme) and in the classic editor.
 2. **Classic editor:** WordPress adds `<p>` and `<br>` between the fields there, but leaves the script alone. It works.
 3. **Online version check:** the file asks the AI to compare its version online. Until the site is
-   deployed with this branch, that address gives 404, which the test sessions reported and handled.
+   deployed with this branch, that address gives 404, which the test sessions reported and handled. Live since 2026-12-27.
 4. **Other languages:** the built-in messages are English only. The file says to use `data-osf-ui="none"` for others.
 5. **"Copy AI instructions" sends the form's name and allowed origins** to whatever tool the user pastes them into,
    as ordered. The guide says so.
@@ -862,7 +862,7 @@ Found by installing the release zip and causing each failure. The app was not ch
    Commit a962003.
 9. **Accents typed with a dead key, and Asian input methods,** are not tested at the moment of wrapping: the test tools cannot
    type that way in Firefox.
-10. **REVIEW NEEDED before 0.7.0 is merged: the fix for simultaneous messages** (commit 2affe2b, `RateLimiter::hit`).
+10. **RESOLVED (2026-12-27, 0.7.0): released as it is. The fix for simultaneous messages** (commit 2affe2b, `RateLimiter::hit`).
    - *Cause:* the limiter looks for the counter row and then makes it. Two requests that are first in a window (one minute
      per address, one hour per form) can both find none; the second INSERT breaks the primary key and gives a 500.
    - *Before the fix, also in v0.6.0:* the refused message was not stored or sent. With JavaScript the visitor saw an error,
@@ -871,3 +871,5 @@ Found by installing the release zip and causing each failure. The app was not ch
    - *To judge:* that request counts itself as the second, also if more came in between, so a limit can be passed by a few
      in the same moment. The limiter already allowed that by design. The admin login uses the same limiter.
    - *Not tested:* MySQL, which cannot be installed yet, and its handling of a failed INSERT.
+   *Ruling:* approved. Open item for later: count a request before checking the limit, so that simultaneous admin sign-in
+   attempts cannot pass it.

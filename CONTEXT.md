@@ -1,10 +1,10 @@
 # openSendForm — current state
 
-Last updated: 2026-12-27 (0.7.0 on feature/ai-integration, not yet released, Claude Code)
+Last updated: 2026-12-27 (v0.7.0 released, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end, current release **v0.6.0**, next 0.7.0: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, current release **v0.7.0**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
@@ -215,7 +215,8 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 
 ## Open items
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
-- **0.7.0 waits for the architect's review** of the RateLimiter fix. QUESTIONS.md, AI integration 10.
+- **Rate limiter:** it should count a request before it checks the limit, so that simultaneous admin sign-in attempts
+  cannot pass the limit. Not built. QUESTIONS.md, AI integration 10.
 - QUESTIONS.md, AI integration 6 (on-screen keyboard of a phone not tested), 9 (dead keys not tested); embed polish.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.

@@ -873,3 +873,28 @@ Found by installing the release zip and causing each failure. The app was not ch
    - *Not tested:* MySQL, which cannot be installed yet, and its handling of a failed INSERT.
    *Ruling:* approved. Open item for later: count a request before checking the limit, so that simultaneous admin sign-in
    attempts cannot pass it.
+
+## Data protection core (2026-12-27, feature/data-protection-core)
+
+Nothing blocks. Decisions taken where the prompt left room; please confirm or correct:
+
+1. **Old `dead` messages that still have content are tried again** for a full new period after the upgrade. They are
+   undelivered messages, and the prompt gives those a new period. A site can thus deliver a message that is months old.
+2. **"Shortly before expiry" is 2 hours.** Cron is hourly, so a later attempt could miss its turn.
+3. **Records:** the 30 days count from delivery or expiry, not from the submission.
+4. **The monitor's own message** is tried once and never retried; the next run sends a new one.
+5. **`MAIL_RETRY_BACKOFF_MINUTES`** still sets the first waits, as before. Only `MAIL_MAX_ATTEMPTS` is ignored.
+6. **`monitor_checks`** (the monitor's own results, one row per check, no visitor data) has no deletion time.
+7. **The website address (`origin`)** stays in the delivery record for 30 days. It is the form's website, not the visitor.
+8. **A keyed hash of an address is still personal data** under the GDPR while the row exists. The README therefore names it,
+   with its time. On a site without cron and visits, a row stays until the next sweep.
+9. **After a rollback to 0.7.0** the old version stores addresses again, and nobody deletes the copies until the next upgrade.
+   The copy left by the rollback contains whatever had waited.
+10. **Upgrading by hand:** between copying the files and `bin/osf migrate`, submissions fail, because the new columns are
+    missing. The README already says to run it straight away; the Upgrade page is not affected.
+11. **MySQL:** nothing is overwritten or compacted there, and copies are the site owner's. Not testable (see Open items).
+12. **The guides go online with the merge, before the release.** They are written to be true for 0.7.0 too where possible
+    (both sets of status names). Merge shortly before the release if that matters.
+13. **Release notes must say:** stored content of delivered messages is deleted by the upgrade; the setting that kept it is
+    gone; undelivered messages now have a period; the filter that discards everything should be replaced.
+14. **The version of the AI instructions** went from 1 to 2, so copies of version 1 tell the AI to use the online one.

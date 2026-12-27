@@ -3134,3 +3134,16 @@ and operator-approved.
 - Test results: PHPUnit 1224 tests OK, run in 6 parallel parts. Docs build, link check and 19 checker tests OK. `embed-admin.mjs` 12 of 12 in both browsers.
   Guide, landing page and guides index at 375 and 1280 px in both themes: no overflow, no console errors, no third-party requests.
 - Deviations: none in scope. Open points in QUESTIONS.md, data protection guide.
+
+
+## 2026-12-27 - Remembered devices, version 0.9.0
+- Branch: feature/remember-device (pull request open, not merged, not released)
+- Tasks: all 9. Sessions of 2 hours idle in var/sessions/; "Keep me signed in on this device for 30 days"; device list on the account
+  page; every removal trigger; current password for a form's recipient, SMTP and From settings and adding an admin; guide, README and
+  release notes; migration 016.
+- Test results: PHPUnit 1309 tests OK, run file by file, 8 at a time. Docs build, link check and 19 checker tests OK.
+  New `remember-device.mjs` and `embed-admin.mjs` (12 of 12) OK in Firefox 153 and Chromium 151. Release zip builds and verifies.
+- By hand: the real 0.8.0 code signed in, this branch took over the same folder and cookie, then 0.8.0 again: signed in each time.
+  The full upgrade is tested with the stand-in release of `ReleaseFixture` on a database that the 0.8.0 code made.
+- Found by the tests: after a rollback a session started by a device was ended. Fixed.
+- Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, remembered devices.

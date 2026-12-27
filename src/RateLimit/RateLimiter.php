@@ -6,6 +6,7 @@ namespace OpenSendForm\RateLimit;
 
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Storage\Database;
+use PDOException;
 
 /**
  * Fixed-window rate limiter backed by the rate_counters table.
@@ -59,20 +60,33 @@ final class RateLimiter
             ['bucket' => $bucket, 'window_start' => $windowStart]
         );
 
+        $count = (int) ($row['count'] ?? 0) + 1;
         if ($row === null) {
-            $this->db->execute(
-                'INSERT INTO rate_counters (bucket, window_start, count) VALUES (:bucket, :window_start, 1)',
-                ['bucket' => $bucket, 'window_start' => $windowStart]
-            );
-            $count = 1;
+            try {
+                $this->db->execute(
+                    'INSERT INTO rate_counters (bucket, window_start, count) VALUES (:bucket, :window_start, 1)',
+                    ['bucket' => $bucket, 'window_start' => $windowStart]
+                );
+            } catch (PDOException $e) {
+                // Another request made the row since we looked: that must not refuse this one.
+                if ($this->increment($bucket, $windowStart) === 0) {
+                    throw $e;
+                }
+                $count = 2;
+            }
         } else {
-            $this->db->execute(
-                'UPDATE rate_counters SET count = count + 1 WHERE bucket = :bucket AND window_start = :window_start',
-                ['bucket' => $bucket, 'window_start' => $windowStart]
-            );
-            $count = (int) $row['count'] + 1;
+            $this->increment($bucket, $windowStart);
         }
 
         return $count <= $limit;
+    }
+
+    /** @return int Rows changed: 0 when the row does not exist. */
+    private function increment(string $bucket, int $windowStart): int
+    {
+        return $this->db->execute(
+            'UPDATE rate_counters SET count = count + 1 WHERE bucket = :bucket AND window_start = :window_start',
+            ['bucket' => $bucket, 'window_start' => $windowStart]
+        )->rowCount();
     }
 }

@@ -9,6 +9,7 @@ use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
 use OpenSendForm\Config;
+use OpenSendForm\Embed\AiInstructions;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
@@ -186,6 +187,26 @@ final class EmbedPanelTest extends TestCase
         self::assertStringNotContainsString('data-osf-contact=', (string) $this->get($edit)->getBody());
     }
 
+    public function testTheAiInstructionsCanBeCopiedWithAndWithoutJavaScript(): void
+    {
+        $form = $this->forms->createForm('Contact', 'private@example.com', ['https://example.com']);
+        $this->forms->setTurnstile((int) $form['id'], 'site', 'turnstile-secret-value');
+        $form = $this->forms->findById((int) $form['id']);
+        $this->login();
+
+        $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
+        $panel = (string) strstr($body, 'id="embed"');
+        $text = htmlspecialchars(AiInstructions::forForm($form, self::HOST), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        // Copying counts as copying the embed code, through the same form.
+        self::assertStringContainsString('data-copy="' . $text . '" data-copied-form="embed-copied"', $panel);
+        self::assertStringContainsString('<code>' . $text . '</code>', $panel);
+        self::assertStringContainsString('Copy AI instructions', $panel);
+        self::assertStringContainsString('for an AI coding tool', $panel);
+        self::assertStringNotContainsString('private@example.com', $panel);
+        self::assertStringNotContainsString('turnstile-secret-value', $body);
+    }
+
     public function testNewFormScreenHasNoEmbedPanel(): void
     {
         $this->login();
@@ -193,6 +214,7 @@ final class EmbedPanelTest extends TestCase
         $body = (string) $this->get(self::HOST . '/admin/forms/new')->getBody();
 
         self::assertStringNotContainsString('Embed code', $body);
+        self::assertStringNotContainsString('AI instructions', $body);
         self::assertStringNotContainsString('embed/osf.js', $body);
     }
 

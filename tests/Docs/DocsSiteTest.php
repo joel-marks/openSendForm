@@ -34,7 +34,10 @@ final class DocsSiteTest extends TestCase
         }
 
         // The links known to exist, so that a broken search cannot pass unseen.
-        foreach (['guides/install', 'guides/reinstall', 'guides/turnstile', 'guides/local-testing'] as $path) {
+        foreach ([
+            'guides/install', 'guides/reinstall', 'guides/turnstile', 'guides/local-testing', 'guides/embed',
+            'guides/build-with-ai', 'osf-integration.md',
+        ] as $path) {
             self::assertArrayHasKey($path, $links);
         }
         foreach ($links as $path => $names) {
@@ -99,7 +102,26 @@ final class DocsSiteTest extends TestCase
             }
         }
 
-        return false;
+        // Plain files, such as osf-integration.md, come from an endpoint.
+        return is_file(self::root() . '/docs/src/pages/' . $path . '.ts');
+    }
+
+    // --- Files for AI tools -----------------------------------------------
+
+    public function testTheInstructionsForAiToolsArePublishedFromTheOneMaster(): void
+    {
+        $endpoint = (string) file_get_contents(self::root() . '/docs/src/pages/osf-integration.md.ts');
+        self::assertStringContainsString("'../../../templates/embed/osf-integration.md?raw'", $endpoint);
+
+        $title = strtok((string) file_get_contents(self::root() . '/templates/embed/osf-integration.md'), "\n");
+        foreach (self::read('docs/src') + self::read('docs/public') as $name => $text) {
+            self::assertStringNotContainsString((string) $title, $text, "{$name} is a second copy");
+        }
+        self::assertStringContainsString('/osf-integration.md', self::read('docs/src')['docs/src/pages/llms.txt.ts']);
+
+        // A change to the master alone must publish the site again.
+        $workflow = (string) file_get_contents(self::root() . '/.github/workflows/docs.yml');
+        self::assertSame(2, substr_count($workflow, "- 'templates/embed/osf-integration.md'"));
     }
 
     // --- Styling and copy -------------------------------------------------
@@ -162,13 +184,16 @@ final class DocsSiteTest extends TestCase
         self::assertStringContainsString("'../public/assets/tokens.css'", $config);
 
         foreach (self::read('docs/src') + self::read('docs/public') as $name => $text) {
+            if (preg_match('/\.mdx?$/', $name) === 1) {
+                $text = (string) preg_replace('/^```.*?^```$/ms', '', $text); // examples for the reader's own website
+            }
             self::assertDoesNotMatchRegularExpression('/--osf-[\w-]+\s*:\s/', $text, "{$name} defines an --osf-* token");
         }
     }
 
     public function testPagesCarryNoEmDash(): void
     {
-        foreach (self::read('docs/src/content') as $name => $text) {
+        foreach (self::read('docs/src/content') + self::read('docs/src/pages') as $name => $text) {
             self::assertStringNotContainsString(self::EM_DASH, $text, "{$name} uses an em dash");
         }
     }

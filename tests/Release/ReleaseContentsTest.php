@@ -43,6 +43,18 @@ final class ReleaseContentsTest extends TestCase
         }
     }
 
+    /** The admin panel copies this file, so a release without it is broken. */
+    public function testTheInstructionsForAiToolsShip(): void
+    {
+        $file = 'templates/embed/osf-integration.md';
+        self::assertFileExists(dirname(__DIR__, 2) . '/' . $file);
+        self::assertContains($file, osf_verify_required());
+        foreach (osf_build_exclusions() as $excluded) {
+            self::assertFalse($file === $excluded || str_starts_with($file, $excluded . '/'), $excluded);
+        }
+        self::assertStringContainsString($file, $this->verify([]), 'the verifier must miss it in an incomplete zip');
+    }
+
     /**
      * @return array<string, array{string, string}>
      */

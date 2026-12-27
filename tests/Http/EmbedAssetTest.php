@@ -29,11 +29,11 @@ final class EmbedAssetTest extends TestCase
      * invisible token retry, Turnstile, aria-live, themeable injected CSS) does
      * not fit in 12 KB as readable source — even stripped of all whitespace it
      * exceeds it. Raised from 16 KB to 24 KB on 2026-12-26 (architect's ruling) for
-     * the connection probe and recovery, to 26 KB for the visible recovery lines, and to 28 KB
-     * for the Turnstile row. This guard therefore prevents regression/bloat rather than
+     * the connection probe and recovery, to 26 KB for the visible recovery lines, to 28 KB
+     * for the Turnstile row, and to 29 KB for typing safely. This guard therefore prevents regression/bloat rather than
      * asserting the (infeasible) 12 KB. See QUESTIONS.md / HISTORY.md.
      */
-    private const SIZE_CEILING = 28672;
+    private const SIZE_CEILING = 29696;
     private const CONFETTI_CEILING = 4096;
 
     private function embedPath(): string

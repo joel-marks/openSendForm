@@ -26,6 +26,7 @@ use function OpenSendForm\Admin\icon;
  * @var string      $contact    Public contact email, or empty.
  * @var string      $installUrl Installation base URL, or empty if unknown.
  * @var string      $snippet    The embed code; empty hides its panel.
+ * @var string      $aiInstructions The embed code with instructions for an AI coding tool.
  * @var bool        $confetti
  * @var \OpenSendForm\Embed\EmbedStatus $embedStatus Existing forms only.
  * @var array{contact: string, nojs: bool, turnstile: bool} $savedForm Existing forms only: as saved.
@@ -232,14 +233,22 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
             <?php endif; ?></p>
         <p class="osf-copy">
             <button type="button" class="secondary outline" data-copy="<?= h($snippet) ?>" data-copied-form="embed-copied"><?= icon('copy') ?> Copy embed code</button>
+            <button type="button" class="secondary outline" data-copy="<?= h($aiInstructions) ?>" data-copied-form="embed-copied"><?= icon('copy') ?> Copy AI instructions</button>
         </p>
+        <p>The AI instructions are for an AI coding tool that adds this form to your website: they contain
+            this embed code and the rules for using it.
+            <a href="https://opensendform.com/guides/build-with-ai/" target="_blank" rel="noopener">How to use them</a></p>
         <form id="embed-copied" method="post" action="/admin/forms/<?= (int) $formId ?>/embed/copied">
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
             <input type="hidden" name="fingerprint" value="<?= h($embedFingerprint) ?>">
             <button type="submit" class="secondary osf-btn-sm">I have copied it</button>
-            <small>For when you select the code by hand. openSendForm then tells you when it changes.</small>
+            <small>For when you select the code or the AI instructions by hand. openSendForm then tells you when it changes.</small>
         </form>
         <pre><code><?= h($snippet) ?></code></pre>
+        <details class="osf-ai-instructions">
+            <summary>Show the AI instructions</summary>
+            <pre tabindex="0"><code><?= h($aiInstructions) ?></code></pre>
+        </details>
         <small>Theme it with CSS variables (<code>--osf-accent</code>,
             <code>--osf-error</code>, <code>--osf-radius</code>, …) and listen for
             <code>osf:ready</code> / <code>osf:success</code> / <code>osf:error</code> events. See the

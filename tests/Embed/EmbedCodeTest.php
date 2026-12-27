@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 final class EmbedCodeTest extends TestCase
 {
     /** The starter is pasted into every page with a form. */
-    private const STARTER_CEILING = 8192;
+    private const STARTER_CEILING = 8704;
 
     private static function read(string $path): string
     {
@@ -66,6 +66,26 @@ final class EmbedCodeTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/[^\x00-\x7F]/', $starter);
         // One "openSendForm" installation is as good as another: no address is built in.
         self::assertStringNotContainsString('app.opensendform', $starter);
+    }
+
+    /**
+     * WordPress alters scripts in page content: it reads "<" up to the next ">" as a
+     * tag and escapes every "&" in it, also in a Custom HTML block (wptexturize), and
+     * its classic editor adds <p> around block tags and at blank lines (wpautop). A
+     * starter with none of these comes through unchanged. Write && as a ternary or an
+     * early return, turn a comparison around, and make elements with createElement.
+     */
+    public function testWordPressHasNothingToAlterInTheStarter(): void
+    {
+        $starter = EmbedCode::starter();
+
+        self::assertStringNotContainsString('&', $starter);
+        self::assertStringNotContainsString('<', $starter);
+        self::assertDoesNotMatchRegularExpression('/\n[ \t]*\n/', $starter, 'no blank lines');
+        self::assertStringNotContainsString(']]>', $starter);
+        self::assertStringEndsWith("\n", $starter);
+        // The script's own tags are the only ones around it.
+        self::assertSame("<script>\n{$starter}</script>", EmbedCode::script());
     }
 
     public function testTheStarterParsesUnderNode(): void

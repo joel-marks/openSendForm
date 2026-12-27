@@ -147,12 +147,13 @@
     var inside = form.contains(active);
     var start = inside ? active.selectionStart : null, end = inside ? active.selectionEnd : null;
     form.parentNode.insertBefore(root, form);
-    if (root.moveBefore && root.isConnected) {
+    // Not in Firefox (the only one with mozInnerScreenX): after its moveBefore, a field
+    // in use loses the next text typed or pasted, and the page can even crash.
+    if (root.moveBefore && root.isConnected && !('mozInnerScreenX' in window)) {
       root.moveBefore(form, null); // keeps focus and the on-screen keyboard
     } else {
       root.appendChild(form);
     }
-    // Firefox's moveBefore still takes the focus away from a textarea.
     if (inside && document.activeElement !== active) {
       active.focus({ preventScroll: true });
       if (typeof start === 'number') { active.setSelectionRange(start, end); }
@@ -465,7 +466,13 @@
       field.setAttribute('aria-invalid', 'true');
       var note = el('p', { 'class': 'osf-field-error' }, message);
       if (field.parentNode) { field.parentNode.insertBefore(note, field.nextSibling); }
-      try { field.focus(); } catch (e) { /* ignore */ }
+      if (!elsewhere()) { try { field.focus(); } catch (e) { /* ignore */ } }
+    }
+
+    /** Someone who went on to type outside this form keeps the focus: keys would go astray. */
+    function elsewhere() {
+      var at = document.activeElement;
+      return at && !root.contains(at) && at.matches('input,textarea,select,[contenteditable]');
     }
 
     function showFormError(message) {
@@ -488,7 +495,7 @@
       root.appendChild(overlay);
 
       var release = trapFocus(dialog);
-      ok.focus();
+      if (!elsewhere()) { ok.focus(); }
 
       function close() {
         release();

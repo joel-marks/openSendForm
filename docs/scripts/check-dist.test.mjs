@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { checkDist } from './check-dist.mjs';
 
-function check(site) {
+function check(site, textFiles) {
 	const dist = mkdtempSync(join(tmpdir(), 'check-dist-'));
 	try {
 		for (const [name, contents] of Object.entries(site)) {
 			mkdirSync(dirname(join(dist, name)), { recursive: true });
 			writeFileSync(join(dist, name), contents);
 		}
-		return checkDist(dist);
+		return checkDist(dist, textFiles);
 	} finally {
 		rmSync(dist, { recursive: true });
 	}
@@ -62,3 +62,22 @@ test('refuses other hosts in css and js files', () => {
 });
 
 test('refuses a folder without a build', () => assert.equal(check({}).length, 1));
+
+test('checks the links in text and Markdown files', () => {
+	const page = { 'index.html': '', 'guides/x/index.html': '<h2 id="part">Part</h2>' };
+	const link = (path) => check({ ...page, 'llms.txt': `See [x](https://opensendform.com${path}).` });
+	assert.deepEqual(link('/guides/x/#part'), []);
+	assert.deepEqual(link(''), []);
+	assert.equal(link('/nope/').length, 1);
+	assert.equal(link('/guides/x/#nope').length, 1);
+	assert.equal(check({ ...page, 'a.md': '<!DOCTYPE html><p>x</p>' }).length, 1);
+	assert.equal(check({ ...page, 'a.md': '' }).length, 1);
+});
+
+test('wants the files for AI tools, equal to their source', () => {
+	const wanted = { 'a.md': new URL(import.meta.url), 'llms.txt': null };
+	const source = readFileSync(new URL(import.meta.url), 'utf8');
+	assert.equal(check({ 'index.html': '' }, wanted).length, 2);
+	assert.ok(check({ 'index.html': '', 'a.md': 'other', 'llms.txt': 'x' }, wanted)[0].includes('differs'));
+	assert.ok(!check({ 'index.html': '', 'a.md': source, 'llms.txt': 'x' }, wanted).some((p) => p.includes('differs')));
+});

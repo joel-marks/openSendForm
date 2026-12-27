@@ -1033,6 +1033,9 @@ input[type="checkbox"].osf-switch:focus-visible {
 
 .osf-flash > form { margin-bottom: 0; }
 
+.osf-ai-instructions summary { cursor: pointer; }
+.osf-ai-instructions pre { max-height: 24rem; }
+
 /* --- Click-to-copy key ------------------------------------------------ */
 
 .osf-copy {

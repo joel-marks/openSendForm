@@ -1,0 +1,97 @@
+---
+title: Build with AI
+description: Give your AI coding tool the right instructions, so that it adds an openSendForm form to your website without breaking it.
+---
+
+import { LinkButton } from '@astrojs/starlight/components';
+
+AI coding tools can add a form to your website. But they often guess: they write their own script, leave parts out, or hide errors. This file tells them how to do it properly.
+
+<LinkButton href="/osf-integration.md" download="osf-integration.md" icon="download" iconPlacement="start">Download the instructions</LinkButton> <LinkButton href="/osf-integration.md" variant="secondary" icon="document" iconPlacement="start">Read them</LinkButton>
+
+## When to use it
+
+Use it when an AI tool edits your website's code, for example Claude Code, Cursor, GitHub Copilot or Gemini CLI.
+
+If you paste the form into the page yourself, you do not need it. Follow [Embed a form](/guides/embed/) instead.
+
+## Three steps
+
+1. **Copy.** In the admin panel, open **Forms** and press **Edit** beside your form. Under **Embed code**, press **Copy AI instructions**.
+2. **Give it to your AI tool,** together with what you want. See the [example](#an-example-first-message).
+3. **Check the result.** See [how to check the work](#check-the-work).
+
+**Copy AI instructions** gives you the whole file, with your form's details and embed code above it. The button is there from version 0.7.0.
+
+If your website runs on WordPress, you need version 0.7.0 or newer: WordPress breaks the script of older embed code. See [WordPress](/guides/embed/#wordpress).
+
+With an older version, or if you do not have a form yet, use the download above. Then also give the tool your embed code from **Copy embed code**.
+
+## Attach it in your tool
+
+Save the text as a file in your website's folder, for example `osf-instructions.md`, and point to it. Then the tool can copy the embed code instead of typing it again:
+
+| Tool | How |
+| --- | --- |
+| Claude Code | Type `@osf-instructions.md` in your message |
+| Cursor | Type `@` in the chat and choose the file |
+| Gemini CLI | Type `@osf-instructions.md` in your message |
+| GitHub Copilot in VS Code | Type `#` and the file name, or choose **Add Context** |
+
+In any other tool, attach the file or paste the text into the chat.
+
+Delete the file when the work is done, or keep it out of the published website.
+
+## An example first message
+
+```text
+Add a contact form to the contact page of this website, using
+openSendForm. Follow @osf-instructions.md exactly.
+
+Fields: name, email, phone (optional) and message.
+The website is https://www.example.com, and I test it
+on http://localhost:4321.
+
+Ask me if something is missing. Do not send test messages.
+```
+
+Replace the addresses and fields with your own.
+
+## What it should ask you
+
+A good tool looks in your project first, and asks only what it cannot find:
+
+- the address of your openSendForm installation, and the embed code
+- the live and local addresses of your website
+- which fields you want
+- whether the form uses Turnstile
+- whether your privacy page limits what may load before a visitor acts
+- whether you want a public contact email
+
+Your local address must be in the form's **Allowed origins (one per line)** too, or the form does not connect on your computer. See [Test forms locally](/guides/local-testing/).
+
+## Never share these
+
+No AI tool needs them for this work:
+
+- your **Turnstile secret key**. The site key is public
+- your **email (SMTP) password**
+- your **admin password**, recovery codes or sign-in codes
+- the `var` folder of your installation
+
+If a tool asks for one of these, say no. The text from **Copy AI instructions** contains none of them, and it leaves out the address that receives your messages. It does contain the form's name, its allowed origins and the contact email if you set one.
+
+## Check the work
+
+Do not rely on "it works" alone. Check these yourself:
+
+1. **The form connects.** Open the page and scroll to the form. "This form needs JavaScript." is gone, and the button can be pressed.
+2. **Turnstile is visible,** if the form uses it.
+3. **The code is unchanged.** Ask: "Is the openSendForm script exactly the same as in my instructions? Compare them." The tool must not have written its own script.
+4. **It fails safely.** Fill in the form, turn off your internet connection and press the button. You stay on the page and your text is still there.
+5. **It looks right** on a phone and on a computer.
+6. **A real message arrives.** Send one yourself. Check the inbox, and **Submissions** in the admin panel.
+
+If something is wrong, give the tool the exact text on the page and the line in the browser console that starts with `openSendForm:`. The instructions have a table of faults and fixes.
+
+For more about the form itself, see [Embed a form](/guides/embed/).

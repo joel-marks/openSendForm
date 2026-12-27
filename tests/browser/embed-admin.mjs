@@ -17,7 +17,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,7 +51,7 @@ writeFileSync(`${base}/var/install.lock`, '');
 php(`(new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   $hasher = new OpenSendForm\\Auth\\PasswordHasher(PASSWORD_BCRYPT);
   (new OpenSendForm\\Auth\\AdminRepository($db, $hasher, new OpenSendForm\\Auth\\RecoveryCodes($hasher)))->createAdmin('a@example.com', 'Admin', '${PASSWORD}');`);
-const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env, stdio: 'ignore' });
+const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env, stdio: 'ignore', detached: true });
 for (let i = 0; !(await fetch(`${HOST}/health`).then((r) => r.ok, () => false)); i++) {
   if (i > 50) throw new Error('The PHP server did not start.');
   await new Promise((r) => setTimeout(r, 100));
@@ -136,7 +136,7 @@ const tests = {
     equal('recorded', (await answer).status(), 204);
     await page.locator('[data-embed-status]').getByText('This page will tell you').waitFor();
     equal('address', record(id).url, HOST);
-    const code = await page.locator('#embed pre').innerText();
+    const code = await page.locator('#embed > pre').innerText();
     equal('clipboard', (await page.evaluate(() => window.copiedText)).trim(), code.trim());
 
     await page.fill('#contact_email', 'hi@example.com');
@@ -156,6 +156,47 @@ const tests = {
     equal('focus is not lost', await page.evaluate(() => document.activeElement.matches('[data-embed-status]')), true);
     await edit(page, id);
     equal('gone for good', await amber(page).count(), 0);
+  },
+  async 'Copy AI instructions: the whole text, and it counts as copying the code'(b) {
+    const page = await admin(b);
+    const id = newForm('hi@example.com');
+    const press = async () => {
+      const answer = copied(page);
+      await page.getByRole('button', { name: 'Copy AI instructions' }).click();
+      equal('recorded', (await answer).status(), 204);
+    };
+    await edit(page, id);
+    await press();
+    await page.locator('[data-embed-status]').getByText('This page will tell you').waitFor();
+    equal('address', record(id).url, HOST);
+    const text = await page.evaluate(() => window.copiedText);
+    const code = await page.locator('#embed > pre').textContent();
+    ok('the exact embed code', text.includes('````html\n' + code + '````\n'));
+    ok('the whole file', text.endsWith(readFileSync(join(ROOT, 'templates/embed/osf-integration.md'), 'utf8')));
+    ok('not the recipient', !text.includes('owner@example.com'));
+
+    await page.fill('#contact_email', '');
+    await save(page);
+    await page.getByText(CHANGED).waitFor();
+    ok('amber', await amber(page).isVisible());
+    await press();
+    await amber(page).waitFor({ state: 'detached' });
+    ok('the new code', !(await page.evaluate(() => window.copiedText)).includes('data-osf-contact="hi@'));
+    await edit(page, id);
+    equal('gone for good', await amber(page).count(), 0);
+  },
+  async 'without JavaScript: the AI instructions can be opened and selected'(b) {
+    const page = await admin(b, { javaScriptEnabled: false });
+    const id = newForm();
+    await edit(page, id);
+    const text = page.locator('.osf-ai-instructions pre');
+    ok('closed at first', await text.isHidden());
+    await page.getByText('Show the AI instructions').click();
+    ok('open', await text.isVisible());
+    ok('form and file', /osf_[0-9a-f]+[\s\S]*# Add an openSendForm form to a website[\s\S]*More help/.test(await text.innerText()));
+    await page.locator('#embed-copied button').click();
+    await page.getByText('Noted. This page will tell you').waitFor();
+    equal('recorded', record(id).url, HOST);
   },
   async 'separate parts count only when all of them are copied'(b) {
     const page = await admin(b);
@@ -253,6 +294,7 @@ for (const width of WIDTHS) {
       }).map((n) => n.outerHTML.slice(0, 80));
       return [wide > 0 ? wide : 0, out];
     });
+    await page.getByText('Show the AI instructions').click();
     equal('while editing', await fits(), [0, []]);
     await save(page);
     ok('amber', await amber(page).isVisible());
@@ -340,7 +382,7 @@ try {
     }));
   }
 } finally {
-  server.kill();
+  process.kill(-server.pid); // and its workers, which would live on
   rmSync(base, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

@@ -821,3 +821,53 @@ Found by installing the release zip and causing each failure. The app was not ch
    before it wraps the form, for both kinds of code.
 9. **Release notes** come from `.github/release-notes/<tag>.md`, a small addition to release.yml that first runs
    with the v0.6.0 tag.
+
+
+## AI integration (feature/ai-integration, 2026-12-27)
+
+1. **RESOLVED (2026-12-27, 0.7.0).** **WordPress breaks the 0.6.0 embed code in page content.** Found while checking the examples. In a
+   Custom HTML block, WordPress 7.2 (block theme and classic theme) reads `tries < 10 ... >` in the starter as a tag
+   and turns `&&` into `&#038;&#038;`. The script then has a syntax error, and the form stays off with "This form needs
+   JavaScript." Nothing is lost, but the form never works. The code was frozen for this sprint, so only the
+   documentation changed: form in the block, script in the footer (tested in both themes). A later starter could avoid
+   `<` before `&`, at the cost of new embed code: forms show the neutral "newer code" notice. Wanted?
+   Client websites on WordPress that are being updated now should be checked.
+   *Ruling:* fix it in 0.7.0. The starter has no `&` and no `<` any more. Pasted in one piece, it works in a Custom HTML
+   block (block and classic theme) and in the classic editor.
+2. **Classic editor:** WordPress adds `<p>` and `<br>` between the fields there, but leaves the script alone. It works.
+3. **Online version check:** the file asks the AI to compare its version online. Until the site is
+   deployed with this branch, that address gives 404, which the test sessions reported and handled.
+4. **Other languages:** the built-in messages are English only. The file says to use `data-osf-ui="none"` for others.
+5. **"Copy AI instructions" sends the form's name and allowed origins** to whatever tool the user pastes them into,
+   as ordered. The guide says so.
+6. **RESOLVED (2026-12-27, 0.7.0). Firefox lost typed text while osf.js wrapped the form.** Also in 0.6.0. After Firefox's
+   `moveBefore`, a single-line field in use loses the next text it gets: a typed letter, or a whole piece that is pasted or
+   filled in. Sometimes the page crashed. *Ruling:* fix it in 0.7.0, osf.js up to 29 KB.
+   *Done:* osf.js no longer uses `moveBefore` in Firefox, but the older way of moving that browsers without it use.
+   The first proposal (`active.blur()`) also worked, but sent an early `change` event to the website's own scripts.
+   **Not tested: the on-screen keyboard of a phone.** No simulator is installed; Joel tries it after the upgrade.
+   Firefox for Android now also moves the older way, which may close the keyboard for a moment.
+7. **RESOLVED (2026-12-27, 0.7.0). Random failures of the Firefox embed suite.** Causes, each with a trace:
+   - *Product, item 6:* the test's text for the email field was lost, so the browser refused to send an empty required
+     field. All failures on a quiet computer were this ("submit answered", "other JSON", "a starter from before", confetti).
+   - *Product, server:* two first submissions in the same moment both made the rate counter's row, and one got a 500. The
+     visitor saw an error and kept the text. Fixed in `RateLimiter`; see item 10.
+   - *Tests, only on an overloaded computer:* `min_seconds` and the length of the confetti were timed by the test instead
+     of the page; "several forms" typed behind a dialog; waits were too short.
+   - *Tests:* each run left about 16 PHP processes behind, thousands in all. Both suites now stop them.
+8. **RESOLVED (2026-12-27, 0.7.0). Two forms on one page.** Found in a trace of item 7. The "Message sent" dialog of one form
+   took the focus from a visitor who had gone on to type in the other form or elsewhere on the page. The next letters were
+   lost, and a space pressed OK. The dialog, and the message at a refused email address, now leave the focus with someone
+   who is typing outside that form.
+   Commit a962003.
+9. **Accents typed with a dead key, and Asian input methods,** are not tested at the moment of wrapping: the test tools cannot
+   type that way in Firefox.
+10. **REVIEW NEEDED before 0.7.0 is merged: the fix for simultaneous messages** (commit 2affe2b, `RateLimiter::hit`).
+   - *Cause:* the limiter looks for the counter row and then makes it. Two requests that are first in a window (one minute
+     per address, one hour per form) can both find none; the second INSERT breaks the primary key and gives a 500.
+   - *Before the fix, also in v0.6.0:* the refused message was not stored or sent. With JavaScript the visitor saw an error,
+     never a success, and kept the text. Without JavaScript (allow_nojs) the browser shows an error reply instead.
+   - *Fix:* when the INSERT fails, count on the existing row; if there is none, the error is passed on as before.
+   - *To judge:* that request counts itself as the second, also if more came in between, so a limit can be passed by a few
+     in the same moment. The limiter already allowed that by design. The admin login uses the same limiter.
+   - *Not tested:* MySQL, which cannot be installed yet, and its handling of a failed INSERT.

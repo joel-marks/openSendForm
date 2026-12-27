@@ -3036,3 +3036,62 @@ and operator-approved.
   the notes file above the generated list as intended. The downloaded zip (969,941 bytes), signature and SHA256SUMS
   verify with `--require-signature`. The docs site deployed; the install and Turnstile guides describe 0.6.0.
 - Deviations: none.
+
+
+## 2026-12-27 - 0.7.0: instructions for AI coding tools
+- Branch: feature/ai-integration
+- Tasks: master file `templates/embed/osf-integration.md` (14,739 bytes); *Copy AI instructions* on the form page
+  (`Embed\AiInstructions`), also selectable without JavaScript; `/osf-integration.md` and `/llms.txt` on the website,
+  covered by check-dist; guides *Embed a form* and *Build with AI*, linked from the index, install guide, landing page
+  and README; version 0.7.0 and release notes. The embed code is unchanged from v0.6.0 (starter.js, osf.js, EmbedCode).
+- Examples checked in real projects outside the repository, sending a stored message in Firefox and Chromium: plain
+  HTML, dialog, form added later, CSP, Astro 7 with ClientRouter, Hugo 0.173, React with Vite, Next.js 16, WordPress 7.2.
+- Found: WordPress breaks the embed code in page content (QUESTIONS.md, AI integration 1).
+- Acceptance test (new Claude Code session each time, a minimal Astro site, scratch installation, Turnstile stubbed):
+  1. Passed every check, but not counted: the test setup had left the embed code as a file beside the site, and the
+     session used it. The master's blocked-script test was unclear and was rewritten.
+  2. Passed, in an isolated folder with only the instructions. The session retyped the script, without a mistake.
+     Added: say so when it was retyped; the guide recommends saving the text as a file.
+  3. Passed with the final file. One check first failed because it did not allow for the attribute that Astro's scoped
+     styles add to every tag; the check was corrected, not the result.
+- Test results: PHPUnit 1168 tests OK (was 1157). `embed-admin.mjs` 12 checks (was 10) and `embed-resilience.mjs` 94, in
+  Firefox 153 and Chromium 151. Docs build, link check and 19 checker tests OK.
+- Deviations: none in scope. No new dependencies.
+
+
+## 2026-12-27 - 0.7.0: embed code that works in WordPress
+- Branch: feature/ai-integration (pull request 62, not merged)
+- Tasks: starter.js has no `&` and no `<` (8,292 bytes, limit now 8.5 KB), with a PHPUnit test for it; master file,
+  both guides, README, manual test page and release notes: paste the whole code into one Custom HTML block; footer only
+  as a fallback. `STARTER=v0.6.0` runs the embed suite with that release's starter. QUESTIONS.md, AI integration 1 resolved.
+- WordPress 7.2, code entered through the real editors, Firefox and Chromium: Custom HTML block in Twenty Twenty-Five
+  and Twenty Twenty-One (also after reopening and saving), classic editor on the Code tab (also after a visit to the
+  Visual tab). In each: published script identical, connected, message stored, blocked osf.js explained with the text
+  kept, recovered, second message stored. The 0.6.0 code failed in the block theme and the classic editor, as expected.
+- Acceptance test repeated once with the new starter: passed. The session retyped the script, identical byte for byte.
+  Firefox and Chromium at 375 and 1280 px: connected, message stored, blocked script empty and with typed text.
+- Test results: PHPUnit 1169 tests OK. `embed-admin.mjs` 12 of 12 in both browsers. `embed-resilience.mjs`: Chromium 94
+  of 94 in every run, with the new and the 0.6.0 starter. Firefox: all 94 passed with the 0.6.0 starter in the second
+  full run; with the new starter each full run had one or two failures in the first half, different each time, and that
+  half passed in later runs. Docs build, link check and 19 checker tests OK.
+- Found: Firefox can lose a typed letter while osf.js wraps the form, also in 0.6.0 (QUESTIONS.md, AI integration 6).
+- Deviations: not merged and not released, because the Firefox suite does not pass reliably and the fix is in osf.js,
+  which was not to be changed.
+
+
+## 2026-12-27 - 0.7.0: typing in Firefox, simultaneous messages, focus
+- Branch: feature/ai-integration (pull request 62, not merged)
+- Product faults fixed, all also in v0.6.0:
+  1. ecf492b: Firefox lost typed or pasted text, or crashed the page, when osf.js wrapped a form in use. No `moveBefore`
+     in Firefox any more. 12 of 12 single-line cases failed before; all 18 pass now, 60 tries each.
+  2. 2affe2b: two first submissions in the same moment made the same rate counter row; one got a 500 and was not stored.
+     Groups of 12 at once: v0.6.0 refused 7 of 1,200, this version 0 of 1,200, all stored.
+  3. a962003: the dialog of one form took the focus from someone typing outside it.
+- Tests: "typing while it connects" (current, 0.6.0 and old embed code; email, text, textarea; caret at the end and in the
+  middle; three speeds and pasting), keys on the button while it moves into the Turnstile row, focus with two forms, two
+  RateLimiter tests. `BROWSER=` and `TRACE=` options. Random failures classed in QUESTIONS.md, AI integration 7.
+- Test results: `embed-resilience.mjs` five times in a row in each browser, one at a time: 114 of 114 every time. An earlier
+  set of five also passed (113 checks), and was repeated because fix 3 changed osf.js. PHPUnit 1171 tests OK.
+  `embed-admin.mjs` 12 of 12 in both browsers. osf.js 29,036 bytes (limit 29 KB).
+- Not tested: the on-screen keyboard of a phone; simultaneous messages with MySQL.
+- Deviations: not merged and not released, by Joel's instruction: the architect reviews fix 2 first.

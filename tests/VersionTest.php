@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.6.0 brings embed code that survives a broken connection. This
+        // 0.7.0 brings the instructions for AI coding tools. This
         // guards against an accidental revert of the version bump.
-        self::assertSame('0.6.0', Version::STRING);
+        self::assertSame('0.7.0', Version::STRING);
     }
 }

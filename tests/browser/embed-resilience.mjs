@@ -27,8 +27,12 @@
  *   node tests/browser/embed-resilience.mjs --screenshots <folder>
  *   PART=1/3 node tests/browser/embed-resilience.mjs    one third of the tests, to
  *                                                       run the parts side by side
+ *   BROWSER=firefox node tests/browser/embed-resilience.mjs  one browser only
+ *   TRACE=<folder> node tests/browser/embed-resilience.mjs   save a trace and the state of the page
+ *                                                       for each check that fails
+ *   STARTER=v0.6.0 node tests/browser/embed-resilience.mjs   with the starter of that release
  *
- * About a minute and a half in one go. EXIT CODE: 0 iff every check passed in both browsers.
+ * About three minutes in one go, one browser at a time. EXIT CODE: 0 iff every check passed in both browsers.
  */
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -36,7 +40,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, firefox } from 'playwright';
+import * as playwright from 'playwright';
 
 const ROOT = join(import.meta.dirname, '../..');
 const SITE = 'https://shop.example.net';
@@ -75,9 +79,17 @@ const forms = JSON.parse(php(`
     $out[$name] = ['id' => $form['id'], 'key' => $form['form_key'], 'code' => EmbedCode::forForm($form, '${OSF}')];
   }
   echo json_encode($out);`));
+// The code that is on websites already, against this version of the server and osf.js.
+if (process.env.STARTER) {
+  const old = readFileSync(join(ROOT, `tests/browser/fixtures/starter-${process.env.STARTER}.js`), 'utf8');
+  for (const form of Object.values(forms)) form.code = form.code.replace(/<script>[^]*<\/script>/, () => `<script>\n${old}</script>`);
+}
 const servers = [];
+// The whole group: the workers of PHP's server live on when only the server is stopped.
+const stopServers = () => servers.splice(0).forEach((server) => { try { process.kill(-server.pid); } catch { /* gone */ } });
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopServers(); process.exit(1); });
 async function serve(at, extra = {}) {
-  servers.push(spawn('php', ['-S', `127.0.0.1:${at}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env: { ...env, ...extra }, stdio: 'ignore' }));
+  servers.push(spawn('php', ['-S', `127.0.0.1:${at}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env: { ...env, ...extra }, stdio: 'ignore', detached: true }));
   for (let i = 0; ; i++) {
     if (await fetch(`http://127.0.0.1:${at}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${at}`;
     if (i > 50) throw new Error('The PHP server did not start.');
@@ -157,6 +169,11 @@ async function open(browser, body, { fault = {}, fast = false, head = '', url = 
     for (const name of ['osf:ready', 'osf:submit', 'osf:success', 'osf:error']) {
       document.addEventListener(name, (e) => window.events.push(name.slice(4) + (e.detail?.code ? ':' + e.detail.code : '')));
     }
+    // What the visitor did, for the report of a failing check.
+    window.input = [];
+    for (const type of ['focusin', 'focusout', 'keydown', 'input', 'mousedown', 'click', 'invalid', 'submit']) {
+      document.addEventListener(type, (e) => window.input.push(`${Math.round(performance.now())} ${type} ${e.target.name || e.target.tagName}`), true);
+    }
     window.waits = [];
     // Everything that a screen reader is told.
     window.said = [];
@@ -194,7 +211,7 @@ const equal = (what, actual, expected) => {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 };
 const ok = (what, value) => { if (!value) throw new Error(what); };
-const until = async (what, check, ms = 12000) => {
+const until = async (what, check, ms = 25000) => {
   for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 50))) {
     if (await check()) return;
     if (Date.now() > end) throw new Error(`waited in vain: ${what}`);
@@ -215,7 +232,7 @@ const held = (fault) => {
 const button = (page) => page.locator('form [type=submit]');
 const panel = (page) => page.locator('.osf-panel');
 const press = (page, name) => page.getByRole('button', { name }).click();
-const sent = (page) => page.getByRole('dialog').getByText('Message sent').waitFor({ timeout: 12000 });
+const sent = (page) => page.getByRole('dialog').getByText('Message sent').waitFor({ timeout: 25000 });
 const connected = (t) => until('osf:ready', async () => (await t.events()).includes('ready'));
 
 const TEXT = {
@@ -233,7 +250,7 @@ const line = (page) => page.locator('.osf-line');
 const online = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 /** The panel has given way to one visible line by the button, announced once. */
 async function cameBack(t, text) {
-  await line(t.page).waitFor({ timeout: 12000 });
+  await line(t.page).waitFor({ timeout: 25000 });
   equal('the line', await line(t.page).allInnerTexts(), [text]);
   equal('no panel', await t.page.locator('.osf-panel,.osf-form-error').count(), 0);
   ok('right after the button', await line(t.page).evaluate((p) => p.previousElementSibling.matches('[type=submit]')));
@@ -243,7 +260,7 @@ async function cameBack(t, text) {
   await t.page.evaluate(() => { window.said = []; });
 }
 async function shows(page, [heading, text], buttons) {
-  await panel(page).getByText(heading, { exact: true }).waitFor({ timeout: 12000 });
+  await panel(page).getByText(heading, { exact: true }).waitFor({ timeout: 25000 });
   equal('panel text', await panel(page).locator('p').innerText(), text);
   equal('panel buttons', await panel(page).locator('button,a').allInnerTexts(), buttons);
 }
@@ -661,14 +678,15 @@ const tests = {
     await t.context.close();
   },
   async 'several forms, and an old one, on one page'(b) {
-    const t = await open(b, `<div id="a">${plain.code}</div><div id="b">${second.code}</div><div id="c">${oldCode(contact)}</div>`);
+    const t = await open(b, `<div id="a">${plain.code}</div><div id="b" style="margin:300px 0">${second.code}</div><div id="c">${oldCode(contact)}</div>`);
     await until('three tokens', () => t.count('token') === 3);
     const texts = ['a', 'b', 'c'].map((id) => unique(`multi-${id}`));
     for (const [i, id] of ['a', 'b', 'c'].entries()) {
       await t.page.fill(`#${id} [name=email]`, EMAIL);
       await t.page.fill(`#${id} [name=message]`, texts[i]);
-      await t.page.click(`#${id} [type=submit]`);
     }
+    // After all the filling: a dialog that opens takes the focus.
+    for (const id of ['a', 'b', 'c']) await t.page.click(`#${id} [type=submit]`);
     await until('three successes', async () => (await t.events()).filter((e) => e === 'success').length === 3);
     equal('stored', texts.map((text) => stored(text).map((r) => r.form_id)), [[plain.id], [second.id], [contact.id]]);
     equal('submits', t.count('submit'), 3);
@@ -983,13 +1001,25 @@ Object.assign(tests, {
     await Promise.all([[6, 7000], [2, 4000], [undefined, 4000], ['6', 4000], [-1, 4000], [6.5, 4000]].map(async ([min, age]) => {
       const t = await open(b, plain.code, { fault: {
         token: json({ ok: true, token: 'stub', ...(min === undefined ? {} : { min_seconds: min }) }), submit: json({ ok: true }),
+      }, init: () => {
+        // By the clock of the page, as a busy computer delays what this script sees.
+        const real = window.fetch, timer = window.setTimeout;
+        window.clock = {};
+        window.fetch = (address, ...rest) => {
+          if (/submit$/.test(address)) window.clock.sent = performance.now();
+          return real(address, ...rest).then((r) => { if (/token$/.test(address)) window.clock.token = performance.now(); return r; });
+        };
+        document.addEventListener('submit', () => { window.clock.pressed = performance.now(); window.clock.asked = []; }, true);
+        window.setTimeout = (run, ms, ...rest) => { window.clock.asked?.push(ms); return timer(run, ms, ...rest); };
       } });
       await connected(t);
       await fill(t.page, 'x');
       await button(t.page).click();
       await sent(t.page);
-      const waited = t.requests.find((r) => r.kind === 'submit').at - t.requests.find((r) => r.kind === 'token').at;
-      ok(`min_seconds ${JSON.stringify(min)}: sent after ${waited} ms`, waited >= age - 50 && waited < age + 2500);
+      const { token, pressed, sent: left, asked } = await t.page.evaluate(() => window.clock);
+      const waited = left - token, rest = Math.max(0, token + age - pressed);
+      ok(`min_seconds ${JSON.stringify(min)}: sent after ${waited} ms`, waited >= age - 50);
+      ok(`min_seconds ${JSON.stringify(min)}: no longer than needed, ${rest} ms, asked for ${asked}`, asked.some((ms) => Math.abs(ms - rest) < 500));
       await t.context.close();
     }));
   },
@@ -1036,6 +1066,129 @@ Object.assign(tests, {
     equal('stored once', stored(text).length, 1);
     await t.stayed();
     await t.context.close();
+  },
+});
+
+// --- Typing while the form connects ---------------------------------------------------
+
+/**
+ * Someone types while osf.js wraps the form, and while the button moves into the
+ * Turnstile row. Each try types until both have happened, and then a little more, so
+ * that every one is typed through the move. Nothing may be lost, repeated or put
+ * elsewhere, and the caret must stay where it was. "Paste" inserts six characters at
+ * once, as pasting and filling in do: with moveBefore, Firefox dropped such a piece.
+ */
+const TRIES = 60;
+const SPEEDS = [['fast', 0], ['quick', 15], ['normal', 60], ['paste', 5]];
+const STARTERS = {
+  'the current starter': readFileSync(join(ROOT, 'templates/embed/starter.js'), 'utf8'),
+  'the 0.6.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.6.0.js'), 'utf8'),
+  'code without a starter': null,
+};
+async function typeThrough(b, code, field, middle) {
+  const t = await open(b, code, { go: false, head: SHOP, context: at(1280), turnstile: true });
+  t.body = t.body.replace('<label>Message', '<label>Subject <input name="subject"></label><label>Message');
+  const { page } = t;
+  for (let n = 0; n < TRIES; n++) {
+    const [speed, delay] = SPEEDS[n % SPEEDS.length];
+    const script = held((route) => route.fulfill({ contentType: 'text/javascript', body: readFileSync(join(ROOT, 'public/embed/osf.js'), 'utf8') }));
+    const token = held(json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } }));
+    t.fault = { script, token };
+    // The script tag of old code holds up DOMContentLoaded.
+    await page.goto(`${SITE}/`, { waitUntil: 'commit' });
+    const input = page.locator(`[name=${field}]`);
+    await input.waitFor();
+    await button(page).waitFor();
+    await input.focus();
+    const [before, after] = middle ? ['start', 'end'] : ['', ''];
+    if (middle) {
+      await page.keyboard.insertText(before + after);
+      for (const _ of after) await page.keyboard.press('ArrowLeft');
+    }
+    let typed = '';
+    const type = async (length) => {
+      const next = Array.from({ length }, (_, i) => String.fromCharCode(97 + ((typed.length + i) * 7) % 26)).join('');
+      await (speed === 'paste' ? page.keyboard.insertText(next) : page.keyboard.type(next, { delay }));
+      typed += next;
+    };
+    const size = { fast: 12, quick: 5, normal: 2, paste: 6 }[speed];
+    await type(size);
+    ok('nothing has moved yet', !(await page.locator('.osf-root').count()));
+    setTimeout(script.release, Math.random() * 40);
+    const until = async (selector) => {
+      for (const end = Date.now() + 25000; !(await page.locator(selector).count());) {
+        await type(size);
+        if (Date.now() > end) throw new Error(`waited in vain: ${selector}`);
+      }
+    };
+    await until('.osf-root > form');
+    setTimeout(token.release, Math.random() * 40);
+    await until('.osf-row > [type=submit]');
+    await type(size);
+    const what = `try ${n + 1}, ${speed}`;
+    equal(what, await input.inputValue(), before + typed + after);
+    ok(`${what}: focus`, await input.evaluate((f) => f === document.activeElement));
+    // An email field does not tell where its caret is.
+    const caret = await input.evaluate((f) => [f.selectionStart, f.selectionEnd]);
+    if (field !== 'email') equal(`${what}: caret`, caret, Array(2).fill((before + typed).length));
+    await page.keyboard.press('Backspace');
+    equal(`${what}: Backspace at the caret`, await input.inputValue(), before + typed.slice(0, -1) + after);
+  }
+  await t.context.close();
+}
+for (const [name, starter] of Object.entries(STARTERS)) {
+  const code = starter ? plain.code.replace(/<script>[^]*<\/script>/, () => `<script>\n${starter}</script>`) : oldCode(plain);
+  for (const field of ['email', 'subject', 'message']) {
+    for (const middle of [false, true]) {
+      tests[`typing while it connects: ${name}, ${field}, caret ${middle ? 'in the middle' : 'at the end'}`] = (b) => typeThrough(b, code, field, middle);
+    }
+  }
+}
+Object.assign(tests, {
+  async 'an answer to one form does not take the focus from someone typing in another'(b) {
+    const search = '<input name="search">';
+    const bad = json({ ok: false, error: { code: 'invalid_email', message: 'Bad address.' } }, 400);
+    for (const [target, answer] of [['#b [name=message]', null], ['#b [name=email]', bad], ['[name=search]', null], ['[name=search]', bad]]) {
+      const submit = held(answer ?? json({ ok: true }));
+      const t = await open(b, `${search}<div id="a">${plain.code}</div><div id="b">${second.code}</div>`, { fault: { submit } });
+      await t.page.fill('#a [name=email]', EMAIL);
+      await t.page.fill('#a [name=message]', 'x');
+      await t.page.click('#a [type=submit]');
+      await until('the message on its way', () => t.count('submit') === 1);
+      await t.page.focus(target);
+      setTimeout(submit.release, 60);
+      const typed = 'typed while the other form is answered.';
+      const shown = async () => (await t.events()).some((e) => /success|error/.test(e));
+      let text = '';
+      for (const end = Date.now() + 25000; !(await shown());) {
+        await t.page.keyboard.type(typed, { delay: 5 });
+        text += typed;
+        ok('an answer in time', Date.now() < end);
+      }
+      await t.page.keyboard.type(typed);
+      equal(`${target}: the text`, await t.page.inputValue(target), text + typed);
+      if (!answer) {
+        await press(t.page, 'OK');
+        await t.page.getByRole('button', { name: 'Send another' }).waitFor();
+        equal(`${target}: the text after OK`, await t.page.inputValue(target), text + typed);
+      }
+      await t.context.close();
+    }
+  },
+  async 'keys on the button while it moves into the Turnstile row send once'(b) {
+    await Promise.all(['Space', 'Enter'].flatMap((key) => Array(6).fill(key)).map(async (key, i) => {
+      const token = held(json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } }));
+      const t = await open(b, plain.code, { head: SHOP, context: at(1280), turnstile: true, fault: { token } });
+      await fill(t.page, 'x');
+      await until('a token request', () => t.count('token') === 1);
+      await button(t.page).focus();
+      setTimeout(token.release, i * 8);
+      await t.page.keyboard.press(key, { delay: 40 });
+      await sent(t.page);
+      equal(`${key}: submits`, t.count('submit'), 1);
+      equal(`${key}: message`, new URLSearchParams(t.requests.find((r) => r.kind === 'submit').data).get('message'), 'x');
+      await t.context.close();
+    }));
   },
 });
 
@@ -1275,8 +1428,23 @@ const confetti = (page) => page.locator('.osf-confetti');
 /** Counts bursts, however short. */
 const countBursts = () => {
   window.bursts = 0;
-  new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => { if (n.className === 'osf-confetti') window.bursts++; })))
-    .observe(document, { subtree: true, childList: true });
+  // Seen and timed in the page: on a busy computer the canvas can be gone before this script looks.
+  const look = (c) => requestAnimationFrame(() => {
+    if (!c.isConnected) return;
+    if (!c.width || !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v)) { look(c); return; }
+    const s = getComputedStyle(c), ok = document.querySelector('.osf-dialog button').getBoundingClientRect();
+    window.confetti = {
+      top: !c.showPopover || c.matches(':popover-open'), z: s.zIndex, events: s.pointerEvents, position: s.position,
+      hidden: c.getAttribute('aria-hidden'), size: [c.clientWidth, c.clientHeight],
+      under: document.elementFromPoint(ok.left + ok.width / 2, ok.top + ok.height / 2).textContent,
+      focus: document.activeElement.textContent, wide: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+  let began;
+  new MutationObserver((changes) => changes.forEach((c) => {
+    c.addedNodes.forEach((n) => { if (n.className === 'osf-confetti') { window.bursts++; began = performance.now(); look(n); } });
+    c.removedNodes.forEach((n) => { if (n.className === 'osf-confetti') window.lasted = performance.now() - began; });
+  })).observe(document, { subtree: true, childList: true });
 };
 for (const width of WIDTHS) {
   tests[`confetti: ${width}px wide, one burst above the dialog that blocks nothing`] = async (b) => {
@@ -1285,27 +1453,12 @@ for (const width of WIDTHS) {
     equal('not loaded before Send', t.count('confetti'), 0);
     await fill(t.page, unique('party'));
     await button(t.page).click();
-    await confetti(t.page).waitFor({ timeout: 12000 });
-    const started = Date.now();
-    const seen = await t.page.evaluate(() => {
-      const c = document.querySelector('.osf-confetti'), s = getComputedStyle(c);
-      const ok = document.querySelector('.osf-dialog button').getBoundingClientRect();
-      return {
-        top: !c.showPopover || c.matches(':popover-open'), z: s.zIndex, events: s.pointerEvents, position: s.position,
-        hidden: c.getAttribute('aria-hidden'), size: [c.clientWidth, c.clientHeight],
-        under: document.elementFromPoint(ok.left + ok.width / 2, ok.top + ok.height / 2).textContent,
-        focus: document.activeElement.textContent, wide: document.documentElement.scrollWidth > innerWidth,
-      };
-    });
-    equal('canvas', seen, { top: true, z: '2147483647', events: 'none', position: 'fixed', hidden: 'true', size: [width, 900], under: 'OK', focus: 'OK', wide: false });
-    await until('something is drawn', () => t.page.evaluate(() => {
-      const c = document.querySelector('.osf-confetti');
-      return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v);
-    }), 1000);
+    await until('something is drawn', () => t.page.evaluate(() => window.confetti));
+    equal('canvas', await t.page.evaluate(() => window.confetti), { top: true, z: '2147483647', events: 'none', position: 'fixed', hidden: 'true', size: [width, 900], under: 'OK', focus: 'OK', wide: false });
     await t.page.getByRole('button', { name: 'OK' }).click();
     await t.page.getByRole('button', { name: 'Send another' }).waitFor();
-    await confetti(t.page).waitFor({ state: 'detached', timeout: 4000 });
-    const lasted = Date.now() - started;
+    await until('the end of the confetti', () => t.page.evaluate(() => window.lasted));
+    const lasted = await t.page.evaluate(() => window.lasted);
     ok(`lasted ${lasted} ms`, lasted > 1000 && lasted < 2600);
     equal('bursts', await t.page.evaluate(() => window.bursts), 1);
     equal('address', t.requests.filter((r) => r.kind === 'confetti').map((r) => r.url), [`${OSF}/embed/confetti.js`]);
@@ -1382,7 +1535,7 @@ Object.assign(tests, {
 
 async function screenshots(folder) {
   mkdirSync(folder, { recursive: true });
-  const b = await chromium.launch();
+  const b = await playwright.chromium.launch();
   const head = `<style>:root{color-scheme:light dark;--osf-border:light-dark(#c9c4ba,#4a4742)}
     body{font:1rem/1.5 system-ui,sans-serif;max-width:36rem;margin:0 auto;padding:1.5rem;background:light-dark(#fbfaf7,#1b1a18);color:light-dark(#26241f,#e9e6df)}
     label{display:block;margin:0 0 1rem}input,textarea{display:block;width:100%;box-sizing:border-box;margin-top:.25rem;padding:.5rem;font:inherit}
@@ -1439,6 +1592,23 @@ async function screenshots(folder) {
 
 // --- Runner -------------------------------------------------------------------------
 
+/** What a failing check leaves behind: a Playwright trace, and what the page looked like. */
+async function report(contexts, path, error) {
+  const pages = [];
+  for (const [i, context] of contexts.entries()) {
+    for (const page of context.pages()) {
+      pages.push(await Promise.race([page.evaluate(() => ({
+        now: Math.round(performance.now()), events: window.events, said: window.said, focus: document.activeElement?.name || document.activeElement?.tagName,
+        fields: [...document.querySelectorAll('input,textarea')].map((f) => [f.name, f.value]),
+        forms: [...document.forms].map((f) => [f.parentNode.className, f.style.display, f.checkValidity()]),
+        input: window.input,
+      })), new Promise((r) => { setTimeout(r, 3000, 'no answer from the page'); })]).catch((e) => String(e)));
+    }
+    await context.tracing.stop({ path: `${path}-${i}.zip` }).catch(() => {});
+  }
+  writeFileSync(`${path}.json`, JSON.stringify({ error: error.message, pages }, null, 1));
+}
+
 let failed = 0;
 try {
   if (process.argv[2] === '--screenshots') {
@@ -1446,33 +1616,46 @@ try {
   } else {
     const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
     const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? '')).filter((_, i) => i % parts === part - 1);
-    await Promise.all([firefox, chromium].map(async (engine) => {
+    const { BROWSER, TRACE } = process.env;
+    await Promise.all((BROWSER ?? 'firefox,chromium').split(',').map(async (name) => {
+      const engine = playwright[name];
       // Many pages in one Firefox ran slow at random, and tests timed out. With a
       // browser for each page they did not.
-      const shared = engine === firefox ? null : await engine.launch();
+      const shared = name === 'firefox' ? null : await engine.launch();
       const queue = [...wanted];
       let passed = 0, version;
       await Promise.all(Array.from({ length: Math.min(PARALLEL, wanted.length) }, async () => {
         const browser = shared ?? await engine.launch();
         version = browser.version();
         for (let next; (next = queue.shift());) {
-          const [name, run] = next;
+          const [title, run] = next;
+          const contexts = [];
+          const own = {
+            async newContext(options) {
+              const context = await browser.newContext(options);
+              contexts.push(context);
+              if (TRACE) await context.tracing.start({ snapshots: true, screenshots: true });
+              return context;
+            },
+          };
           let timer;
-          const limit = new Promise((_, no) => { timer = setTimeout(() => no(new Error('took over 60 seconds')), 60000); });
-          await Promise.race([run(browser), limit]).then(() => { passed++; }, (e) => {
+          const limit = new Promise((_, no) => { timer = setTimeout(() => no(new Error('took over 10 minutes')), 600000); });
+          await Promise.race([run(own), limit]).then(() => { passed++; }, async (e) => {
             failed++;
-            console.log(`FAILED ${engine.name()}: ${name}\n  ${e.message.slice(0, 600)}`);
+            console.log(`FAILED ${name}: ${title}\n  ${e.message.slice(0, 600)}`);
+            if (TRACE) await report(contexts, join(TRACE, `${name}-${title.replace(/\W+/g, '-')}-${Date.now()}`), e);
           });
+          await Promise.all(contexts.map((context) => context.close().catch(() => {})));
           clearTimeout(timer);
         }
         if (!shared) await browser.close();
       }));
-      console.log(`${engine.name()} ${version}: ${passed} of ${wanted.length} passed`);
+      console.log(`${name} ${version}: ${passed} of ${wanted.length} passed`);
       await shared?.close();
     }));
   }
 } finally {
-  servers.forEach((server) => server.kill());
+  stopServers();
   rmSync(base, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

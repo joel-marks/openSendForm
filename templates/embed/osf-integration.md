@@ -36,7 +36,7 @@ If you cannot ask, use the defaults and list your assumptions at the end.
 
 It has two parts: a `<form>` and an inline `<script>`, the starter. **It must come from the admin panel.** Never write it from memory, rebuild it, shorten it, or take it from another website. Without it, stop and ask for it.
 
-Copy it with a file operation if you can, not by retyping. Afterwards compare the script with the original, character by character.
+Copy it with a file operation if you can, not by retyping. Afterwards compare the script with the original, character by character. If you had to retype it, tell the user so.
 
 You may change:
 
@@ -193,7 +193,9 @@ Run these in a real browser before you call the work finished. Use an address th
 
 1. **Connected:** scroll to the form. The "needs JavaScript" line is gone, the button is enabled, and `osf:ready` fires. The request that ends in `/token` answers with JSON that has `"ok":true`.
 2. **Turnstile**, if it is on: the widget is visible beside or above the button.
-3. **Blocked script:** block `*/embed/osf.js` (in Playwright `page.route('**/embed/osf.js*', (route) => route.abort())`), fill in the form and press Send. The visitor must stay on the page, see "Your message has not been sent", and keep the text.
+3. **Blocked script:** the visitor must stay on the page. No message leaves in these two tests.
+   - Block `**/embed/osf.js*` and open the page. "This form is not available right now" replaces the empty form.
+   - Hold that request, fill in the form, press Send, and only then let the request fail. "Your message has not been sent" appears beside the button, and the text is still in the fields. In Playwright: `page.route('**/embed/osf.js*', async (route) => { await typed; await route.abort(); })`, and open the page with `waitUntil: 'domcontentloaded'`.
 4. **Widths:** check about 375px and 1280px. Nothing sticks out or overlaps.
 5. **Unchanged:** the script in the built page equals the original.
 6. **One real message:** ask the user to send it, and to check the inbox and **Submissions** in the admin panel.

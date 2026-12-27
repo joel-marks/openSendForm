@@ -3036,3 +3036,24 @@ and operator-approved.
   the notes file above the generated list as intended. The downloaded zip (969,941 bytes), signature and SHA256SUMS
   verify with `--require-signature`. The docs site deployed; the install and Turnstile guides describe 0.6.0.
 - Deviations: none.
+
+
+## 2026-12-27 - 0.7.0: instructions for AI coding tools
+- Branch: feature/ai-integration
+- Tasks: master file `templates/embed/osf-integration.md` (14,739 bytes); *Copy AI instructions* on the form page
+  (`Embed\AiInstructions`), also selectable without JavaScript; `/osf-integration.md` and `/llms.txt` on the website,
+  covered by check-dist; guides *Embed a form* and *Build with AI*, linked from the index, install guide, landing page
+  and README; version 0.7.0 and release notes. The embed code is unchanged from v0.6.0 (starter.js, osf.js, EmbedCode).
+- Examples checked in real projects outside the repository, sending a stored message in Firefox and Chromium: plain
+  HTML, dialog, form added later, CSP, Astro 7 with ClientRouter, Hugo 0.173, React with Vite, Next.js 16, WordPress 7.2.
+- Found: WordPress breaks the embed code in page content (QUESTIONS.md, AI integration 1).
+- Acceptance test (new Claude Code session each time, a minimal Astro site, scratch installation, Turnstile stubbed):
+  1. Passed every check, but not counted: the test setup had left the embed code as a file beside the site, and the
+     session used it. The master's blocked-script test was unclear and was rewritten.
+  2. Passed, in an isolated folder with only the instructions. The session retyped the script, without a mistake.
+     Added: say so when it was retyped; the guide recommends saving the text as a file.
+  3. Passed with the final file. One check first failed because it did not allow for the attribute that Astro's scoped
+     styles add to every tag; the check was corrected, not the result.
+- Test results: PHPUnit 1168 tests OK (was 1157). `embed-admin.mjs` 12 checks (was 10) and `embed-resilience.mjs` 94, in
+  Firefox 153 and Chromium 151. Docs build, link check and 19 checker tests OK.
+- Deviations: none in scope. No new dependencies.

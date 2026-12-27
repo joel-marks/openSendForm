@@ -7,8 +7,7 @@ import { LinkButton } from '@astrojs/starlight/components';
 
 AI coding tools can add a form to your website. But they often guess: they write their own script, leave parts out, or hide errors. This file tells them how to do it properly.
 
-<LinkButton href="/osf-integration.md" download="osf-integration.md" icon="download" iconPlacement="start">Download the instructions</LinkButton>
-<LinkButton href="/osf-integration.md" variant="secondary">Read them</LinkButton>
+<LinkButton href="/osf-integration.md" download="osf-integration.md" icon="download" iconPlacement="start">Download the instructions</LinkButton> <LinkButton href="/osf-integration.md" variant="secondary">Read them</LinkButton>
 
 ## When to use it
 
@@ -28,7 +27,7 @@ With an older version, or if you do not have a form yet, use the download above.
 
 ## Attach it in your tool
 
-Pasting the text into the chat works everywhere. You can also save it as a file in your website's folder, for example `osf-instructions.md`, and point to it:
+Save the text as a file in your website's folder, for example `osf-instructions.md`, and point to it. Then the tool can copy the embed code instead of typing it again:
 
 | Tool | How |
 | --- | --- |
@@ -36,6 +35,8 @@ Pasting the text into the chat works everywhere. You can also save it as a file 
 | Cursor | Type `@` in the chat and choose the file |
 | Gemini CLI | Type `@osf-instructions.md` in your message |
 | GitHub Copilot in VS Code | Type `#` and the file name, or choose **Add Context** |
+
+In any other tool, attach the file or paste the text into the chat.
 
 Delete the file when the work is done, or keep it out of the published website.
 

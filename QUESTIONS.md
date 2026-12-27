@@ -821,3 +821,20 @@ Found by installing the release zip and causing each failure. The app was not ch
    before it wraps the form, for both kinds of code.
 9. **Release notes** come from `.github/release-notes/<tag>.md`, a small addition to release.yml that first runs
    with the v0.6.0 tag.
+
+
+## AI integration (feature/ai-integration, 2026-12-27)
+
+1. **RULING NEEDED: WordPress breaks the 0.6.0 embed code in page content.** Found while checking the examples. In a
+   Custom HTML block, WordPress 7.2 (block theme and classic theme) reads `tries < 10 ... >` in the starter as a tag
+   and turns `&&` into `&#038;&#038;`. The script then has a syntax error, and the form stays off with "This form needs
+   JavaScript." Nothing is lost, but the form never works. The code was frozen for this sprint, so only the
+   documentation changed: form in the block, script in the footer (tested in both themes). A later starter could avoid
+   `<` before `&`, at the cost of new embed code: forms show the neutral "newer code" notice. Wanted?
+   Client websites on WordPress that are being updated now should be checked.
+2. **Classic editor:** WordPress also adds `<p>` and `<br>` there. The guides name only the Custom HTML block.
+3. **Online version check:** the file asks the AI to compare its version online. Until the site is
+   deployed with this branch, that address gives 404, which the test sessions reported and handled.
+4. **Other languages:** the built-in messages are English only. The file says to use `data-osf-ui="none"` for others.
+5. **"Copy AI instructions" sends the form's name and allowed origins** to whatever tool the user pastes them into,
+   as ordered. The guide says so.

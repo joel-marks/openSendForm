@@ -1,15 +1,14 @@
 # openSendForm — current state
 
-Last updated: 2026-12-26 (after the v0.6.0 release, Claude Code)
+Last updated: 2026-12-27 (0.7.0 on feature/ai-integration, not yet released, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end, current release **v0.6.0**: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, current release **v0.6.0**, next 0.7.0: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **0.6.0 was released on 2026-12-26** (pull request 60); every website
-needs the new embed code once. Suite: **1157 tests**, plus 94 embed and 10 admin browser checks each in
-Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0 does not change it.
+Suite: **1168 tests**, plus 94 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Dev environment (native macOS, since the devcontainer was retired)
@@ -21,13 +20,13 @@ Firefox and Chromium. CI runs the tests + a package build/verify on every PR/pus
   them after any change to the embed or its notices.
 
 ## Website and docs (docs/)
-- https://opensendform.com: landing page + guides (`/guides/`, reinstall, turnstile,
-  local-testing, install). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
+- https://opensendform.com: landing page + guides (`/guides/`, install, embed, build-with-ai, turnstile,
+  local-testing, reinstall), `/osf-integration.md` and `/llms.txt` (endpoints in `docs/src/pages/`). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
 - Landing hero illustration: `components/HeroForm.astro` through the `Hero.astro` override, driven by scrolling
   (`RANGE` 0.22, `MAX_LAG` 64, `EASE` 60ms). Approved design. Favicon: `pages/favicon.svg.ts`.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
 - `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
-- `docs/scripts/check-dist.mjs`: links, anchors, third-party requests. `tests/Docs/DocsSiteTest`:
+- `docs/scripts/check-dist.mjs`: links, anchors, third-party requests, the files for AI tools. `tests/Docs/DocsSiteTest`:
   every docs URL in the app has a page, no hardcoded colours, no em dashes (no Node needed).
 - Release: `docs` is on both exclusion lists; the verifier also refuses `node_modules` and
   `package.json` at any depth.
@@ -86,6 +85,16 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   row; osf.js's CSS gives them their own line. Below 300px the compact widget is used. `data-osf-layout="none"` opts out.
 - **Confetti:** `forms.confetti`, sent as `confetti: true` in the token reply. `/embed/confetti.js` (limit 4 KB, now
   3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`.
+
+## Instructions for AI coding tools (0.7.0)
+- **One master: `templates/embed/osf-integration.md`** (limit 16 KB, now 14,739 bytes, ASCII). Ships in the zip; the
+  website publishes it at build time. Raise its version and date when it changes; that alone redeploys the site.
+- `Embed\AiInstructions::forForm` puts the form's public details and exact embed code above it, from named values
+  only: never the recipient, the Turnstile keys or other settings. Copying it counts as copying the embed code.
+- `AiInstructionsTest`: every attribute, event, code and variable in the file exists in the code, and the reverse
+  for events and variables. The framework examples were run in real projects, which are not kept.
+- **WordPress breaks the starter in page content** (`wptexturize` turns `&&` into `&#038;&#038;`; confirmed on 7.2,
+  block and classic themes). Documented way: form in a Custom HTML block, script in the footer. QUESTIONS.md.
 
 ## Embed code notices (admin)
 - `Embed\EmbedStatus` compares the current code with the last copied code (`forms.embed_copied`, JSON: fingerprint,
@@ -187,7 +196,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   login's rate-limit buckets, message and 15-minute window.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.6.0). Top-level folder `osf-php/`,
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.7.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
 1.5 MB** (verified; now about 970,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
 installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app never loads.
@@ -201,7 +210,7 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 
 ## Open items
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
-- QUESTIONS.md, embed polish.
+- QUESTIONS.md, AI integration 1: change the starter so that WordPress cannot break it? QUESTIONS.md, embed polish.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.
 - QUESTIONS.md, docs site and 0.5.4: npm audit, favicon, document roots forced into `public_html`, alert timing.

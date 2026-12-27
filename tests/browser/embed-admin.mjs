@@ -51,7 +51,7 @@ writeFileSync(`${base}/var/install.lock`, '');
 php(`(new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   $hasher = new OpenSendForm\\Auth\\PasswordHasher(PASSWORD_BCRYPT);
   (new OpenSendForm\\Auth\\AdminRepository($db, $hasher, new OpenSendForm\\Auth\\RecoveryCodes($hasher)))->createAdmin('a@example.com', 'Admin', '${PASSWORD}');`);
-const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env, stdio: 'ignore' });
+const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env, stdio: 'ignore', detached: true });
 for (let i = 0; !(await fetch(`${HOST}/health`).then((r) => r.ok, () => false)); i++) {
   if (i > 50) throw new Error('The PHP server did not start.');
   await new Promise((r) => setTimeout(r, 100));
@@ -382,7 +382,7 @@ try {
     }));
   }
 } finally {
-  server.kill();
+  process.kill(-server.pid); // and its workers, which would live on
   rmSync(base, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

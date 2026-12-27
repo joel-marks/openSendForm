@@ -147,12 +147,13 @@
     var inside = form.contains(active);
     var start = inside ? active.selectionStart : null, end = inside ? active.selectionEnd : null;
     form.parentNode.insertBefore(root, form);
-    if (root.moveBefore && root.isConnected) {
+    // Not in Firefox (the only one with mozInnerScreenX): after its moveBefore, a field
+    // in use loses the next text typed or pasted, and the page can even crash.
+    if (root.moveBefore && root.isConnected && !('mozInnerScreenX' in window)) {
       root.moveBefore(form, null); // keeps focus and the on-screen keyboard
     } else {
       root.appendChild(form);
     }
-    // Firefox's moveBefore still takes the focus away from a textarea.
     if (inside && document.activeElement !== active) {
       active.focus({ preventScroll: true });
       if (typeof start === 'number') { active.setSelectionRange(start, end); }

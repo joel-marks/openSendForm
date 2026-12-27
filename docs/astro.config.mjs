@@ -34,6 +34,7 @@ export default defineConfig({
 						'guides/embed',
 						'guides/build-with-ai',
 						'guides/turnstile',
+						'guides/data-protection',
 						'guides/local-testing',
 						'guides/reinstall',
 					],

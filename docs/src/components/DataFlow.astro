@@ -1,0 +1,119 @@
+---
+/*
+ * The information flow on the data protection guide. A narrow, upright drawing, so that
+ * it stays readable on a phone. The table on the page says the same in words, with the
+ * times: put no periods in here, because the check in tests/Docs reads the guide only.
+ */
+// x, y, width, height, title, second line, kind
+const boxes = [
+	[8, 8, 176, 52, 'Visitor', 'fills in the form', 'plain'],
+	[218, 8, 118, 52, 'Cloudflare', 'only with Turnstile', 'optional'],
+	[18, 144, 156, 46, 'Server logs', 'IP address, set by host', 'plain'],
+	[18, 200, 156, 114, 'openSendForm', '', 'main'],
+	[218, 200, 118, 48, 'DNS server', 'email domain only', 'plain'],
+	[218, 266, 118, 48, 'GitHub', 'no visitor data', 'optional'],
+	[8, 378, 176, 48, 'Your mail server', 'and those after it', 'plain'],
+	[218, 378, 118, 48, 'Alert address', 'never a message', 'plain'],
+	[8, 474, 176, 52, 'Recipient’s inbox', 'you decide how long', 'main'],
+] as const;
+const arrows = [
+	'M96 60V110', 'M184 34H214', 'M174 224H214', 'M174 290H214', 'M96 314V374', 'M184 402H214', 'M96 426V470',
+];
+const text =
+	'The visitor fills in the form. The message goes to openSendForm on your web host, whose server logs hold the ' +
+	'visitor’s IP address. With Turnstile, the visitor’s browser also contacts Cloudflare. openSendForm asks a DNS ' +
+	'server about the domain of the email address, and asks GitHub for new versions without any visitor data. It ' +
+	'passes the message to your mail server and deletes its own copy once that server has accepted it. Alerts go to ' +
+	'the alert address and never contain a message. The message ends up in the recipient’s inbox, where you decide ' +
+	'how long it stays.';
+---
+
+<figure class="data-flow">
+	<svg viewBox="0 0 344 534" role="img" aria-labelledby="data-flow-title data-flow-text">
+		<title id="data-flow-title">Where the information from a form goes</title>
+		<desc id="data-flow-text">{text}</desc>
+		<defs>
+			<marker id="data-flow-head" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+				<path class="head" d="M0 0L8 4L0 8z" />
+			</marker>
+		</defs>
+		<rect class="host" x="8" y="114" width="176" height="210" rx="8" />
+		<text class="title" x="96" y="133">Your web host</text>
+		{boxes.map(([x, y, width, height, title, line, kind]) => (
+			<g>
+				<rect class={kind} x={x} y={y} width={width} height={height} rx="6" />
+				<text class="title" x={x + width / 2} y={y + (line ? height / 2 - 4 : 26)}>{title}</text>
+				{line && <text class="line" x={x + width / 2} y={y + height / 2 + 13}>{line}</text>}
+			</g>
+		))}
+		<text class="line" x="96" y="248">deletes the message</text>
+		<text class="line" x="96" y="264">once it is delivered;</text>
+		<text class="line" x="96" y="280">keeps a record</text>
+		<text class="line" x="96" y="296">without the message</text>
+		{arrows.map((d) => <path class="arrow" d={d} marker-end="url(#data-flow-head)" />)}
+		<text class="line start" x="106" y="90">the message</text>
+		<text class="line start" x="106" y="349">the message, by email</text>
+	</svg>
+</figure>
+
+<style>
+	.data-flow {
+		margin-inline: 0;
+	}
+
+	svg {
+		display: block;
+		width: 100%;
+		max-width: 27rem;
+		height: auto;
+	}
+
+	rect {
+		fill: var(--osf-bg-raised);
+		stroke: var(--osf-text-muted);
+	}
+
+	.main {
+		stroke: var(--osf-accent);
+		stroke-width: 2;
+	}
+
+	.optional {
+		stroke-dasharray: 4 3;
+	}
+
+	.host {
+		fill: none;
+		stroke: var(--osf-border);
+	}
+
+	/* In units of the drawing, which are about one pixel on a phone. */
+	text {
+		fill: var(--osf-text);
+		font-size: 0.75rem;
+		text-anchor: middle;
+	}
+
+	.title {
+		font-size: 0.8125rem;
+		font-weight: 600;
+	}
+
+	.line {
+		fill: var(--osf-text-muted);
+	}
+
+	.start {
+		text-anchor: start;
+	}
+
+	.arrow {
+		fill: none;
+		stroke: var(--osf-text-muted);
+		stroke-width: 1.5;
+	}
+
+	.head {
+		fill: var(--osf-text-muted);
+	}
+</style>

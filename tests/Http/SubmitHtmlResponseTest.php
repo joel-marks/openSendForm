@@ -264,8 +264,7 @@ final class SubmitHtmlResponseTest extends TestCase
             'Contact',
             'owner@example.com',
             [self::ORIGIN],
-            false,
-            30,
+            3,
             true,
             true, // allow_nojs
             null,
@@ -293,8 +292,7 @@ final class SubmitHtmlResponseTest extends TestCase
             'Contact',
             'owner@example.com',
             [self::ORIGIN],
-            false,
-            30,
+            3,
             true,
             true, // allow_nojs
             null,
@@ -323,8 +321,7 @@ final class SubmitHtmlResponseTest extends TestCase
             'Contact',
             'owner@example.com',
             [self::ORIGIN],
-            false,
-            30,
+            3,
             true,
             true, // allow_nojs
             null,
@@ -363,8 +360,7 @@ final class SubmitHtmlResponseTest extends TestCase
             'Contact',
             'owner@example.com',
             [self::ORIGIN],
-            false,
-            30,
+            3,
             true,
             true, // allow_nojs
             null,

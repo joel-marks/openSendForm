@@ -55,7 +55,7 @@ final class CliMailRetryTest extends TestCase
         // A never-attempted 'received' row is due; the quiet run attempts it
         // (skipped, since mail is off) and therefore prints its summary.
         $form = $this->forms()->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs()->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $this->subs()->recordSubmission($form['id'], null, '{"message":"Hi"}');
 
         $result = $this->osf(['mail:retry', '--quiet']);
 

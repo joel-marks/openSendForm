@@ -1,6 +1,6 @@
 # Add an openSendForm form to a website
 
-Version: 1 (2026-12-27)
+Version: 2 (2026-12-27)
 
 These are instructions for an AI coding tool. People can read them too. If you can open web pages, compare the version above with <https://opensendform.com/osf-integration.md>. If that one is newer, follow it instead. Details of one form may stand above this title. They stay valid.
 
@@ -13,7 +13,7 @@ The short version:
 
 ## What openSendForm is
 
-openSendForm (OSF) is a free form-to-email app that people install on their own hosting. The website shows the form. The OSF installation receives the message, stores it and emails it to the owner.
+openSendForm (OSF) is a free form-to-email app that people install on their own hosting. The website shows the form. The OSF installation receives the message and emails it to the owner.
 
 There is no central service. **Every installation has its own address**, such as `https://forms.example.com`. Never guess it and never use an address from an example. `opensendform.com` is only the documentation.
 
@@ -215,8 +215,8 @@ curl -i -H "Origin: https://www.example.com" https://forms.example.com/v1/form/F
 | "This form needs JavaScript." stays | the script is missing, changed or blocked by CSP | a console error; compare the script | paste it again unchanged; allow it in the CSP; on WordPress, copy new code from OSF 0.7.0 or newer |
 | `script_failed` or `turnstile_failed_to_load` | CSP or an ad blocker | CSP errors in the console; a clean browser profile | add the CSP entries |
 | the Turnstile widget shows an error | the hostname is not in the widget's settings | error `110200` | the user adds it in Cloudflare |
-| "Message sent", but nothing is stored | the hidden field was filled in, so it counted as spam | the value and visibility of `_osf_hp` | restore the field; keep it hidden |
-| stored, but no email | an email setting in OSF | **Submissions** shows received, failed or dead | the user reads **Last error**, and **Email > Settings** |
+| "Message sent", but **Submissions** in OSF shows nothing new | the hidden field was filled in, so it counted as spam | the value and visibility of `_osf_hp` | restore the field; keep it hidden |
+| listed there, but no email | an email setting in OSF | **Submissions** shows Waiting, Trying again or Not delivered (older versions: received, failed, dead) | the user reads **Last error**, and **Email > Settings** |
 | `rate_limited` | too many tests | default: 5 a minute per visitor, 60 an hour per form | wait |
 
 ## More help

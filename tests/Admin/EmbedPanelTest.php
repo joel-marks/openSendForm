@@ -85,7 +85,7 @@ final class EmbedPanelTest extends TestCase
      */
     public function testThePanelSaysWhatHappensWithoutJavaScript(bool $allowed, bool $turnstile, string $expected): void
     {
-        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], false, 30, true, $allowed);
+        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], 3, true, $allowed);
         if ($turnstile) {
             $this->forms->setTurnstile((int) $form['id'], 'site', 'secret');
         }
@@ -113,7 +113,7 @@ final class EmbedPanelTest extends TestCase
 
     public function testAFormAllowedWithoutJavaScriptKeepsItsActionAndSaysWhereVisitorsGo(): void
     {
-        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], false, 30, true, true);
+        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], 3, true, true);
         $this->login();
 
         $body = (string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody();
@@ -135,7 +135,7 @@ final class EmbedPanelTest extends TestCase
 
     public function testTurnstileOnGivesTheDefaultCodeEvenWhenAllowedWithoutJavaScript(): void
     {
-        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], false, 30, true, true);
+        $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com'], 3, true, true);
         $this->forms->setTurnstile((int) $form['id'], 'site', 'secret');
         $this->login();
 
@@ -163,7 +163,7 @@ final class EmbedPanelTest extends TestCase
         self::assertStringContainsString('it may attract spam', (string) $page->getBody());
         $fields = [
             '_csrf' => $this->csrfFrom($page), 'name' => 'Contact', 'recipient' => 'private@example.com',
-            'origins' => 'https://example.com', 'retention_days' => '30', 'is_active' => '1',
+            'origins' => 'https://example.com', 'retention_days' => '4', 'is_active' => '1',
         ];
 
         $bad = $this->post('/admin/forms', ['contact_email' => 'not an address'] + $fields);

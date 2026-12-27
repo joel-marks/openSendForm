@@ -813,8 +813,8 @@ final class DesignSystemTest extends TestCase
         $destinationByLabel = [
             'Active forms'       => '/admin/forms',
             'Submissions today'  => '/admin/submissions',
-            'Failed \(retrying\)' => '/admin/submissions?status=failed',
-            'Dead \(gave up\)'   => '/admin/submissions?status=dead',
+            'Trying again' => '/admin/submissions?status=failed',
+            'Not delivered' => '/admin/submissions?status=dead',
         ];
 
         foreach ($destinationByLabel as $label => $href) {

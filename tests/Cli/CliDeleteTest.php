@@ -43,8 +43,8 @@ final class CliDeleteTest extends TestCase
         $forms = $this->forms();
         $subs = $this->subs();
         $form = $forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null);
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $subs->recordSubmission($form['id'], null);
+        $subs->recordSubmission($form['id'], null);
 
         $result = $this->osf(['form:delete', (string) $form['id']]);
 
@@ -53,6 +53,54 @@ final class CliDeleteTest extends TestCase
         self::assertStringContainsString('2 submissions', $result['stdout']);
         self::assertNull($this->forms()->findById($form['id']));
         self::assertSame(0, $this->subs()->countFiltered(null, $form['id']));
+    }
+
+    // --- form:create and form:keep-days ------------------------------------
+
+    public function testThePeriodIsSetAndCheckedOnTheCommandLine(): void
+    {
+        $create = ['form:create', '--name=Contact', '--recipient=owner@example.com', '--origin=https://example.com'];
+        $this->forms(); // makes the tables
+        foreach (['0', '6', '2.5', 'x', ''] as $bad) {
+            self::assertSame(1, $this->osf([...$create, '--keep-days=' . $bad])['code'], $bad);
+        }
+        self::assertSame([], $this->forms()->listForms());
+        self::assertSame(0, $this->osf($create)['code']);
+        self::assertSame(0, $this->osf([...$create, '--keep-days=5'])['code']);
+        self::assertSame([2 => 5, 1 => 3], array_column($this->forms()->listForms(), 'retention_days', 'id'));
+
+        $id = $this->subs()->recordSubmission(1, null, '{}', 'failed');
+        $before = (string) $this->subs()->findById($id)['expires_at'];
+        $result = $this->osf(['form:keep-days', '1', '1']);
+        self::assertSame(0, $result['code'], $result['stderr']);
+        self::assertSame(1, $this->forms()->findById(1)['retention_days']);
+        self::assertSame(
+            gmdate('Y-m-d H:i:s', (int) strtotime($before . ' UTC') - 2 * 86400),
+            $this->subs()->findById($id)['expires_at']
+        );
+        self::assertSame(1, $this->osf(['form:keep-days', '1', '6'])['code']);
+        self::assertSame(1, $this->osf(['form:keep-days', '99', '2'])['code']);
+        self::assertSame(1, $this->forms()->findById(1)['retention_days']);
+    }
+
+    /** @dataProvider cronCommands */
+    public function testBothCronJobsDeleteWhatHasExpired(string $command): void
+    {
+        $form = $this->forms()->createForm('Contact', 'owner@example.com', ['https://example.com'], 3, false);
+        $id = $this->subs()->recordSubmission($form['id'], null, '{"message":"Secret"}', 'failed');
+        $this->db()->execute('UPDATE submissions SET expires_at = :t', ['t' => gmdate('Y-m-d H:i:s', time() - 60)]);
+
+        $result = $this->osf([$command]);
+
+        self::assertStringNotContainsString('Secret', implode($result), 'and neither job prints it');
+        $row = $this->subs()->findById($id);
+        self::assertSame([null, 'dead'], [$row['content'], $row['status']]);
+    }
+
+    /** @return list<array{string}> */
+    public static function cronCommands(): array
+    {
+        return [['monitor:run'], ['mail:retry']];
     }
 
     public function testFormDeleteRefusesUnknownId(): void
@@ -76,8 +124,8 @@ final class CliDeleteTest extends TestCase
     public function testPurgeAllRemovesEverything(): void
     {
         $form = $this->forms()->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs()->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs()->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'sent');
+        $this->subs()->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs()->recordSubmission($form['id'], null, null, 'sent');
 
         $result = $this->osf(['submissions:purge']);
 
@@ -89,8 +137,8 @@ final class CliDeleteTest extends TestCase
     public function testPurgeByStatusRemovesOnlyThatStatus(): void
     {
         $form = $this->forms()->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs()->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs()->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'sent');
+        $this->subs()->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs()->recordSubmission($form['id'], null, null, 'sent');
 
         $result = $this->osf(['submissions:purge', '--status=failed']);
 
@@ -104,8 +152,8 @@ final class CliDeleteTest extends TestCase
     {
         $a = $this->forms()->createForm('A', 'a@example.com', ['https://a.example.com']);
         $b = $this->forms()->createForm('B', 'b@example.com', ['https://b.example.com']);
-        $this->subs()->recordSubmission($a['id'], '203.0.113.7', null, null);
-        $this->subs()->recordSubmission($b['id'], '203.0.113.7', null, null);
+        $this->subs()->recordSubmission($a['id'], null);
+        $this->subs()->recordSubmission($b['id'], null);
 
         $result = $this->osf(['submissions:purge', '--form=' . $a['id']]);
 

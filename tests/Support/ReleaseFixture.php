@@ -31,7 +31,11 @@ final class ReleaseFixture
     public readonly FixedClock $clock;
     private string $secretKey;
 
-    public function __construct(public readonly string $installed = '1.0.0')
+    /**
+     * @param array<string, string|null> $changes See releaseFiles().
+     * @param string|null                $sql     The database, instead of a new one.
+     */
+    public function __construct(public readonly string $installed = '1.0.0', array $changes = [], ?string $sql = null)
     {
         $this->base = sys_get_temp_dir() . '/osf_upgrade_' . bin2hex(random_bytes(6));
         $this->app = $this->base . '/app';
@@ -41,7 +45,7 @@ final class ReleaseFixture
         $this->secretKey = sodium_crypto_sign_secretkey($pair);
         $this->clock = new FixedClock();
 
-        self::write($this->app, self::releaseFiles($installed));
+        self::write($this->app, self::releaseFiles($installed, $changes));
         mkdir($this->app . '/var/data', 0775, true);
         file_put_contents(
             $this->app . '/var/config.php',
@@ -51,6 +55,11 @@ final class ReleaseFixture
         $this->paths = Paths::underBase($this->app);
 
         $db = $this->database();
+        if ($sql !== null) {
+            $db->pdo()->exec($sql);
+
+            return;
+        }
         (new MigrationRunner($db, $this->app . '/migrations'))->migrate();
         $hasher = new PasswordHasher(PASSWORD_BCRYPT);
         (new AdminRepository($db, $hasher, new RecoveryCodes($hasher)))

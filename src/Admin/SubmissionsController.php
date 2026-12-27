@@ -72,7 +72,7 @@ final class SubmissionsController
             // "Delete all" is scoped by STATUS only (never the form filter), so
             // its count can differ from $total when a form filter is active.
             // It is disabled entirely in the synthetic view: those probes are
-            // auto-purged by the monitor, not deleted by hand here.
+            // deleted by the sweep, not by hand here.
             'deleteAllCount' => $syntheticView ? 0 : $submissions->countFiltered($status, null),
         ], 'submissions');
     }
@@ -109,8 +109,10 @@ final class SubmissionsController
         }
 
         $status = (string) $submission['status'];
-        if (!in_array($status, ['failed', 'dead', 'received'], true)) {
-            self::flash($c)->error('Only failed, dead, or unsent (received) submissions can be retried.');
+        if ($submission['content'] === null || !in_array($status, ['received', 'failed'], true)) {
+            self::flash($c)->error($status === 'sent'
+                ? 'That message has been delivered already.'
+                : 'That message has been deleted, so it cannot be sent any more.');
 
             return self::redirectBack($response, $data);
         }
@@ -147,10 +149,10 @@ final class SubmissionsController
         $summary = self::delivery($c)->retryDue();
 
         if ($summary['attempted'] === 0) {
-            self::flash($c)->info('No submissions were due for retry.');
+            self::flash($c)->info('No messages are due for another attempt.');
         } else {
             self::flash($c)->success(sprintf(
-                'Retried %d due submission(s): %d sent, %d still failed, %d dead.',
+                'Tried %d message(s) again: %d delivered, %d not delivered yet, %d deleted because the period was over.',
                 $summary['attempted'],
                 $summary[DeliveryService::RESULT_SENT],
                 $summary[DeliveryService::RESULT_FAILED],
@@ -272,10 +274,10 @@ final class SubmissionsController
         $deleted = self::submissions($c)->deleteAll($status);
 
         self::flash($c)->success(sprintf(
-            'Deleted %d %ssubmission%s.',
+            'Deleted %d submission%s%s.',
             $deleted,
-            $status === null ? '' : $status . ' ',
-            $deleted === 1 ? '' : 's'
+            $deleted === 1 ? '' : 's',
+            $status === null ? '' : ' with status "' . statusLabel($status) . '"'
         ));
 
         return self::redirectBack($response, $data);
@@ -326,8 +328,8 @@ final class SubmissionsController
     {
         return match ($result) {
             DeliveryService::RESULT_SENT    => "Submission #{$id} delivered.",
-            DeliveryService::RESULT_FAILED  => "Submission #{$id} still failing; another retry is scheduled.",
-            DeliveryService::RESULT_DEAD    => "Submission #{$id} has exhausted its retries and is now dead.",
+            DeliveryService::RESULT_FAILED  => "Submission #{$id} could not be delivered. We keep trying until its period is over.",
+            DeliveryService::RESULT_DEAD    => "The period of submission #{$id} was over, so the message has been deleted.",
             DeliveryService::RESULT_SKIPPED => "Submission #{$id} was not attempted - " . (DeliveryService::canBuildMessages()
                 ? 'email sending is disabled.'
                 : 'the PHP "mbstring" extension is missing.'),

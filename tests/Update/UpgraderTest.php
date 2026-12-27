@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Tests\Update;
 
+use OpenSendForm\Privacy\Sweep;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Tests\Support\ReleaseFixture;
@@ -376,6 +377,43 @@ final class UpgraderTest extends TestCase
         $copy = Database::connect('sqlite:' . $this->app . '/var/backups/'
             . str_replace('.sqlite', '-before-rollback.sqlite', $backup));
         self::assertSame('Renamed after the upgrade', $copy->fetchOne('SELECT display_name FROM admins')['display_name'] ?? null);
+    }
+
+    public function testGoingBackIsRefusedOnceTheCopyItNeedsHasExpired(): void
+    {
+        $this->begin(self::ADDS_TABLE);
+        $this->fixture->run();
+        $upgrader = $this->fixture->upgrader('1.1.0');
+        $sweep = new Sweep($this->fixture->database(), $this->fixture->clock, $this->fixture->config(), $this->app . '/var/backups');
+
+        $this->fixture->clock->advance(30 * 86400 - 60);
+        $sweep->run();
+        self::assertFalse($upgrader->rollbackExpired());
+        $this->fixture->clock->advance(60);
+        $sweep->run();
+        self::assertSame([], glob($this->app . '/var/backups/*.sqlite*'));
+        self::assertTrue($upgrader->rollbackExpired());
+
+        $code = $this->fixture->code();
+        try {
+            $upgrader->rollBack();
+            self::fail('Expected a refusal.');
+        } catch (UpgradeException $e) {
+            self::assertSame(Upgrader::ROLLBACK_EXPIRED, $e->getMessage());
+        }
+        self::assertSame($code, $this->fixture->code());
+        self::assertFalse($this->maintenance()->active());
+        self::assertSame('done', $upgrader->state()['status']);
+    }
+
+    public function testGoingBackWithoutSchemaChangesNeedsNoCopy(): void
+    {
+        $this->begin();
+        $this->fixture->run();
+        array_map('unlink', glob($this->app . '/var/backups/*.sqlite'));
+
+        self::assertFalse($this->fixture->upgrader('1.1.0')->rollbackExpired());
+        self::assertTrue($this->fixture->upgrader('1.1.0')->rollBack()['rolled_back']);
     }
 
     public function testOnlyTheThreeNewestBackupsAreKeptAfterASuccessfulUpgrade(): void

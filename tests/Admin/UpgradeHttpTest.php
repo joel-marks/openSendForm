@@ -14,6 +14,7 @@ use OpenSendForm\Tests\Support\ReleaseFixture;
 use OpenSendForm\Update\UpdateChecker;
 use OpenSendForm\Update\UpgradePreflight;
 use OpenSendForm\Version;
+use OpenSendForm\Update\Upgrader;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Slim\App;
@@ -97,6 +98,17 @@ final class UpgradeHttpTest extends TestCase
         self::assertStringContainsString('Roll back to 1.0.0', $done);
         self::assertStringNotContainsString('data-upgrade=', $done);
         self::assertStringContainsString('Roll back to 1.0.0', $this->get('/admin/status/upgrade'));
+
+        // Without the copy that going back needs, the pages say so and refuse.
+        $copy = glob($this->fixture->app . '/var/backups/*.sqlite')[0];
+        rename($copy, $copy . '.away');
+        foreach (['', '/progress'] as $path) {
+            $page = $this->get('/admin/status/upgrade' . $path);
+            self::assertStringNotContainsString('href="/admin/status/upgrade/rollback"', $page);
+        }
+        self::assertStringContainsString(htmlspecialchars(Upgrader::ROLLBACK_EXPIRED, ENT_QUOTES), $this->get('/admin/status/upgrade'));
+        self::assertSame(302, $this->send('GET', '/admin/status/upgrade/rollback')->getStatusCode());
+        rename($copy . '.away', $copy);
 
         $rollback = $this->get('/admin/status/upgrade/rollback');
         self::assertStringContainsString('will be lost', $rollback);

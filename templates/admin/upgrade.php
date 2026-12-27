@@ -1,5 +1,6 @@
 <?php
 use OpenSendForm\Install\Requirements;
+use OpenSendForm\Update\Upgrader;
 use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\icon;
 
@@ -14,6 +15,8 @@ use function OpenSendForm\Admin\icon;
  * @var array<string, mixed> $updates
  * @var string      $releasesUrl
  * @var string|null $rollbackVersion
+ * @var bool        $rollbackExpired
+ * @var bool        $rollbackNeedsCopy Whether going back restores the database copy.
  * @var string      $csrf
  */
 $badge = [
@@ -114,7 +117,12 @@ $badge = [
 <?php if ($rollbackVersion !== null): ?>
     <section>
         <h2>Go back to the previous version</h2>
-        <p>Something not right since the last upgrade? You can go back until you upgrade again.</p>
-        <p><a href="/admin/status/upgrade/rollback" role="button" class="secondary">Roll back to <?= h($rollbackVersion) ?></a></p>
+        <?php if ($rollbackExpired): ?>
+            <p><?= h(Upgrader::ROLLBACK_EXPIRED) ?></p>
+        <?php else: ?>
+            <p>Something not right since the last upgrade? You can go back until you upgrade again<?=
+                $rollbackNeedsCopy ? ', but for 30 days at most: after that, the copy of the database that it needs is deleted' : '' ?>.</p>
+            <p><a href="/admin/status/upgrade/rollback" role="button" class="secondary">Roll back to <?= h($rollbackVersion) ?></a></p>
+        <?php endif; ?>
     </section>
 <?php endif; ?>

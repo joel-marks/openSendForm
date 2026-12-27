@@ -17,7 +17,7 @@ use function OpenSendForm\Admin\h;
             <?= $mail['configured'] ? 'Yes' : 'No' ?></span> SMTP configured &nbsp;
         <span class="osf-badge <?= $mail['sending'] ? 'osf-badge--ok' : 'osf-badge--muted' ?>">
             <?= $mail['sending'] ? 'On' : 'Off' ?></span> Sending
-        <?= $mail['sending'] ? '' : '(storage-only mode)' ?>
+        <?= $mail['sending'] ? '' : '(messages are deleted after 1 to 5 days, as set for the form)' ?>
     </p>
 
     <?php require __DIR__ . '/_deliverability.php'; ?>

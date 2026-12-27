@@ -3104,3 +3104,21 @@ and operator-approved.
 - Test results: CI passed on the pull request and on main. The release workflow passed. The downloaded zip (979,046 bytes),
   signature and SHA256SUMS verify with `--require-signature`. The docs site deployed with the merge.
 - Deviations: the docs for 0.7.0 were online for a short time before the release, because the merge came first.
+
+
+## 2026-12-27 - Data protection core
+- Branch: feature/data-protection-core (pull request open, not merged, not released)
+- Tasks: all 14. Period of 1 to 5 days per form with an expiry per message; retries until then; content deleted on
+  delivery; one sweep for every deletion, with and without cron; delivery state kept per form; no visitor addresses or
+  browser details stored; redacted errors and logs; warnings by email and on the dashboard; migration 015; secure_delete
+  and one compaction; submissions page; mailbox advice; Data protection rules; README, INSTALL.txt, guides, AI instructions.
+- The four background claims were checked first and were true.
+- Test results: PHPUnit 1219 tests OK. Docs build, link check and checker tests OK. Release zip builds and verifies.
+  `embed-admin.mjs` 12 of 12 and `embed-resilience.mjs` 114 of 114 in Firefox 153 and Chromium 151. A first run with four
+  suites at once on a loaded computer had 7 timeouts; the parts with failures passed when run again with less at once, and
+  the same half passed on main.
+- By hand: the published 0.7.0 code, on a database it made itself, upgraded with `bin/osf upgrade` to this branch and
+  rolled back; the submissions afterwards were identical to before.
+- Deviations: a local build of `dist/osf-php-v0.7.0.zip` (unsigned, not the published one) was overwritten by accident and
+  put back with the same contents. Decisions beyond the prompt are in QUESTIONS.md, data protection core.
+  CONTEXT.md stays over its 150 lines, as before.

@@ -39,7 +39,7 @@ Use an email address that no admin has yet. The command asks you for a password.
 
 ## Before you start: back up var
 
-Everything that belongs to you is in the `var` folder: your settings, your forms and your submissions.
+Everything that belongs to you is in the `var` folder: your settings, your forms and any messages that are not delivered yet.
 
 1. Open **File Manager** in cPanel.
 2. Go to the folder that contains `bin`, `public` and `var`.
@@ -48,7 +48,7 @@ Everything that belongs to you is in the `var` folder: your settings, your forms
 5. Delete the zip file from the server.
 
 :::caution
-The backup contains your email password and any stored submissions. Keep it somewhere private.
+The backup contains your email password and can contain messages from visitors. Keep it somewhere private, and delete it when you no longer need it.
 :::
 
 To undo a reinstall, put the contents of the backup back into `var`.
@@ -60,7 +60,7 @@ To undo a reinstall, put the contents of the backup back into `var`.
 | Forms and form keys | Kept | Lost |
 | Snippets on your websites | Keep working | Stop working |
 | Turnstile keys | Kept | Lost |
-| Stored submissions | Kept | Lost |
+| The list of submissions, and messages not delivered yet | Kept | Lost |
 | Admin accounts | Kept | Lost |
 | Email settings | Enter them again | Enter them again |
 | Lines you added to `var/config.php` | Lost | Lost |
@@ -112,7 +112,7 @@ This permanently deletes your forms, submissions and admin accounts. Every snipp
 
 Keep the `var` and `var/data` folders themselves, and the `.htaccess` file in `var`. That file helps to keep your data private.
 
-Old copies of your database may remain in `var/backups`. Delete them too if you want all submissions gone.
+Old copies of your database may remain in `var/backups`. Delete them too: they can contain messages.
 
 ## Troubleshooting
 

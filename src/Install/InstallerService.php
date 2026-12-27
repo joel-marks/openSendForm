@@ -304,8 +304,8 @@ final class InstallerService
             . " * is how the development container supplies its own settings. To change a\n"
             . " * value on a normal install, edit it below.\n"
             . " *\n"
-            . " * When MAIL_ENABLED is 0 submissions are stored but no email is sent; turn\n"
-            . " * sending on from the admin panel (Email) to start delivering.\n"
+            . " * When MAIL_ENABLED is 0 no email is sent, and submissions are deleted after\n"
+            . " * a few days; turn sending on from the admin panel (Email) to start delivering.\n"
             . " */\n\n"
             . "return [\n"
             . $lines

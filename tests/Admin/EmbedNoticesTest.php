@@ -398,7 +398,7 @@ final class EmbedNoticesTest extends TestCase
     private static function fields(): array
     {
         return ['name' => 'Contact', 'recipient' => 'owner@example.com', 'origins' => 'https://example.com',
-            'retention_days' => '30', 'is_active' => '1'];
+            'retention_days' => '4', 'is_active' => '1'];
     }
 
     /** @param array<string, string> $fields */

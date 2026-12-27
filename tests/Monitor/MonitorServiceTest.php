@@ -13,6 +13,7 @@ use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Install\ConfigWriter;
 use OpenSendForm\Monitor\MonitorRepository;
 use OpenSendForm\Monitor\MonitorService;
+use OpenSendForm\Privacy\Sweep;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Submission\SubmissionRepository;
@@ -55,8 +56,8 @@ final class MonitorServiceTest extends TestCase
 
         $this->clock = new FixedClock(1_700_000_000);
         $this->dns = new FakeDnsChecker(true);
-        $this->forms = new FormRepository($this->db);
-        $this->submissions = new SubmissionRepository($this->db);
+        $this->forms = new FormRepository($this->db, $this->clock);
+        $this->submissions = new SubmissionRepository($this->db, $this->clock);
         $this->checks = new MonitorRepository($this->db);
 
         $form = $this->forms->createForm('Contact', self::RECIPIENT, ['https://example.com']);
@@ -269,7 +270,7 @@ final class MonitorServiceTest extends TestCase
         self::assertSame([[false, true], [false, false], [true, true], [true, false]], $changes);
 
         // A real submission fails: one passive alert, then quiet again.
-        $id = $this->submissions->recordSubmission($this->canaryId, '203.0.113.9', null, null, '{}', 'failed');
+        $id = $this->submissions->recordSubmission($this->canaryId, null, '{}', 'failed');
         self::assertGreaterThan(0, $id);
         self::assertTrue($monitor->run()['state_changed']);
         self::assertFalse($monitor->run()['state_changed']);
@@ -308,37 +309,126 @@ final class MonitorServiceTest extends TestCase
 
     // --- Passive per-form observation -------------------------------------
 
-    public function testRealFailedDeliveryAlertsOnceThenDeadThenRecovers(): void
+    public function testTheOwnerIsWarnedOnceAtEachPoint(): void
     {
         $alerts = new FakeMailer();
         $monitor = $this->monitor(new FakeMailer(), $alerts);
+        $sweep = new Sweep($this->db, $this->clock, Config::fromValues([]), null);
+        $start = $this->clock->now();
+        $this->realSubmission('failed');
+        $this->clock->advance(3600);
+        $this->realSubmission('failed');
+        $runAt = function (int $hours) use ($monitor, $sweep, $start): array {
+            $this->clock->set($start + $hours * 3600);
+            $sweep->run();
 
-        // A real (non-synthetic) submission for the canary form that FAILED to
-        // deliver and is retrying. The canary itself passes (own mailer ok).
-        $failedId = $this->realSubmission('failed');
+            return $monitor->run();
+        };
+
+        // The first failure, with how long there is left.
+        self::assertTrue($runAt(2)['state_changed']);
+        self::assertSame(1, $alerts->callCount());
+        $mail = $alerts->calls[0];
+        self::assertSame(self::ADMIN_EMAIL, $mail['to']);
+        self::assertStringContainsString('FAILURE: Contact', $mail['subject']);
+        self::assertStringContainsString('2 messages could not be delivered yet.', $mail['textBody']);
+        self::assertStringContainsString(gmdate('Y-m-d H:i:s', $start + 3 * 86400) . ' UTC', $mail['textBody']);
+
+        // Nothing more until 24 hours before the first message expires.
+        self::assertFalse($runAt(3)['state_changed']);
+        $runAt(47);
+        self::assertSame(1, $alerts->callCount());
+        $runAt(48);
+        self::assertSame(2, $alerts->callCount());
+        self::assertStringContainsString('MESSAGES WILL BE DELETED: Contact', $alerts->calls[1]['subject']);
+        self::assertStringContainsString('less than 24 hours from now', $alerts->calls[1]['textBody']);
+        $runAt(49);
+        self::assertSame(2, $alerts->callCount());
+
+        // One mail when they are deleted, not one for each.
+        $runAt(72);
+        self::assertSame(3, $alerts->callCount());
+        self::assertStringContainsString('MESSAGES DELETED: Contact', $alerts->calls[2]['subject']);
+        self::assertStringContainsString('1 message could not be delivered in time and has been deleted', $alerts->calls[2]['textBody']);
+        $runAt(74);
+        self::assertSame(3, $alerts->callCount());
+
+        // Working again; and then the next problem is a new one.
+        $this->realSubmission('sent');
+        $runAt(75);
+        self::assertSame(4, $alerts->callCount());
+        self::assertStringContainsString('RECOVERED', $alerts->calls[3]['subject']);
+        $this->clock->advance(60);
+        $this->realSubmission('failed');
+        $runAt(77);
+        self::assertSame(5, $alerts->callCount());
+        self::assertStringContainsString('FAILURE', $alerts->calls[4]['subject']);
+
+        // Never anything a visitor typed.
+        self::assertStringNotContainsString('a@b.test', serialize($alerts->calls));
+    }
+
+    public function testWithAPeriodOfOneDayTheFirstAlertAlsoWarnsOfTheDeletion(): void
+    {
+        $this->forms->setKeepDays($this->canaryId, 1);
+        $this->realSubmission('failed');
+        $alerts = new FakeMailer();
+        $monitor = $this->monitor(new FakeMailer(), $alerts);
 
         $monitor->run();
-        // One passive alert for the first entry into 'failed'. (The canary pass
-        // is silent.)
+        $this->clock->advance(3600);
+        $monitor->run();
+
         self::assertSame(1, $alerts->callCount());
         self::assertStringContainsString('FAILURE', $alerts->calls[0]['subject']);
-        self::assertSame(self::ADMIN_EMAIL, $alerts->calls[0]['to']);
+        self::assertStringContainsString('less than 24 hours from now, it will be deleted', $alerts->calls[0]['textBody']);
+    }
 
-        // Still failing on the next run -> NO repeat alert.
+    /** With sending off nothing ever fails, but the messages are lost all the same. */
+    public function testMessagesThatWereNeverTriedAreWarnedAboutToo(): void
+    {
+        $this->realSubmission('received');
+        $this->forms->setActive($this->canaryId, false); // its messages still wait
+        $alerts = new FakeMailer();
+        $monitor = $this->monitor(new FakeMailer(), $alerts);
+
+        $monitor->run();
+        self::assertSame(0, $alerts->callCount());
+        $this->clock->advance(2 * 86400);
         $monitor->run();
         self::assertSame(1, $alerts->callCount());
+        self::assertStringContainsString('MESSAGES WILL BE DELETED', $alerts->calls[0]['subject']);
+    }
 
-        // The same submission escalates to 'dead' -> one alert about that.
-        $this->db->execute('UPDATE submissions SET status = :s WHERE id = :id', ['s' => 'dead', 'id' => $failedId]);
-        $monitor->run();
-        self::assertSame(2, $alerts->callCount());
-        self::assertStringContainsString('UNDELIVERABLE', $alerts->calls[1]['subject']);
-
-        // A later real submission delivers successfully -> recovery notice.
+    /** @dataProvider finalStates */
+    public function testTheStateOutlivesTheRecordsWithoutFalseAlerts(string $status): void
+    {
         $this->realSubmission('sent');
+        $this->clock->advance(60);
+        $this->realSubmission($status);
+        $alerts = new FakeMailer();
+        $monitor = $this->monitor(new FakeMailer(), $alerts);
         $monitor->run();
-        self::assertSame(3, $alerts->callCount());
-        self::assertStringContainsString('RECOVERED', $alerts->calls[2]['subject']);
+        $mails = $alerts->callCount();
+        $known = $monitor->status()['forms'][0];
+        self::assertSame($status, $known['outcome']);
+
+        for ($day = 0; $day < 40; $day += 5) {
+            $this->clock->advance(5 * 86400);
+            (new Sweep($this->db, $this->clock, Config::fromValues([]), null))->run();
+            $monitor->run();
+        }
+
+        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) AS c FROM submissions WHERE is_synthetic = 0')['c']);
+        self::assertSame($known, $monitor->status()['forms'][0]);
+        self::assertSame($mails, $alerts->callCount());
+        self::assertCount($status === 'dead' ? 1 : 0, $this->checks->failingForms());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function finalStates(): array
+    {
+        return ['delivered' => ['sent'], 'given up on' => ['dead']];
     }
 
     public function testPassiveObservationIgnoresSyntheticRows(): void
@@ -346,7 +436,7 @@ final class MonitorServiceTest extends TestCase
         // A failed SYNTHETIC row must not trigger any passive per-form alert -
         // only real traffic drives passive observation.
         $this->submissions->recordSubmission(
-            $this->canaryId, '127.0.0.1', null, null, '{}', 'failed', true
+            $this->canaryId, null, '{}', 'failed', true
         );
 
         $alerts = new FakeMailer();
@@ -366,27 +456,7 @@ final class MonitorServiceTest extends TestCase
         self::assertSame($this->canaryId, $failing[0]['form_id']);
     }
 
-    // --- Purge / secret / status ------------------------------------------
-
-    public function testExpiredSyntheticsArePurged(): void
-    {
-        // An old synthetic probe from a previous run.
-        $oldId = $this->submissions->recordSubmission(
-            $this->canaryId, '127.0.0.1', null, null, '{}', 'sent', true
-        );
-        $this->db->execute(
-            'UPDATE submissions SET created_at = :c WHERE id = :id',
-            ['c' => '2000-01-01 00:00:00', 'id' => $oldId]
-        );
-
-        $summary = $this->monitor(new FakeMailer(), new FakeMailer())->run();
-
-        self::assertGreaterThanOrEqual(1, $summary['purged']);
-        $stale = $this->db->fetchAll(
-            "SELECT id FROM submissions WHERE created_at = '2000-01-01 00:00:00'"
-        );
-        self::assertSame([], $stale);
-    }
+    // --- Secret / status ------------------------------------------
 
     public function testSecretIsGeneratedAndWrittenBackOnFirstRun(): void
     {
@@ -482,9 +552,7 @@ final class MonitorServiceTest extends TestCase
     {
         return $this->submissions->recordSubmission(
             $this->canaryId,
-            '203.0.113.9',
             'https://example.com',
-            'ua',
             '{"email":"a@b.test"}',
             $status,
             false

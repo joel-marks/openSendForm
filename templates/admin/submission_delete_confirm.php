@@ -1,6 +1,7 @@
 <?php
 use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\icon;
+use function OpenSendForm\Admin\statusLabel;
 
 /**
  * @var int    $submissionId
@@ -22,7 +23,7 @@ use function OpenSendForm\Admin\icon;
 <ul>
     <li>Form: <strong><?= h($formName) ?></strong></li>
     <li>Date: <?= h($createdAt) ?></li>
-    <li>Status: <?= h($status) ?></li>
+    <li>Status: <?= h(statusLabel($status)) ?></li>
 </ul>
 
 <p role="alert"><strong>This cannot be undone.</strong></p>

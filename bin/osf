@@ -20,6 +20,7 @@ use OpenSendForm\Monitor\CurlHttpClient;
 use OpenSendForm\Monitor\MonitorRepository;
 use OpenSendForm\Monitor\MonitorService;
 use OpenSendForm\Monitor\RealSleeper;
+use OpenSendForm\Privacy\Sweep;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Install\Requirements;
@@ -107,6 +108,8 @@ try {
             exit(cmdFormSetActive($db, $args, true));
         case 'form:disable':
             exit(cmdFormSetActive($db, $args, false));
+        case 'form:keep-days':
+            exit(cmdFormKeepDays($db, $args));
         case 'form:turnstile':
             exit(cmdFormTurnstile($db, $args));
         case 'form:delete':
@@ -120,7 +123,7 @@ try {
         case 'admin:reset-2fa':
             exit(cmdAdminResetTotp($db, $args));
         case 'mail:retry':
-            exit(cmdMailRetry($db, $config, $args));
+            exit(cmdMailRetry($db, $config, $paths, $args));
         case 'mail:test':
             exit(cmdMailTest($config, $args));
         case 'mail:status':
@@ -145,16 +148,19 @@ try {
 }
 
 /**
- * form:create --name= --recipient= --origin= (repeatable)
+ * form:create --name= --recipient= --origin= (repeatable) [--keep-days=]
  */
 function cmdFormCreate(Database $db, array $args): int
 {
     $name = null;
     $recipient = null;
     $origins = [];
+    $keepDays = (string) FormRepository::KEEP_DAYS_DEFAULT;
 
     foreach ($args as $arg) {
-        if (str_starts_with($arg, '--name=')) {
+        if (str_starts_with($arg, '--keep-days=')) {
+            $keepDays = substr($arg, strlen('--keep-days='));
+        } elseif (str_starts_with($arg, '--name=')) {
             $name = substr($arg, strlen('--name='));
         } elseif (str_starts_with($arg, '--recipient=')) {
             $recipient = substr($arg, strlen('--recipient='));
@@ -171,12 +177,18 @@ function cmdFormCreate(Database $db, array $args): int
         return 1;
     }
 
-    $form = (new FormRepository($db))->createForm($name, $recipient, $origins);
+    if (!ctype_digit($keepDays)) {
+        fwrite(STDERR, "--keep-days must be a whole number of days.\n");
+        return 1;
+    }
+
+    $form = (new FormRepository($db))->createForm($name, $recipient, $origins, (int) $keepDays);
 
     fwrite(STDOUT, "Created form #{$form['id']} \"{$form['name']}\"\n");
     fwrite(STDOUT, "  form_key:   {$form['form_key']}\n");
     fwrite(STDOUT, "  recipient:  {$form['recipient_email']}\n");
     fwrite(STDOUT, '  origins:    ' . implode(', ', $form['allowed_origins']) . "\n");
+    fwrite(STDOUT, "  undelivered messages are kept for {$form['retention_days']} day(s)\n");
 
     return 0;
 }
@@ -197,14 +209,15 @@ function cmdFormList(Database $db): int
         $state = $form['is_active'] === 1 ? 'active' : 'disabled';
         $nojs = $form['allow_nojs'] === 1 ? ' [allow_nojs]' : '';
         fwrite(STDOUT, sprintf(
-            "#%d  %s  [%s]%s  %s -> %s  origins: %s\n",
+            "#%d  %s  [%s]%s  %s -> %s  origins: %s  keep-days: %d\n",
             $form['id'],
             $form['form_key'],
             $state,
             $nojs,
             $form['name'],
             $form['recipient_email'],
-            implode(', ', $form['allowed_origins'])
+            implode(', ', $form['allowed_origins']),
+            $form['retention_days']
         ));
     }
 
@@ -233,6 +246,26 @@ function cmdFormSetActive(Database $db, array $args, bool $active): int
 
     $verb = $active ? 'enabled' : 'disabled';
     fwrite(STDOUT, "Form #{$id} {$verb}.\n");
+
+    return 0;
+}
+
+/**
+ * form:keep-days ID DAYS - how long an undelivered message is kept.
+ */
+function cmdFormKeepDays(Database $db, array $args): int
+{
+    [$id, $days] = $args + [null, null];
+    if (count($args) !== 2 || !ctype_digit($id) || !ctype_digit($days)) {
+        fwrite(STDERR, "form:keep-days requires a numeric form ID and a number of days\n\n" . usage());
+        return 1;
+    }
+    if (!(new FormRepository($db))->setKeepDays((int) $id, (int) $days)) {
+        fwrite(STDERR, "No form found with ID {$id}\n");
+        return 1;
+    }
+
+    fwrite(STDOUT, "Undelivered messages of form #{$id} are now kept for " . (int) $days . " day(s).\n");
 
     return 0;
 }
@@ -570,7 +603,7 @@ function promptHidden(string $label): string
 }
 
 /**
- * mail:retry — re-attempt every submission the sweep finds due: failed
+ * mail:retry — delete what has expired (Privacy\Sweep), then re-attempt every submission the sweep finds due: failed
  * submissions whose backoff has elapsed AND never-attempted 'received'
  * submissions accepted while mail was off/unavailable.
  *
@@ -582,7 +615,7 @@ function promptHidden(string $label): string
  * least one. cPanel emails any cron stdout, so quiet turns the hourly job into
  * a near-silent background task whose output means it actually did work.
  */
-function cmdMailRetry(Database $db, Config $config, array $args): int
+function cmdMailRetry(Database $db, Config $config, Paths $paths, array $args): int
 {
     $quiet = false;
     foreach ($args as $arg) {
@@ -594,6 +627,7 @@ function cmdMailRetry(Database $db, Config $config, array $args): int
         }
     }
 
+    runSweep($db, $config, $paths);
     $delivery = buildDeliveryService($db, $config);
     $summary = $delivery->retryDue();
 
@@ -677,8 +711,8 @@ function cmdMailStatus(Config $config): int
         fwrite(STDOUT, "PROBLEM: sending is on but no SMTP host is set, so nothing can be emailed. "
             . "Set the SMTP host in the admin panel (Email).\n\n");
     } else {
-        fwrite(STDOUT, "Email sending is OFF - submissions are stored but not emailed. "
-            . "Turn it on in the admin panel (Email) once your SMTP details are set.\n\n");
+        fwrite(STDOUT, "Email sending is OFF - submissions are not emailed, and are deleted "
+            . "after the period set for the form (1 to 5 days). Turn it on in the admin panel (Email) once your SMTP details are set.\n\n");
     }
 
     fwrite(STDOUT, "Mail configuration\n");
@@ -930,11 +964,11 @@ function cmdInstallStatus(): int
 /**
  * monitor:run — the single cron entry point for zero-noise monitoring.
  *
- * Each run purges expired synthetic submissions, runs the DARK CANARY (one
+ * Each run deletes what has expired (Privacy\Sweep), runs the DARK CANARY (one
  * full-pipeline probe whose delivery is addressed to the service's own mailbox,
  * never a human) and observes every active form's real delivery outcome
- * passively, sending one alert email on each transition (canary ok<->fail, or a
- * form's first entry into failed/dead and its recovery). A HEALTHY run sends NO
+ * passively, sending one alert email on each change (canary ok<->fail; a form's
+ * first undelivered message, their coming deletion, their deletion, and recovery). A HEALTHY run sends NO
  * email to anyone. It ALWAYS exits 0 when the canary ran - a failing canary is
  * reported and alerted, not treated as a monitor error - and exits nonzero only
  * when an alert email it needed to send could not be sent (cron output is then
@@ -961,6 +995,7 @@ function cmdMonitorRun(Database $db, Config $config, Paths $paths, array $args):
         }
     }
 
+    $swept = runSweep($db, $config, $paths);
     $monitor = buildMonitorService($db, $config, $paths);
     $summary = $monitor->run();
 
@@ -979,10 +1014,12 @@ function cmdMonitorRun(Database $db, Config $config, Paths $paths, array $args):
         fwrite(STDOUT, MonitorService::headline($summary) . "\n");
 
         fwrite(STDOUT, sprintf(
-            "monitor:run - canary %s; %d passive transition(s); purged %d synthetic; %d alert(s) sent.\n",
+            "monitor:run - canary %s; %d passive transition(s); deleted %d undelivered message(s), %d old record(s) and %d of the monitor's own; %d alert(s) sent.\n",
             $summary['canary_ran'] ? ($summary['canary_ok'] ? 'ok' : 'FAILED') : 'not run (no active forms)',
             $summary['passive_transitions'],
-            $summary['purged'],
+            $swept['expired'],
+            $swept['records'],
+            $swept['synthetic'],
             $summary['alerts_sent']
         ));
 
@@ -1246,6 +1283,10 @@ function cmdUpgradeRollback(Upgrader $upgrader, bool $yes): int
         fwrite(STDERR, "There is no previous version to go back to.\n");
         return 1;
     }
+    if ($upgrader->rollbackExpired()) {
+        fwrite(STDERR, Upgrader::ROLLBACK_EXPIRED . "\n");
+        return 1;
+    }
     if ($version !== null) {
         fwrite(STDOUT, "This puts version {$version} back.\n");
         if ($upgrader->rollbackRestoresDatabase()) {
@@ -1283,7 +1324,9 @@ function cmdUpgradeStatus(Upgrader $upgrader): int
         fwrite(STDOUT, "To carry on: php bin/osf upgrade\n");
     }
     $version = $upgrader->rollbackVersion();
-    if ($version !== null) {
+    if ($upgrader->rollbackExpired()) {
+        fwrite(STDOUT, Upgrader::ROLLBACK_EXPIRED . "\n");
+    } elseif ($version !== null) {
         fwrite(STDOUT, "Can roll back to {$version}: php bin/osf upgrade:rollback\n");
     }
 
@@ -1305,6 +1348,22 @@ function buildUpdateChecker(Config $config, Paths $paths): UpdateChecker
         new SystemClock(),
         $paths->updateCheckPath()
     );
+}
+
+/**
+ * Delete everything whose time has passed. Both cron jobs start with this. A problem
+ * goes to stderr, so cron mails it: something is kept for longer than promised.
+ *
+ * @return array{expired: int, records: int, synthetic: int, errors: list<string>}
+ */
+function runSweep(Database $db, Config $config, Paths $paths): array
+{
+    $result = (new Sweep($db, new SystemClock(), $config, $paths->backupsDir()))->run();
+    foreach ($result['errors'] as $error) {
+        fwrite(STDERR, "Could not clean up {$error}\n");
+    }
+
+    return $result;
 }
 
 /**
@@ -1352,10 +1411,11 @@ function usage(): string
     openSendForm CLI
 
     Usage:
-      bin/osf form:create --name=NAME --recipient=EMAIL --origin=ORIGIN [--origin=ORIGIN ...]
+      bin/osf form:create --name=NAME --recipient=EMAIL --origin=ORIGIN [--origin=ORIGIN ...] [--keep-days=DAYS]
       bin/osf form:list
       bin/osf form:enable ID
       bin/osf form:disable ID
+      bin/osf form:keep-days ID DAYS
       bin/osf form:turnstile ID --sitekey=KEY --secret=SECRET
       bin/osf form:turnstile ID --disable
       bin/osf form:delete ID
@@ -1381,6 +1441,10 @@ function usage(): string
     Notes:
       --origin may be repeated to allow more than one origin.
       An origin is scheme+host+optional port, e.g. https://example.com
+      form:keep-days and --keep-days set how long a message that cannot be
+        delivered is kept: 1 to 5 days, 3 by default. We keep trying to deliver
+        for this long, then delete the message. A change also applies to
+        messages that are waiting now.
       form:turnstile enables per-form Cloudflare Turnstile (both keys
         required) or --disable clears both; the secret is never exposed.
       form:delete permanently removes a form and CASCADES to all its stored
@@ -1420,8 +1484,10 @@ function usage(): string
         pipeline (token -> min-time -> POST -> store -> SMTP), but the probe is
         addressed to the service's own mailbox, never a human, so a healthy
         check contacts no one. It then observes every form's real delivery
-        outcome passively and alerts once on each transition (canary ok<->fail,
-        or a form's first failed/dead and its recovery). A HEALTHY run sends NO
+        outcome passively and alerts once on each change: canary ok<->fail; a
+        form's first undelivered message, 24 hours before undelivered messages
+        are deleted, their deletion, and recovery. Like mail:retry, it first
+        deletes everything whose time has passed. A HEALTHY run sends NO
         email at all; any monitor email means act now. It always exits 0 when
         the canary ran (a failed canary is alerted, not an error) and nonzero
         only when an alert email could not be sent. --quiet prints only

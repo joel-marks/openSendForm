@@ -9,6 +9,7 @@ use OpenSendForm\Auth\Csrf;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
+use OpenSendForm\Privacy\Redact;
 use OpenSendForm\Update\UpdateChecker;
 use OpenSendForm\Update\UpgradeException;
 use OpenSendForm\Update\UpgradePreflight;
@@ -102,7 +103,7 @@ final class UpgradeController
         } catch (UpgradeException $e) {
             return self::uploadPage($c, $response, $e->getMessage(), 422);
         } catch (Throwable $e) {
-            error_log('openSendForm upgrade upload: ' . $e->getMessage());
+            error_log('openSendForm upgrade upload: ' . Redact::forLog($e->getMessage()));
 
             return self::uploadPage($c, $response, 'The file could not be saved. Check the free disk space and try again.', 500);
         } finally {
@@ -176,6 +177,7 @@ final class UpgradeController
         try {
             $state = self::upgrader($c)->state();
             $rollbackVersion = self::upgrader($c)->rollbackVersion();
+            $rollbackExpired = self::upgrader($c)->rollbackExpired();
         } catch (UpgradeException) {
             $state = null;
         }
@@ -189,6 +191,7 @@ final class UpgradeController
             'labels'          => UpgradeState::LABELS,
             'nextStep'        => Upgrader::nextStep($state),
             'rollbackVersion' => $rollbackVersion,
+            'rollbackExpired' => $rollbackExpired,
         ], 'status/upgrade', 200, ['/assets/upgrade.js']);
     }
 
@@ -278,8 +281,10 @@ final class UpgradeController
         $preflight = self::preflight($c);
         try {
             $rollbackVersion = self::upgrader($c)->rollbackVersion();
+            $rollbackExpired = self::upgrader($c)->rollbackExpired();
         } catch (UpgradeException) {
             $rollbackVersion = null;
+            $rollbackExpired = false;
         }
 
         return AdminView::renderPage($c, $response, 'upgrade', [
@@ -292,6 +297,8 @@ final class UpgradeController
             'updates'         => self::updates($c)->state() + ['current' => self::updates($c)->isCurrent()],
             'releasesUrl'     => 'https://github.com/' . self::config($c)->updateRepo() . '/releases',
             'rollbackVersion' => $rollbackVersion,
+            'rollbackExpired' => $rollbackExpired,
+            'rollbackNeedsCopy' => $rollbackVersion !== null && self::upgrader($c)->rollbackRestoresDatabase(),
         ], 'status/upgrade', $status);
     }
 
@@ -306,8 +313,8 @@ final class UpgradeController
         } catch (UpgradeException) {
             $version = null;
         }
-        if ($version === null) {
-            return self::redirect($response, '/admin/status/upgrade');
+        if ($version === null || self::upgrader($c)->rollbackExpired()) {
+            return self::redirect($response, '/admin/status/upgrade'); // which says why
         }
 
         return AdminView::renderPage($c, $response, 'upgrade_rollback', [

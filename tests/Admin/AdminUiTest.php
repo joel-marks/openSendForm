@@ -78,7 +78,7 @@ final class AdminUiTest extends TestCase
     {
         $this->forms->createForm('Alpha', 'a@example.com', ['https://a.com']);            // active
         $this->forms->createForm('Beta', 'b@example.com', ['https://b.com']);             // active
-        $this->forms->createForm('Gamma', 'g@example.com', ['https://g.com'], false, 30, false); // disabled
+        $this->forms->createForm('Gamma', 'g@example.com', ['https://g.com'], 3, false); // disabled
 
         $form = $this->forms->createForm('Contact', 'c@example.com', ['https://c.com']);
         $id = (int) $form['id'];
@@ -124,7 +124,7 @@ final class AdminUiTest extends TestCase
         $this->login();
         $body = (string) $this->get('/admin')->getBody();
 
-        foreach (['Active forms', 'Submissions today', 'Failed \(retrying\)', 'Dead \(gave up\)'] as $label) {
+        foreach (['Active forms', 'Submissions today', 'Trying again', 'Not delivered'] as $label) {
             self::assertMatchesRegularExpression(
                 '/<a href="[^"]*" class="osf-stat osf-stat--info">\s*<div class="osf-stat-value">0<\/div>\s*<div class="osf-stat-label">' . $label . '/s',
                 $body,
@@ -159,11 +159,11 @@ final class AdminUiTest extends TestCase
             $body
         );
         self::assertMatchesRegularExpression(
-            '/<a href="\/admin\/submissions\?status=failed" class="osf-stat osf-stat--danger">.*?Failed \(retrying\)/s',
+            '/<a href="\/admin\/submissions\?status=failed" class="osf-stat osf-stat--danger">.*?Trying again/s',
             $body
         );
         self::assertMatchesRegularExpression(
-            '/<a href="\/admin\/submissions\?status=dead" class="osf-stat osf-stat--danger">.*?Dead \(gave up\)/s',
+            '/<a href="\/admin\/submissions\?status=dead" class="osf-stat osf-stat--danger">.*?Not delivered/s',
             $body
         );
         // The retired heavy tones never appear.
@@ -174,7 +174,7 @@ final class AdminUiTest extends TestCase
     public function testActiveFormsCountExcludesDisabled(): void
     {
         $this->forms->createForm('One', 'o@example.com', ['https://o.com']);
-        $this->forms->createForm('Two', 't@example.com', ['https://t.com'], false, 30, false);
+        $this->forms->createForm('Two', 't@example.com', ['https://t.com'], 3, false);
 
         $this->login();
         $body = (string) $this->get('/admin')->getBody();
@@ -210,9 +210,8 @@ final class AdminUiTest extends TestCase
             'name'           => 'Newsletter',
             'recipient'      => 'news@example.com',
             'origins'        => "https://example.com\nhttps://www.example.com",
-            'retention_days' => '45',
+            'retention_days' => '4',
             'is_active'      => '1',
-            'store_content'  => '1',
         ]);
 
         self::assertSame(302, $response->getStatusCode());
@@ -226,8 +225,7 @@ final class AdminUiTest extends TestCase
         self::assertCount(1, $forms);
         self::assertSame('Newsletter', $forms[0]['name']);
         self::assertSame(['https://example.com', 'https://www.example.com'], $forms[0]['allowed_origins']);
-        self::assertSame(45, $forms[0]['retention_days']);
-        self::assertSame(1, $forms[0]['store_content']);
+        self::assertSame(4, $forms[0]['retention_days']);
     }
 
     public function testCreateFormRejectsBadEmailAndPreservesInput(): void
@@ -240,7 +238,7 @@ final class AdminUiTest extends TestCase
             'name'           => 'My Form',
             'recipient'      => 'not-an-email',
             'origins'        => 'https://example.com',
-            'retention_days' => '30',
+            'retention_days' => '4',
         ]);
 
         self::assertSame(422, $response->getStatusCode());
@@ -261,7 +259,7 @@ final class AdminUiTest extends TestCase
             'name'           => 'My Form',
             'recipient'      => 'ok@example.com',
             'origins'        => 'ftp://example.com/path',
-            'retention_days' => '30',
+            'retention_days' => '4',
         ]);
 
         self::assertSame(422, $response->getStatusCode());
@@ -279,7 +277,7 @@ final class AdminUiTest extends TestCase
             'name'              => 'My Form',
             'recipient'         => 'ok@example.com',
             'origins'           => 'https://example.com',
-            'retention_days'    => '30',
+            'retention_days'    => '4',
             'turnstile_sitekey' => 'site-key-only',
             // no secret
         ]);
@@ -304,7 +302,7 @@ final class AdminUiTest extends TestCase
             'name'           => 'Contact Renamed',
             'recipient'      => 'newowner@example.com',
             'origins'        => 'https://example.com',
-            'retention_days' => '10',
+            'retention_days' => '4',
             'is_active'      => '1',
         ]);
 
@@ -312,7 +310,7 @@ final class AdminUiTest extends TestCase
         $reloaded = $this->forms->findById($id);
         self::assertSame('Contact Renamed', $reloaded['name']);
         self::assertSame('newowner@example.com', $reloaded['recipient_email']);
-        self::assertSame(10, $reloaded['retention_days']);
+        self::assertSame(4, $reloaded['retention_days']);
     }
 
     public function testAllowNojsCheckboxRoundTrips(): void
@@ -330,7 +328,7 @@ final class AdminUiTest extends TestCase
             'name'           => 'Contact',
             'recipient'      => 'owner@example.com',
             'origins'        => 'https://example.com',
-            'retention_days' => '30',
+            'retention_days' => '4',
             'is_active'      => '1',
             'allow_nojs'     => '1',
         ]);
@@ -348,7 +346,7 @@ final class AdminUiTest extends TestCase
             'name'           => 'Contact',
             'recipient'      => 'owner@example.com',
             'origins'        => 'https://example.com',
-            'retention_days' => '30',
+            'retention_days' => '4',
             'is_active'      => '1',
         ]);
         self::assertSame(0, $this->forms->findById($id)['allow_nojs'], 'checkbox off -> flag cleared');
@@ -382,7 +380,7 @@ final class AdminUiTest extends TestCase
             'name'              => 'Contact',
             'recipient'         => 'owner@example.com',
             'origins'           => 'https://example.com',
-            'retention_days'    => '30',
+            'retention_days'    => '4',
             'is_active'         => '1',
             'turnstile_sitekey' => 'site-key',
             'turnstile_secret'  => '',   // left blank → keep existing
@@ -404,7 +402,7 @@ final class AdminUiTest extends TestCase
             'name'              => 'Contact',
             'recipient'         => 'owner@example.com',
             'origins'           => 'https://example.com',
-            'retention_days'    => '30',
+            'retention_days'    => '4',
             'is_active'         => '1',
             'turnstile_sitekey' => '',
             'turnstile_secret'  => '',
@@ -587,6 +585,62 @@ final class AdminUiTest extends TestCase
         self::assertSame('sent', $this->submissions->findById($s1)['status']);
         self::assertSame('sent', $this->submissions->findById($s2)['status']);
         self::assertSame(2, $this->mailer->callCount());
+    }
+
+    public function testARowSaysWhenItsMessageIsDeletedAndOffersRetryOnlyWithSomethingToSend(): void
+    {
+        $id = (int) $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com'])['id'];
+        $waiting = $this->submissions->recordSubmission($id, null, '{"message":"Secret"}', 'failed');
+        $gone = $this->submissions->recordSubmission($id, null, null, 'dead');
+        $empty = $this->submissions->recordSubmission($id, null, null, 'failed');
+        $expiry = (string) $this->submissions->findById($waiting)['expires_at'];
+        $this->login();
+
+        $page = (string) $this->get('/admin/submissions')->getBody();
+        self::assertStringContainsString("/admin/submissions/{$waiting}/retry", $page);
+        self::assertStringNotContainsString("/admin/submissions/{$gone}/retry", $page);
+        self::assertStringNotContainsString("/admin/submissions/{$empty}/retry", $page);
+        self::assertSame(1, substr_count($page, 'The message will be deleted at ' . $expiry));
+        self::assertSame(1, substr_count($page, 'The message has been deleted'));
+        self::assertStringNotContainsString('Secret', $page);
+
+        // Asking for it anyway sends nothing.
+        $csrf = $this->csrfFrom($this->get('/admin/submissions'));
+        $this->post("/admin/submissions/{$gone}/retry", ['_csrf' => $csrf]);
+        $this->post("/admin/submissions/{$empty}/retry", ['_csrf' => $csrf]);
+        self::assertSame(0, $this->mailer->callCount());
+    }
+
+    /** @dataProvider badPeriods */
+    public function testTheFormPageAcceptsOneToFiveDays(string $days): void
+    {
+        $id = (int) $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com'])['id'];
+        $this->login();
+        $page = $this->get("/admin/forms/{$id}/edit");
+        self::assertStringContainsString('Keep undelivered messages for (days)', (string) $page->getBody());
+        self::assertStringContainsString(
+            'We keep trying to deliver for this long, then delete the message.',
+            (string) preg_replace('/\s+/', ' ', (string) $page->getBody())
+        );
+        self::assertStringNotContainsStringIgnoringCase('retain', (string) $page->getBody());
+
+        $response = $this->post("/admin/forms/{$id}", [
+            '_csrf'          => $this->csrfFrom($page),
+            'name'           => 'Contact',
+            'recipient'      => 'owner@example.com',
+            'origins'        => 'https://example.com',
+            'retention_days' => $days,
+            'is_active'      => '1',
+        ]);
+
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame(3, $this->forms->findById($id)['retention_days']);
+    }
+
+    /** @return list<array{string}> */
+    public static function badPeriods(): array
+    {
+        return [['0'], ['6'], ['2.5'], [''], ['-1'], ['3 days']];
     }
 
     // --- CSP & assets -----------------------------------------------------

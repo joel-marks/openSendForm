@@ -31,68 +31,18 @@ final class SubmissionRepositoryTest extends TestCase
         $subs = new SubmissionRepository($this->db);
         $id = $subs->recordSubmission(
             $form['id'],
-            '203.0.113.7',
             'https://example.com',
-            'Mozilla/5.0',
             '{"message":"hello"}'
         );
 
         $row = $subs->findById($id);
         self::assertNotNull($row);
         self::assertSame('{"message":"hello"}', $row['content']);
-        // Metadata is always kept.
-        self::assertSame('203.0.113.7', $row['remote_ip']);
+        // The visitor's address and browser are not.
+        self::assertSame('', $row['remote_ip']);
         self::assertSame('https://example.com', $row['origin']);
-        self::assertSame('Mozilla/5.0', $row['user_agent']);
+        self::assertNull($row['user_agent']);
         self::assertSame('received', $row['status']);
-    }
-
-    public function testClearContentNullsTheColumn(): void
-    {
-        $forms = new FormRepository($this->db);
-        $form = $forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-
-        $subs = new SubmissionRepository($this->db);
-        $id = $subs->recordSubmission(
-            $form['id'],
-            '203.0.113.7',
-            'https://example.com',
-            'Mozilla/5.0',
-            '{"message":"hello"}'
-        );
-
-        $subs->clearContent($id);
-
-        $row = $subs->findById($id);
-        self::assertNotNull($row);
-        self::assertNull($row['content']);
-    }
-
-    public function testPurgeExpiredHonoursPerFormRetention(): void
-    {
-        $forms = new FormRepository($this->db);
-        $shortForm = $forms->createForm('Short', 'short@example.com', ['https://short.example.com']);
-        $longForm = $forms->createForm('Long', 'long@example.com', ['https://long.example.com']);
-
-        // Short form: 7-day retention. Long form: 90-day retention.
-        $this->setRetention($shortForm['id'], 7);
-        $this->setRetention($longForm['id'], 90);
-
-        // For each form: one 30-day-old submission and one fresh one.
-        $old = gmdate('Y-m-d H:i:s', time() - (30 * 86400));
-        $fresh = gmdate('Y-m-d H:i:s');
-
-        $this->insertSubmissionAt($shortForm['id'], $old);   // expired (>7d)
-        $this->insertSubmissionAt($shortForm['id'], $fresh); // kept
-        $this->insertSubmissionAt($longForm['id'], $old);    // kept (<90d)
-        $this->insertSubmissionAt($longForm['id'], $fresh);  // kept
-
-        $subs = new SubmissionRepository($this->db);
-        $deleted = $subs->purgeExpired();
-
-        self::assertSame(1, $deleted);
-        self::assertSame(1, $this->countFor($shortForm['id']));
-        self::assertSame(2, $this->countFor($longForm['id']));
     }
 
     // --- Deletion ---------------------------------------------------------
@@ -103,8 +53,8 @@ final class SubmissionRepositoryTest extends TestCase
         $form = $forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
         $subs = new SubmissionRepository($this->db);
 
-        $keep = $subs->recordSubmission($form['id'], '203.0.113.7', null, null);
-        $drop = $subs->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $keep = $subs->recordSubmission($form['id'], null);
+        $drop = $subs->recordSubmission($form['id'], null);
 
         self::assertSame(1, $subs->deleteById($drop));
         self::assertNull($subs->findById($drop));
@@ -120,9 +70,9 @@ final class SubmissionRepositoryTest extends TestCase
         $b = $forms->createForm('B', 'b@example.com', ['https://b.example.com']);
         $subs = new SubmissionRepository($this->db);
 
-        $subs->recordSubmission($a['id'], '203.0.113.7', null, null);
-        $subs->recordSubmission($a['id'], '203.0.113.7', null, null);
-        $subs->recordSubmission($b['id'], '203.0.113.7', null, null);
+        $subs->recordSubmission($a['id'], null);
+        $subs->recordSubmission($a['id'], null);
+        $subs->recordSubmission($b['id'], null);
 
         self::assertSame(2, $subs->deleteAllForForm($a['id']));
         self::assertSame(0, $this->countFor($a['id']));
@@ -135,9 +85,9 @@ final class SubmissionRepositoryTest extends TestCase
         $form = $forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
         $subs = new SubmissionRepository($this->db);
 
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'received');
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'dead');
+        $subs->recordSubmission($form['id'], null, null, 'received');
+        $subs->recordSubmission($form['id'], null, null, 'failed');
+        $subs->recordSubmission($form['id'], null, null, 'dead');
 
         self::assertSame(3, $subs->deleteAll());
         self::assertSame(0, $this->countFor($form['id']));
@@ -149,36 +99,14 @@ final class SubmissionRepositoryTest extends TestCase
         $form = $forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
         $subs = new SubmissionRepository($this->db);
 
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'received');
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
+        $subs->recordSubmission($form['id'], null, null, 'received');
+        $subs->recordSubmission($form['id'], null, null, 'failed');
+        $subs->recordSubmission($form['id'], null, null, 'failed');
 
         self::assertSame(2, $subs->deleteAll('failed'));
         self::assertSame(1, $this->countFor($form['id']));
         self::assertSame(0, $subs->countByStatus('failed'));
         self::assertSame(1, $subs->countByStatus('received'));
-    }
-
-    private function setRetention(int $formId, int $days): void
-    {
-        $this->db->execute(
-            'UPDATE forms SET retention_days = :days WHERE id = :id',
-            ['days' => $days, 'id' => $formId]
-        );
-    }
-
-    private function insertSubmissionAt(int $formId, string $createdAt): void
-    {
-        $this->db->execute(
-            'INSERT INTO submissions (form_id, created_at, remote_ip, status)
-             VALUES (:form_id, :created_at, :remote_ip, :status)',
-            [
-                'form_id'    => $formId,
-                'created_at' => $createdAt,
-                'remote_ip'  => '203.0.113.7',
-                'status'     => 'received',
-            ]
-        );
     }
 
     private function countFor(int $formId): int

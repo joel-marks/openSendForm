@@ -9,6 +9,7 @@ use FilesystemIterator;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Install\Paths;
+use OpenSendForm\Privacy\Sweep;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Text;
@@ -52,6 +53,10 @@ final class Upgrader
 
     /** Database copies kept in var/backups/ after a successful upgrade. */
     public const BACKUPS_KEPT = 3;
+
+    public const ROLLBACK_EXPIRED = 'You cannot go back to the previous version any more. That needs the copy of the '
+        . 'database from before the upgrade, and that copy is gone: openSendForm deletes it after 30 days, '
+        . 'because it can contain messages.';
 
     /** How long the server may keep running cached old code after the swap. */
     private const STALE_CODE_SECONDS = 90;
@@ -162,6 +167,16 @@ final class Upgrader
         $state = $this->state();
 
         return $state !== null && $state['backup'] !== null && $state['migrations_applied'] !== [];
+    }
+
+    /**
+     * Whether the database copy that rolling back needs is gone: the sweep deletes
+     * it after 30 days, because it holds messages (see Privacy\Sweep).
+     */
+    public function rollbackExpired(): bool
+    {
+        return $this->rollbackVersion() !== null && $this->rollbackRestoresDatabase()
+            && !is_file($this->paths->backupsDir() . '/' . basename((string) $this->state()['backup']));
     }
 
     // --- Preparing --------------------------------------------------------
@@ -362,6 +377,9 @@ final class Upgrader
             if ($state === null || $this->rollbackVersion() === null) {
                 throw new UpgradeException('There is no previous version to go back to.');
             }
+            if ($this->rollbackExpired()) {
+                throw new UpgradeException(self::ROLLBACK_EXPIRED);
+            }
 
             @ignore_user_abort(true);
             @set_time_limit(0);
@@ -559,37 +577,15 @@ final class Upgrader
     private function cleanUp(array $state): array
     {
         $this->discardStaged();
-        $this->pruneBackups($state['backup'] === null ? null : (string) $state['backup']);
+        $copies = $this->paths->backupsDir();
+        (new DatabaseCopies($copies))->keepNewest(
+            self::BACKUPS_KEPT,
+            $state['backup'] === null ? null : (string) $state['backup']
+        );
+        // The upgrade has succeeded; if this does not work, the next sweep does it.
+        (new Sweep($this->db, $this->clock, $this->config, $copies))->compact();
 
         return $state;
-    }
-
-    /**
-     * Backups hold submissions, so only the newest few are kept. The copies a
-     * rollback leaves count too. Files with any other name are not ours and stay.
-     * A file that cannot be deleted is left for the next upgrade: the upgrade
-     * itself has already succeeded.
-     */
-    private function pruneBackups(?string $current): void
-    {
-        $dir = $this->paths->backupsDir();
-        $copies = [];
-        foreach (is_dir($dir) ? (@scandir($dir) ?: []) : [] as $name) {
-            if (preg_match('/\A(\d{8}-\d{6})(-before-rollback)?\.sqlite\z/', $name, $m) === 1) {
-                // Newest first by name. This upgrade's own backup always leads: a
-                // rollback needs it, even if the server clock has moved.
-                $copies[$name] = ($name === $current ? '1' : '0') . $m[1] . (isset($m[2]) ? '1' : '0');
-            }
-        }
-        arsort($copies, SORT_STRING);
-
-        foreach (array_slice(array_keys($copies), self::BACKUPS_KEPT) as $name) {
-            foreach (['', '-wal', '-shm', '-journal'] as $suffix) {
-                if (is_file($dir . '/' . $name . $suffix)) {
-                    @unlink($dir . '/' . $name . $suffix);
-                }
-            }
-        }
     }
 
     // --- Going back -------------------------------------------------------

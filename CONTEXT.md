@@ -1,6 +1,6 @@
 # openSendForm — current state
 
-Last updated: 2026-12-27 (v0.7.0 released, Claude Code)
+Last updated: 2026-12-27 (data protection core, not released, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
@@ -9,8 +9,28 @@ pipeline, storage and authenticated SMTP relay with retry, the admin panel, a br
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
 changed the starter so that it works in WordPress, and only WordPress websites need that.
-Suite: **1171 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+On `feature/data-protection-core`, not released: the data protection rules below (migration 015).
+Suite: **1219 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
+
+## Data protection (rules: top of CLAUDE.md; table for users: README)
+**openSendForm passes messages on. It does not keep them.**
+- **Messages:** `submissions.content` is emptied on delivery. Undelivered ones have `expires_at`, 1 to 5 days per form
+  (`forms.retention_days`, default 3); changing the period moves it. At expiry: content deleted, row `dead`.
+- **`Privacy\Sweep` does every timed deletion:** expired content, records 30 days after delivery or expiry, the monitor's own
+  rows (`MONITOR_RETENTION_DAYS`, 2, at most 30), rate limit rows after their window, database copies after 30 days. One part
+  that fails does not stop the others. Runs from `monitor:run` and `mail:retry`; without cron after a submission's reply
+  (`Http\AfterResponse`) and on the dashboard, once an hour (`app_state.last_sweep`).
+- **`Update\DatabaseCopies`** touches only names that openSendForm gives (`Ymd-His[-before-rollback].sqlite`), no links.
+  When the copy that a rollback needs is gone, page, CLI and `Upgrader::rollBack()` refuse.
+- **Retries (`Mail\RetrySchedule`):** 1, 5, 30, 120 minutes, then every 6 hours, last one 2 hours before expiry.
+- **`Submission\DeliveryStates` / `forms.last_delivery`:** the last delivery state per form outlives the records.
+- **No visitor data:** `remote_ip` and `user_agent` are no longer written (columns kept, emptied). Rate limit rows are
+  `<window>:<HMAC of the bucket>` with APP_SECRET and a purpose label. `Privacy\Redact` cleans `last_error` and log lines.
+- **Alerts:** first failure, 24 hours before deletion (part of the first with 1 day), deleted, recovered. The dashboard warns too.
+- SQLite `secure_delete` is on; compacted once after the upgrade (`app_state.compact`), never in a visitor's request.
+- **Migration 015** gives old undelivered messages a full period from the first sweep. Tested on `tests/fixtures/0.7.0.sql`,
+  made by the published 0.7.0 code.
 
 ## Dev environment (native macOS, since the devcontainer was retired)
 - Intel Mac, MacPorts PHP 8.3, native Mailpit (SMTP localhost:1025, inbox localhost:8025),
@@ -91,7 +111,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`.
 
 ## Instructions for AI coding tools (0.7.0)
-- **One master: `templates/embed/osf-integration.md`** (limit 16 KB, now 14,809 bytes, ASCII). Ships in the zip; the
+- **One master: `templates/embed/osf-integration.md`** (limit 16 KB, now 14,882 bytes, ASCII, version 2). Ships in the zip; the
   website publishes it at build time. Raise its version and date when it changes; that alone redeploys the site.
 - `Embed\AiInstructions::forForm` puts the form's public details and exact embed code above it, from named values
   only: never the recipient, the Turnstile keys or other settings. Copying it counts as copying the embed code.
@@ -174,13 +194,13 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## Monitoring — zero-noise dark canary
 **Doctrine: a HEALTHY system sends ZERO email, ever.** `bin/osf monitor:run` (hourly cron):
 - **Dark canary.** One active form is exercised end to end against the REAL public endpoints; the
-  synthetic row is addressed to the service's own `MAIL_FROM_ADDRESS`, flagged and auto-purged. One
+  synthetic row is addressed to the service's own `MAIL_FROM_ADDRESS`, flagged, tried once and swept. One
   alert per ok<->fail transition, explained by `Mail\DeliveryError`.
 - **The From address must be a real mailbox.** `Mail\MailboxChecker` asks the server (MAIL FROM +
   RCPT TO) and never sends. Advice only, never blocks.
 - **Turnstile forms:** `Security\MonitorStamp`, an HMAC with MONITOR_SECRET, 120 seconds, single use.
 - **`--quiet`** prints only when the state changed.
-- **Passive per-form observation.** One alert each when real delivery first fails, dies, recovers.
+- **Passive per-form observation.** See Data protection for the alerts.
 - State: `monitor_checks`. Alerts go to `MONITOR_ALERT_EMAIL`, else the first admin.
 
 ## Admin UI, installer, delivery
@@ -191,7 +211,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 - 8-step installer. A Status page runs only its own `StatusReport` method.
 - Colours only in `public/assets/tokens.css` (DesignSystemTest; email template exempt).
 - One send in-request, then always success (skipped when MAIL_ENABLED is off or SMTP_HOST
-  empty). `retryDue` re-attempts due rows, up to 'dead' at MAIL_MAX_ATTEMPTS.
+  empty). `retryDue` re-attempts due rows until they expire. MAIL_MAX_ATTEMPTS is ignored.
 
 ## Two-factor authentication
 - `Auth\TotpVerifier` is the only place a code is accepted: current step +/- 1, each code once
@@ -203,8 +223,8 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## Packaging
 `bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.7.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
-1.5 MB** (verified; now about 970,000 bytes): PHP's default upload limit is 2M. Over 1 MB blocks
-installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app never loads.
+1.5 MB** (verified; now about 995,000 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
+installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app never loads.
 
 ## Known gaps / not built (by design)
 - No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).
@@ -214,6 +234,7 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
+- QUESTIONS.md, data protection core: decisions to confirm, and what the release notes must say.
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
 - **Rate limiter:** it should count a request before it checks the limit, so that simultaneous admin sign-in attempts
   cannot pass the limit. Not built. QUESTIONS.md, AI integration 10.

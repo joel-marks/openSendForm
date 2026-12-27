@@ -49,7 +49,7 @@ final class AuthServiceTest extends TestCase
         $this->hasher = new CountingPasswordHasher();
         $this->admins = new AdminRepository($this->db, $this->hasher, new RecoveryCodes($this->hasher));
         $this->totp = new Totp();
-        $this->limiter = new RateLimiter($this->db, $this->clock);
+        $this->limiter = new RateLimiter($this->db, $this->clock, 'test-secret');
     }
 
     private function service(

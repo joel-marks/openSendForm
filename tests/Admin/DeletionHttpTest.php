@@ -77,8 +77,8 @@ final class DeletionHttpTest extends TestCase
     public function testFormDeleteConfirmStatesNameKeyAndExactSubmissionCount(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $this->subs->recordSubmission($form['id'], null);
+        $this->subs->recordSubmission($form['id'], null);
 
         $body = (string) $this->get('/admin/forms/' . $form['id'] . '/delete')->getBody();
         self::assertStringContainsString('Contact', $body);
@@ -110,9 +110,9 @@ final class DeletionHttpTest extends TestCase
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
         $other = $this->forms->createForm('Other', 'other@example.com', ['https://other.example.com']);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
-        $this->subs->recordSubmission($other['id'], '203.0.113.7', null, null);
+        $this->subs->recordSubmission($form['id'], null);
+        $this->subs->recordSubmission($form['id'], null);
+        $this->subs->recordSubmission($other['id'], null);
 
         $csrf = $this->csrfFrom($this->get('/admin/forms/' . $form['id'] . '/delete'));
         $response = $this->post('/admin/forms/' . $form['id'] . '/delete', ['_csrf' => $csrf]);
@@ -155,7 +155,7 @@ final class DeletionHttpTest extends TestCase
     public function testSubmissionsListShowsDangerDeleteControl(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $id = $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $id = $this->subs->recordSubmission($form['id'], null);
 
         $body = (string) $this->get('/admin/submissions')->getBody();
         self::assertMatchesRegularExpression(
@@ -167,18 +167,18 @@ final class DeletionHttpTest extends TestCase
     public function testSubmissionDeleteConfirmStatesFormDateAndStatus(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $id = $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
+        $id = $this->subs->recordSubmission($form['id'], null, null, 'failed');
 
         $body = (string) $this->get('/admin/submissions/' . $id . '/delete')->getBody();
         self::assertStringContainsString('#' . $id, $body);
         self::assertStringContainsString('Contact', $body);
-        self::assertStringContainsString('failed', $body);
+        self::assertStringContainsString('Status: Trying again', $body);
     }
 
     public function testSubmissionDeletePostWithoutCsrfIsRejected(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $id = $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $id = $this->subs->recordSubmission($form['id'], null);
 
         $this->post('/admin/submissions/' . $id . '/delete', ['_csrf' => 'wrong']);
 
@@ -188,7 +188,7 @@ final class DeletionHttpTest extends TestCase
     public function testSubmissionDeleteRemovesRowAndPreservesFilter(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $id = $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
+        $id = $this->subs->recordSubmission($form['id'], null, null, 'failed');
 
         $csrf = $this->csrfFrom($this->get('/admin/submissions?status=failed'));
         $response = $this->post('/admin/submissions/' . $id . '/delete', [
@@ -208,9 +208,9 @@ final class DeletionHttpTest extends TestCase
     public function testDeleteAllControlLabelReflectsStatusFilterAndCount(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'sent');
+        $this->subs->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs->recordSubmission($form['id'], null, null, 'sent');
 
         // Unfiltered: all three.
         $body = (string) $this->get('/admin/submissions')->getBody();
@@ -218,7 +218,7 @@ final class DeletionHttpTest extends TestCase
 
         // Status-filtered: only the two failed.
         $body = (string) $this->get('/admin/submissions?status=failed')->getBody();
-        self::assertStringContainsString('Delete all failed submissions (2)', $body);
+        self::assertStringContainsString('Delete all submissions with status &quot;Trying again&quot; (2)', $body);
         self::assertStringContainsString('/admin/submissions/delete-all?status=failed', $body);
     }
 
@@ -233,15 +233,15 @@ final class DeletionHttpTest extends TestCase
     public function testDeleteAllConfirmStatesScopeAndCount(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'sent');
+        $this->subs->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs->recordSubmission($form['id'], null, null, 'sent');
 
         $all = (string) $this->get('/admin/submissions/delete-all')->getBody();
         self::assertStringContainsString('every', $all);
         self::assertStringContainsString('2', $all);
 
         $scoped = (string) $this->get('/admin/submissions/delete-all?status=failed')->getBody();
-        self::assertStringContainsString('failed', $scoped);
+        self::assertStringContainsString('Trying again', $scoped);
         self::assertStringContainsString('1', $scoped);
     }
 
@@ -261,7 +261,7 @@ final class DeletionHttpTest extends TestCase
     public function testDeleteAllUnfilteredPostWithoutCsrfIsRejected(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $this->subs->recordSubmission($form['id'], null);
 
         $this->post('/admin/submissions/delete-all', ['_csrf' => 'wrong', 'status' => '']);
 
@@ -271,8 +271,8 @@ final class DeletionHttpTest extends TestCase
     public function testDeleteAllUnfilteredRemovesEverythingAndFlashesCount(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'sent');
+        $this->subs->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs->recordSubmission($form['id'], null, null, 'sent');
 
         $csrf = $this->csrfFrom($this->get('/admin/submissions/delete-all'));
         $response = $this->post('/admin/submissions/delete-all', ['_csrf' => $csrf, 'status' => '']);
@@ -285,9 +285,9 @@ final class DeletionHttpTest extends TestCase
     public function testDeleteAllScopedToStatusRemovesOnlyThatStatus(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'failed');
-        $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null, null, 'sent');
+        $this->subs->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs->recordSubmission($form['id'], null, null, 'failed');
+        $this->subs->recordSubmission($form['id'], null, null, 'sent');
 
         $csrf = $this->csrfFrom($this->get('/admin/submissions/delete-all?status=failed'));
         $response = $this->post('/admin/submissions/delete-all', ['_csrf' => $csrf, 'status' => 'failed']);
@@ -295,13 +295,13 @@ final class DeletionHttpTest extends TestCase
         self::assertSame(302, $response->getStatusCode());
         self::assertSame(0, $this->subs->countByStatus('failed'));
         self::assertSame(1, $this->subs->countByStatus('sent'));
-        self::assertStringContainsString('Deleted 2 failed submissions.', (string) $this->get('/admin/submissions')->getBody());
+        self::assertStringContainsString('Deleted 2 submissions with status &quot;Trying again&quot;.', (string) $this->get('/admin/submissions')->getBody());
     }
 
     public function testConfirmPagesWrapControlsInTheFieldPattern(): void
     {
         $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $id = $this->subs->recordSubmission($form['id'], '203.0.113.7', null, null);
+        $id = $this->subs->recordSubmission($form['id'], null);
 
         AdminUiFieldWrapperAssertions::assertNoOrphanControls(
             (string) $this->get('/admin/submissions/' . $id . '/delete')->getBody(),

@@ -4,59 +4,66 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Submission;
 
+use OpenSendForm\Clock\Clock;
+use OpenSendForm\Clock\SystemClock;
+use OpenSendForm\Mail\RetrySchedule;
+use OpenSendForm\Privacy\Redact;
 use OpenSendForm\Storage\Database;
 
 /**
  * Data-access layer for submissions.
  *
- * Metadata is always stored. Message content is always persisted at record
- * time too — it is the in-flight delivery payload, needed regardless of the
- * owning form's store_content toggle so a failed send can be retried. On
- * successful delivery, DeliveryService clears the content column unless
- * store_content is on: the toggle means "retain content after successful
- * delivery", not "store content at all". Failed/dead submissions keep their
- * content until the normal retention purge, so operators can recover
- * undelivered mail. All access goes through prepared statements on the
- * Database wrapper.
+ * openSendForm passes messages on; it does not keep them. The message (content) is
+ * stored only while it still has to be delivered: it is deleted the moment it has
+ * been sent, and at expires_at when that never worked. What stays for a while is the
+ * delivery record: form, website, times, status, and the last error without email
+ * addresses. The visitor's IP address and browser are never stored. Privacy\Sweep
+ * decides when things are deleted.
+ *
+ * All access goes through prepared statements on the Database wrapper.
  */
 final class SubmissionRepository
 {
-    private Database $db;
+    /** The period of a message whose form is gone, in days. */
+    private const DEFAULT_KEEP_DAYS = 3;
 
-    public function __construct(Database $db)
+    /** Real messages that still have to be delivered. */
+    private const WAITING = "is_synthetic = 0 AND status IN ('received', 'failed') AND content IS NOT NULL";
+
+    private Database $db;
+    private Clock $clock;
+
+    public function __construct(Database $db, ?Clock $clock = null)
     {
         $this->db = $db;
+        $this->clock = $clock ?? new SystemClock();
     }
 
     /**
-     * Record a submission for a form.
-     *
-     * Content is always persisted as the in-flight delivery payload,
-     * regardless of the owning form's store_content toggle — see the class
-     * docblock for the full lifecycle.
+     * Record a submission for a form. It expires after the form's period.
      *
      * @return int The new submission id.
      */
     public function recordSubmission(
         int $formId,
-        string $remoteIp,
         ?string $origin,
-        ?string $userAgent,
         ?string $contentJson = null,
         string $status = 'received',
         bool $isSynthetic = false
     ): int {
+        $now = $this->clock->now();
+
+        // remote_ip is no longer used, but older schemas demand a value.
         $this->db->execute(
-            'INSERT INTO submissions
-                (form_id, created_at, remote_ip, origin, user_agent, status, content, is_synthetic)
+            "INSERT INTO submissions
+                (form_id, created_at, expires_at, remote_ip, origin, status, content, is_synthetic)
              VALUES
-                (:form_id, :created_at, :remote_ip, :origin, :user_agent, :status, :content, :is_synthetic)',
+                (:form_id, :created_at, :expires_at, '', :origin, :status, :content, :is_synthetic)",
             [
                 'form_id'      => $formId,
-                'created_at'   => self::now(),
-                'remote_ip'    => $remoteIp,
+                'created_at'   => self::time($now),
+                'expires_at'   => self::time($now + $this->keepDays($formId) * 86400),
                 'origin'       => $origin,
-                'user_agent'   => $userAgent,
                 'status'       => $status,
                 'content'      => $contentJson,
                 'is_synthetic' => $isSynthetic ? 1 : 0,
@@ -65,6 +72,164 @@ final class SubmissionRepository
 
         return (int) $this->db->pdo()->lastInsertId();
     }
+
+    // --- Expiry -----------------------------------------------------------
+
+    /**
+     * Give undelivered messages from an older version, which have no expiry yet, a
+     * full period from now. Those the older version had given up on are tried again.
+     *
+     * @return int Messages that got a period.
+     */
+    public function startPeriodOfOlderMessages(): int
+    {
+        $forms = $this->db->fetchAll(
+            'SELECT DISTINCT form_id FROM submissions WHERE expires_at IS NULL AND content IS NOT NULL'
+        );
+        $now = $this->clock->now();
+        $changed = 0;
+        foreach ($forms as $form) {
+            $scope = 'form_id = :form_id AND expires_at IS NULL AND content IS NOT NULL';
+            $this->db->execute(
+                "UPDATE submissions SET status = 'failed', next_attempt_at = :now WHERE {$scope} AND status = 'dead'",
+                ['now' => self::time($now), 'form_id' => (int) $form['form_id']]
+            );
+            $changed += $this->db->execute(
+                "UPDATE submissions SET expires_at = :expires WHERE {$scope} AND status IN ('received', 'failed')",
+                [
+                    'expires' => self::time($now + $this->keepDays((int) $form['form_id']) * 86400),
+                    'form_id' => (int) $form['form_id'],
+                ]
+            )->rowCount();
+        }
+
+        return $changed;
+    }
+
+    /**
+     * Delete the messages that have expired, and give up on them.
+     *
+     * @return int Real messages given up on (the monitor's own do not count).
+     */
+    public function expireDue(): int
+    {
+        $due = "status IN ('received', 'failed') AND expires_at <= :now";
+        $now = ['now' => self::time($this->clock->now())];
+        $row = $this->db->fetchOne("SELECT COUNT(*) AS c FROM submissions WHERE is_synthetic = 0 AND {$due}", $now);
+        $this->db->execute(
+            "UPDATE submissions SET status = 'dead', content = NULL, next_attempt_at = NULL WHERE {$due}",
+            $now
+        );
+        // No message may outlive its delivery, whatever wrote the row (an older
+        // version put back by hand, say).
+        $this->db->execute(
+            "UPDATE submissions SET content = NULL
+              WHERE content IS NOT NULL AND (status = 'sent' OR (status = 'dead' AND expires_at IS NOT NULL))"
+        );
+
+        return (int) ($row['c'] ?? 0);
+    }
+
+    /**
+     * Delete the records of messages that were delivered, or given up on, before the
+     * cutoff. Messages that still have to be delivered are never touched.
+     *
+     * @param string $cutoff 'Y-m-d H:i:s' UTC.
+     */
+    public function deleteFinishedBefore(string $cutoff): int
+    {
+        return $this->db->execute(
+            "DELETE FROM submissions
+              WHERE (status = 'sent' OR (status = 'dead' AND content IS NULL))
+                AND COALESCE(CASE WHEN status = 'dead' THEN expires_at END, last_attempt_at, created_at) <= :cutoff",
+            ['cutoff' => $cutoff]
+        )->rowCount();
+    }
+
+    /**
+     * The form's period was changed: move the expiry of its waiting messages, and
+     * their next attempt where that no longer fits. Any that have expired because of
+     * it are deleted by the next sweep.
+     */
+    public function movePeriod(int $formId, int $days): void
+    {
+        if ($days === 0) {
+            return;
+        }
+        $now = $this->clock->now();
+        $rows = $this->db->fetchAll(
+            'SELECT id, status, expires_at, next_attempt_at FROM submissions
+              WHERE form_id = :form_id AND expires_at IS NOT NULL AND ' . self::WAITING,
+            ['form_id' => $formId]
+        );
+        foreach ($rows as $row) {
+            $expires = self::unix((string) $row['expires_at']) + $days * 86400;
+            $next = $row['next_attempt_at'] === null ? null : self::unix((string) $row['next_attempt_at']);
+            $this->db->execute(
+                'UPDATE submissions SET expires_at = :expires, next_attempt_at = :next WHERE id = :id',
+                [
+                    'expires' => self::time($expires),
+                    'next'    => $row['status'] === 'failed' ? self::time(RetrySchedule::moved($next, $now, $expires)) : null,
+                    'id'      => (int) $row['id'],
+                ]
+            );
+        }
+    }
+
+    /**
+     * Messages of a form that are not delivered yet, and when the first is deleted.
+     * One that came in within the last hour and was not tried yet does not count: it
+     * may be on its way right now.
+     *
+     * @return array{count: int, first: ?string}
+     */
+    public function waiting(int $formId): array
+    {
+        $row = $this->db->fetchOne(
+            'SELECT COUNT(*) AS c, MIN(expires_at) AS first FROM submissions
+              WHERE form_id = :form_id AND ' . self::WAITING . " AND (status = 'failed' OR created_at <= :before)",
+            ['form_id' => $formId, 'before' => self::time($this->clock->now() - 3600)]
+        );
+
+        return ['count' => (int) ($row['c'] ?? 0), 'first' => isset($row['first']) ? (string) $row['first'] : null];
+    }
+
+    /**
+     * Messages of a form that were deleted undelivered after the given time.
+     *
+     * @param string $after 'Y-m-d H:i:s' UTC, or '' for all that are on record.
+     *
+     * @return array{count: int, last: ?string}
+     */
+    public function deletedUndelivered(int $formId, string $after): array
+    {
+        $row = $this->db->fetchOne(
+            "SELECT COUNT(*) AS c, MAX(expires_at) AS last FROM submissions
+              WHERE form_id = :form_id AND is_synthetic = 0 AND status = 'dead' AND expires_at > :after",
+            ['form_id' => $formId, 'after' => $after]
+        );
+
+        return ['count' => (int) ($row['c'] ?? 0), 'last' => isset($row['last']) ? (string) $row['last'] : null];
+    }
+
+    /**
+     * Take the email addresses out of the errors that an older version stored.
+     */
+    public function cleanStoredErrors(string $serviceAddress): void
+    {
+        $rows = $this->db->fetchAll(
+            "SELECT s.id, s.last_error, f.recipient_email FROM submissions s LEFT JOIN forms f ON f.id = s.form_id
+              WHERE s.last_error LIKE '%@%' OR s.last_error LIKE '%!%40%' ESCAPE '!'"
+        );
+        foreach ($rows as $row) {
+            $this->db->execute('UPDATE submissions SET last_error = :error WHERE id = :id', [
+                'error' => Redact::emails((string) $row['last_error'], [(string) $row['recipient_email'], $serviceAddress]),
+                'id'    => (int) $row['id'],
+            ]);
+        }
+    }
+
+    // --- The monitor's own submissions ------------------------------------
 
     /**
      * Delete synthetic submissions created before a portable 'Y-m-d H:i:s' UTC
@@ -115,51 +280,20 @@ final class SubmissionRepository
     }
 
     /**
-     * Delete submissions older than each form's retention_days.
-     *
-     * Cutoffs are computed per form in PHP so the SQL stays portable
-     * across sqlite and mysql (no dialect-specific date arithmetic).
-     *
-     * @return int Total rows deleted.
-     */
-    public function purgeExpired(): int
-    {
-        $forms = $this->db->fetchAll('SELECT id, retention_days FROM forms');
-
-        $deleted = 0;
-        foreach ($forms as $form) {
-            $retentionDays = (int) $form['retention_days'];
-            $cutoff = gmdate('Y-m-d H:i:s', time() - ($retentionDays * 86400));
-
-            $statement = $this->db->execute(
-                'DELETE FROM submissions WHERE form_id = :form_id AND created_at < :cutoff',
-                [
-                    'form_id' => (int) $form['id'],
-                    'cutoff'  => $cutoff,
-                ]
-            );
-
-            $deleted += $statement->rowCount();
-        }
-
-        return $deleted;
-    }
-
-    /**
      * The most recent REAL (non-synthetic) submission for a form that has
      * reached a delivery outcome - 'sent', 'failed' or 'dead' - or null when
      * the form has no such real traffic yet ('received'/never-attempted rows do
      * not count, as they carry no delivery verdict). Ordered by id DESC so a
      * newer successful submission supersedes an older failed one: this is the
-     * form's "last real delivery outcome". Drives the passive per-form monitor
-     * and the Status readout. Metadata only; never selects content.
+     * form's "last real delivery outcome", as long as its record exists: read it
+     * through DeliveryStates, which remembers it afterwards. Never selects content.
      *
      * @return array<string, mixed>|null
      */
     public function latestRealDeliveryOutcomeForForm(int $formId): ?array
     {
         return $this->db->fetchOne(
-            "SELECT id, form_id, status, created_at, last_attempt_at, last_error
+            "SELECT id, form_id, status, created_at, last_attempt_at, expires_at
                FROM submissions
               WHERE form_id = :form_id AND is_synthetic = 0
                 AND status IN ('sent', 'failed', 'dead')
@@ -236,20 +370,7 @@ final class SubmissionRepository
     }
 
     /**
-     * Null the content column. Called on successful delivery when the
-     * owning form's store_content is off, so the toggle governs retention
-     * after a successful send rather than storage of the in-flight payload.
-     */
-    public function clearContent(int $id): void
-    {
-        $this->db->execute(
-            'UPDATE submissions SET content = NULL WHERE id = :id',
-            ['id' => $id]
-        );
-    }
-
-    /**
-     * Mark a submission delivered.
+     * Mark a submission delivered, and delete the message at once.
      */
     public function markSent(int $id, int $attempts, string $attemptedAt): void
     {
@@ -259,7 +380,8 @@ final class SubmissionRepository
                     attempts = :attempts,
                     last_attempt_at = :attempted_at,
                     next_attempt_at = NULL,
-                    last_error = NULL
+                    last_error = NULL,
+                    content = NULL
              WHERE id = :id',
             [
                 'status'       => 'sent',
@@ -271,14 +393,15 @@ final class SubmissionRepository
     }
 
     /**
-     * Mark a delivery attempt failed and schedule the next retry.
+     * Mark a delivery attempt failed and schedule the next retry, if any is left
+     * before the message expires.
      */
     public function markFailed(
         int $id,
         int $attempts,
         string $error,
         string $attemptedAt,
-        string $nextAttemptAt
+        ?string $nextAttemptAt
     ): void {
         $this->db->execute(
             'UPDATE submissions
@@ -300,8 +423,7 @@ final class SubmissionRepository
     }
 
     /**
-     * Mark a submission permanently undeliverable (retries exhausted). No
-     * next_attempt_at, so retryDue never picks it up again.
+     * Give up on a submission and delete its message.
      */
     public function markDead(int $id, int $attempts, string $error, string $attemptedAt): void
     {
@@ -311,7 +433,8 @@ final class SubmissionRepository
                     attempts = :attempts,
                     last_error = :error,
                     last_attempt_at = :attempted_at,
-                    next_attempt_at = NULL
+                    next_attempt_at = NULL,
+                    content = NULL
              WHERE id = :id',
             [
                 'status'       => 'dead',
@@ -334,6 +457,9 @@ final class SubmissionRepository
      *    failed to schedule one; they are treated as immediately due, with no
      *    backoff, so enabling mail later finally delivers them.
      *
+     * Expired messages do not qualify, and neither do the monitor's own: each of
+     * those tests one moment, and a later delivery would say nothing.
+     *
      * Comparison is lexicographic on the portable 'Y-m-d H:i:s' UTC text,
      * which sorts chronologically, so no dialect date arithmetic is needed.
      *
@@ -343,12 +469,14 @@ final class SubmissionRepository
     {
         return $this->db->fetchAll(
             "SELECT * FROM submissions
-              WHERE (status = 'failed'
-                     AND next_attempt_at IS NOT NULL
-                     AND next_attempt_at <= :now)
-                 OR (status = 'received' AND attempts = 0)
+              WHERE is_synthetic = 0 AND content IS NOT NULL
+                AND (expires_at IS NULL OR expires_at > :expired)
+                AND ((status = 'failed'
+                      AND next_attempt_at IS NOT NULL
+                      AND next_attempt_at <= :now)
+                  OR (status = 'received' AND attempts = 0))
               ORDER BY next_attempt_at ASC, id ASC",
-            ['now' => $now]
+            ['expired' => $now, 'now' => $now]
         );
     }
 
@@ -437,7 +565,7 @@ final class SubmissionRepository
     /**
      * One page of submissions for the admin table, filtered optionally by
      * status and/or form, newest first. Metadata only — content is never
-     * selected.
+     * selected, only whether there still is any (has_content).
      *
      * @return array<int, array<string, mixed>>
      */
@@ -446,7 +574,8 @@ final class SubmissionRepository
         [$where, $params] = self::filter($status, $formId, $syntheticOnly);
 
         $sql = 'SELECT s.id, s.form_id, f.form_key, f.name AS form_name,
-                       s.created_at, s.status, s.attempts, s.last_error
+                       s.created_at, s.status, s.attempts, s.last_error, s.expires_at,
+                       CASE WHEN s.content IS NULL THEN 0 ELSE 1 END AS has_content
                   FROM submissions s
                   LEFT JOIN forms f ON f.id = s.form_id'
             . $where
@@ -519,11 +648,24 @@ final class SubmissionRepository
         return [implode(', ', $placeholders), $params];
     }
 
-    /**
-     * Current UTC timestamp in a portable, lexicographically-sortable form.
-     */
-    private static function now(): string
+    /** The form's period: how many days an undelivered message is kept. */
+    private function keepDays(int $formId): int
     {
-        return gmdate('Y-m-d H:i:s');
+        $row = $this->db->fetchOne('SELECT retention_days FROM forms WHERE id = :id', ['id' => $formId]);
+
+        return $row === null ? self::DEFAULT_KEEP_DAYS : (int) $row['retention_days'];
+    }
+
+    /**
+     * A unix time in the portable, lexicographically-sortable form (UTC).
+     */
+    private static function time(int $unix): string
+    {
+        return gmdate('Y-m-d H:i:s', $unix);
+    }
+
+    private static function unix(string $time): int
+    {
+        return (int) strtotime($time . ' UTC');
     }
 }

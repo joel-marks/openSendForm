@@ -68,6 +68,6 @@ use function OpenSendForm\Admin\h;
         <button type="submit" name="action" value="test" class="secondary">Send test email</button>
         <button type="submit" name="action" value="save">Save and continue</button>
     </div>
-    <p><small>Skipping leaves email off: submissions will be stored but not
-        emailed until you set this up from the admin panel.</small></p>
+    <p><small>Skipping leaves email off: submissions will not be emailed until
+        you set this up from the admin panel, and are deleted after 3 days.</small></p>
 </form>

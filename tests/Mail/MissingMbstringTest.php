@@ -133,7 +133,7 @@ final class MissingMbstringTest extends TestCase
     private function submission(string $status): int
     {
         return (new SubmissionRepository($this->db))
-            ->recordSubmission($this->formId, '203.0.113.7', null, null, '{"message":"Hej"}', $status);
+            ->recordSubmission($this->formId, null, '{"message":"Hej"}', $status);
     }
 
     /**

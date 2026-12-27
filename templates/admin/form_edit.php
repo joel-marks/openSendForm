@@ -14,8 +14,7 @@ use function OpenSendForm\Admin\icon;
  * @var string      $name
  * @var string      $recipient
  * @var string      $origins
- * @var bool        $storeContent
- * @var int         $retentionDays
+ * @var string      $keepDays
  * @var bool        $isActive
  * @var bool        $allowNojs
  * @var string      $turnstileSitekey
@@ -105,28 +104,13 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
             issued to a page whose origin is listed here.</small>
     </div>
 
-    <fieldset>
-        <div class="osf-field">
-            <label for="store_content">
-                <input type="checkbox" id="store_content" name="store_content" value="1"
-                       <?= $storeContent ? 'checked' : '' ?>>
-                Retain submitted content after delivery
-            </label>
-            <small>
-                Submitted fields are always held while a message is in flight so a
-                failed send can be retried. With this <strong>off</strong> (the
-                default), that content is cleared once the email is delivered - only
-                metadata is kept. Turn it <strong>on</strong> to keep the submitted
-                content in storage after a successful delivery too.
-            </small>
-        </div>
-    </fieldset>
-
     <div class="osf-field">
-        <label for="retention_days">Retention (days)</label>
+        <label for="retention_days">Keep undelivered messages for (days)</label>
         <input type="number" id="retention_days" name="retention_days"
-               value="<?= h((string) $retentionDays) ?>" min="1" max="3650" required>
-        <small>Submissions older than this are purged. 1–3650 days.</small>
+               value="<?= h($keepDays) ?>" min="1" max="5" required>
+        <small>We keep trying to deliver for this long, then delete the message.
+            1 to 5 days. A change also applies to messages that are waiting now.
+            Delivered messages are deleted at once.</small>
     </div>
 
     <div class="osf-field">

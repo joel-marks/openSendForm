@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace OpenSendForm;
 
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Http\AfterResponse;
 use OpenSendForm\Http\ApiResponse;
 use OpenSendForm\Http\OriginMatcher;
 use OpenSendForm\Http\SubmitHtmlPage;
+use OpenSendForm\Privacy\Sweep;
 use OpenSendForm\Security\SubmitToken;
+use OpenSendForm\Storage\Database;
 use OpenSendForm\Submit\SubmitContext;
 use OpenSendForm\Submit\SubmitPipeline;
 use Psr\Container\ContainerInterface;
@@ -278,6 +281,17 @@ final class Routes
             $result = $outcome->isSuccess()
                 ? ApiResponse::success($response)
                 : ApiResponse::error($response, $outcome->status(), $outcome->code(), $outcome->message());
+        }
+
+        if ($context->submissionId !== null) {
+            // Not every site has cron, so a submission also starts the sweep, but
+            // only once the visitor has the reply. With the length known, the browser
+            // does not wait for the connection to close.
+            $result = $result->withHeader('Content-Length', (string) $result->getBody()->getSize());
+            $container->get(AfterResponse::class)->add(static function () use ($container): void {
+                $container->get(Database::class)->pdo()->setAttribute(\PDO::ATTR_TIMEOUT, 2);
+                $container->get(Sweep::class)->runIfDue(compact: false);
+            });
         }
 
         // CORS headers ride on responses only once the origin has been

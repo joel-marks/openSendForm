@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use OpenSendForm\AppFactory;
 use OpenSendForm\Config;
+use OpenSendForm\Http\AfterResponse;
 use OpenSendForm\Http\ErrorHandler;
 use OpenSendForm\Install\Paths;
 use OpenSendForm\Mail\PhpMailerMailer;
@@ -38,7 +39,9 @@ try {
 
     // When both the config file and the lock exist the app is installed; otherwise
     // every non-install route redirects to /install.
-    AppFactory::create($config, null, null, null, $mailer, null, null, $paths)->run();
+    $app = AppFactory::create($config, null, null, null, $mailer, null, null, $paths);
+    $app->run();
+    $app->getContainer()?->get(AfterResponse::class)->run();
 } catch (Throwable $e) {
     // Errors while handling a request are dealt with inside the app. This is for
     // what goes wrong before that, such as settings that cannot be read.

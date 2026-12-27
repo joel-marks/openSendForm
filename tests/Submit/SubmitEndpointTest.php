@@ -68,7 +68,6 @@ final class SubmitEndpointTest extends TestCase
 
         $stored = $this->lastSubmission();
         self::assertSame('received', $stored['status']);
-        self::assertSame('203.0.113.7', $stored['remote_ip']);
         self::assertSame(self::ORIGIN, $stored['origin']);
     }
 
@@ -86,7 +85,7 @@ final class SubmitEndpointTest extends TestCase
         self::assertSame(1, $this->submissionCount());
     }
 
-    public function testContentIsAlwaysStoredAtSubmitTimeRegardlessOfStoreContentToggle(): void
+    public function testTheMessageIsStoredUntilItIsDelivered(): void
     {
         $token = $this->freshToken();
         $this->clock->advance(3);
@@ -96,19 +95,12 @@ final class SubmitEndpointTest extends TestCase
             'message'                  => 'secret content',
         ]));
 
-        // store_content = 0 (default) only governs retention after a
-        // successful delivery; content is always the in-flight payload.
         $decoded = json_decode((string) $this->lastSubmission()['content'], true);
         self::assertSame(['message' => 'secret content'], $decoded);
     }
 
-    public function testStoreContentOnPersistsUserFieldsAsJson(): void
+    public function testReservedFieldsAreNotStored(): void
     {
-        $this->db->execute(
-            'UPDATE forms SET store_content = 1 WHERE id = :id',
-            ['id' => $this->form['id']]
-        );
-
         $token = $this->freshToken();
         $this->clock->advance(3);
 
@@ -405,7 +397,7 @@ final class SubmitEndpointTest extends TestCase
 
     // --- Trusted-proxy client IP -----------------------------------------
 
-    public function testDefaultStoresRemoteAddrAndIgnoresForwardedFor(): void
+    public function testByDefaultTheVisitorIsRemoteAddrAndForwardedForIsIgnored(): void
     {
         $token = $this->freshToken();
         $this->clock->advance(3);
@@ -417,10 +409,10 @@ final class SubmitEndpointTest extends TestCase
 
         // No TRUSTED_PROXIES configured: the forwarded header is ignored.
         self::assertSame(200, $this->handle($request)->getStatusCode());
-        self::assertSame('203.0.113.7', $this->lastSubmission()['remote_ip']);
+        $this->assertVisitorWas('203.0.113.7');
     }
 
-    public function testTrustedProxyDerivesClientIpForStoredSubmission(): void
+    public function testATrustedProxyNamesTheVisitor(): void
     {
         $token = $this->freshToken();
         $this->clock->advance(3);
@@ -433,8 +425,7 @@ final class SubmitEndpointTest extends TestCase
         $response = $this->handle($request, ['TRUSTED_PROXIES' => '192.0.2.10']);
 
         self::assertSame(200, $response->getStatusCode());
-        // The logged IP is the real client, derived from X-Forwarded-For.
-        self::assertSame('203.0.113.77', $this->lastSubmission()['remote_ip']);
+        $this->assertVisitorWas('203.0.113.77');
     }
 
     public function testSpoofedForwardedForFromUntrustedPeerNeverWins(): void
@@ -452,7 +443,7 @@ final class SubmitEndpointTest extends TestCase
         $response = $this->handle($request, ['TRUSTED_PROXIES' => '192.0.2.10']);
 
         self::assertSame(200, $response->getStatusCode());
-        self::assertSame('203.0.113.7', $this->lastSubmission()['remote_ip']);
+        $this->assertVisitorWas('203.0.113.7');
     }
 
     public function testRateLimitKeysOnDerivedClientIpBehindTrustedProxy(): void
@@ -635,6 +626,15 @@ final class SubmitEndpointTest extends TestCase
     private function handle(ServerRequestInterface $request, array $env = []): ResponseInterface
     {
         return $this->app($env)->handle($request);
+    }
+
+    /** The address is only kept as the keyed hash that names its rate limit row. */
+    private function assertVisitorWas(string $ip): void
+    {
+        self::assertNotNull($this->db->fetchOne('SELECT 1 FROM rate_counters WHERE bucket = :bucket', [
+            'bucket' => '60:' . hash_hmac('sha256', "rate limit bucket\nip:" . $ip, self::SECRET),
+        ]));
+        self::assertSame('', $this->lastSubmission()['remote_ip']);
     }
 
     private function freshToken(): string

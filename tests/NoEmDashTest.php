@@ -69,6 +69,7 @@ final class NoEmDashTest extends TestCase
             'src/Update/Upgrader.php',
             'src/Admin/UpgradeController.php',
             'src/Admin/FormsController.php',
+            'src/Embed/AiInstructions.php',
             'src/Embed/EmbedCode.php',
             'src/Embed/EmbedStatus.php',
             'src/Install/Requirements.php',
@@ -85,6 +86,14 @@ final class NoEmDashTest extends TestCase
     {
         $readme = (string) file_get_contents(self::root() . '/README.md');
         self::assertStringNotContainsString(self::EM_DASH, $readme, 'README.md uses an em dash; use a plain hyphen "-" instead');
+    }
+
+    public function testAiInstructionsCarryNoEmDash(): void
+    {
+        $text = (string) file_get_contents(self::root() . '/templates/embed/osf-integration.md');
+        self::assertNotSame('', $text);
+        self::assertStringNotContainsString(self::EM_DASH, $text);
+        self::assertStringNotContainsString('&mdash;', $text);
     }
 
     public function testInstallNoteCarriesNoEmDash(): void

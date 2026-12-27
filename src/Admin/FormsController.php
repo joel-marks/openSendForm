@@ -6,6 +6,7 @@ namespace OpenSendForm\Admin;
 
 use InvalidArgumentException;
 use OpenSendForm\Auth\Csrf;
+use OpenSendForm\Embed\AiInstructions;
 use OpenSendForm\Embed\EmbedCode;
 use OpenSendForm\Embed\EmbedStatus;
 use OpenSendForm\Form\FormRepository;
@@ -609,6 +610,7 @@ final class FormsController
         return [
             'installUrl'  => $installUrl,
             'snippet'     => $installUrl === '' ? '' : EmbedCode::forForm($form, $installUrl),
+            'aiInstructions' => $installUrl === '' ? '' : AiInstructions::forForm($form, $installUrl),
             'embedFingerprint' => $installUrl === '' ? '' : EmbedStatus::fingerprint($form, $installUrl),
             'embedStatus' => EmbedStatus::of($form, $installUrl),
             // As saved, for admin.js to compare with what is being typed.

@@ -55,6 +55,9 @@ your host's file manager, then open `/install`. Before you do:
 - If you keep the database, the administrator you create needs an email address
   that no admin has yet.
 
+To put a form on a website, see the guides [Embed a form](https://opensendform.com/guides/embed/) and
+[Build with AI](https://opensendform.com/guides/build-with-ai/).
+
 The [reinstall guide](https://opensendform.com/guides/reinstall) covers what to back up
 and what is kept.
 
@@ -279,7 +282,8 @@ npm run dev       # http://localhost:4321, updates as you edit
 ```
 
 Search only works in the built site: `npm run build`, then `npm run preview`.
-`npm run check` looks for broken links and third-party requests in the build.
+`npm run check` looks for broken links and third-party requests in the build, and checks
+`/osf-integration.md` and `/llms.txt`.
 Changes on `main` are published automatically.
 
 ### End-to-end local test (submission → email)
@@ -752,6 +756,12 @@ unreachable - so enable HSTS at the web-server/host level if you want it.
 
 ## Embedding a form
 
+The guides explain this step by step: [Embed a form](https://opensendform.com/guides/embed/), and
+[Build with AI](https://opensendform.com/guides/build-with-ai/) for AI coding tools. **Copy AI
+instructions**, beside *Copy embed code*, copies the form's embed code and public details together with
+[the rules for using it](templates/embed/osf-integration.md). That file is the one master: the website
+publishes it as https://opensendform.com/osf-integration.md. Raise its version and date when you change it.
+
 Paste one piece of code into any website. The admin **form-edit** screen shows it ready-filled
 with your form's key and this installation's URL (**Embed code** panel, with a copy button).
 It is a plain HTML form and a small script, the *starter*. Edit the fields to taste; keep the
@@ -946,6 +956,9 @@ api.start();
 })();
 </script>
 ```
+
+**WordPress** changes `&` in scripts inside pages, posts and Custom HTML blocks, which breaks the starter
+(found with WordPress 7.2). Put the form in a Custom HTML block and the script in the website's footer.
 
 That is the whole integration - no build step, no dependencies, no other markup. A page can have
 several forms; each has its own copy of the starter, and running it again is harmless.

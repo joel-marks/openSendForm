@@ -1,7 +1,8 @@
 /**
  * Checks the built site in dist/ (npm run check). Fails when:
- *   - an internal link or anchor has no target, or
- *   - a page, stylesheet or script would load something from another host.
+ *   - an internal link or anchor has no target, also in text and Markdown files,
+ *   - a page, stylesheet or script would load something from another host, or
+ *   - a file for AI tools is missing, is a web page, or differs from its source.
  * Ordinary links to other websites are allowed.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -9,6 +10,12 @@ import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SITE = 'https://opensendform.com';
+
+/** Files for AI tools. A source is the one master that the file must be equal to. */
+const TEXT_FILES = {
+	'osf-integration.md': new URL('../../templates/embed/osf-integration.md', import.meta.url),
+	'llms.txt': null,
+};
 
 // <link> types that point somewhere without the browser loading anything.
 const PASSIVE_RELS = new Set(['canonical', 'alternate', 'author', 'license', 'next', 'prev', 'me', 'sitemap']);
@@ -61,7 +68,7 @@ const scriptUrls = (js) =>
 		/\b(?:from|import)\s*["']([^"']+)["']/g,
 	].flatMap((pattern) => [...js.matchAll(pattern)].map((m) => m[1]));
 
-export function checkDist(dist) {
+export function checkDist(dist, textFiles = {}) {
 	const problems = [];
 	if (!existsSync(join(dist, 'index.html'))) {
 		return [`${dist} has no index.html. Run "npm run build" first.`];
@@ -91,6 +98,29 @@ export function checkDist(dist) {
 		const candidates = [path, join(path, 'index.html'), `${path.replace(/\/$/, '')}.html`];
 		return candidates.find((name) => existsSync(name) && statSync(name).isFile());
 	};
+
+	for (const [name, source] of Object.entries(textFiles)) {
+		const file = join(dist, name);
+		if (!existsSync(file) || !statSync(file).isFile()) {
+			problems.push(`${name}: missing`);
+		} else if (source && !readFileSync(file).equals(readFileSync(source))) {
+			problems.push(`${name}: differs from ${fileURLToPath(source)}`);
+		}
+	}
+
+	// Text and Markdown are served as they are, so their links are full addresses.
+	for (const file of all.filter((name) => ['.txt', '.md'].includes(extname(name)))) {
+		const text = readFileSync(file, 'utf8');
+		const where = relative(dist, file);
+		if (/^\s*(?:<!doctype|<html)/i.test(text) || !text.trim()) problems.push(`${where}: is not plain text`);
+		for (const [url] of text.matchAll(/https:\/\/opensendform\.com[^\s<>()"'`]*/g)) {
+			const to = new URL(url.replace(/[.,;:]+$/, ''));
+			const found = target(to.pathname);
+			const anchor = decodeURIComponent(to.hash.slice(1));
+			if (!found) problems.push(`${where}: broken link: ${url}`);
+			else if (anchor && pages.has(found) && !pages.get(found).ids.has(anchor)) problems.push(`${where}: broken anchor: ${url}`);
+		}
+	}
 
 	for (const [file, page] of pages) {
 		const where = relative(dist, file);
@@ -158,11 +188,11 @@ export function checkDist(dist) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const dist = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '../dist'));
-	const problems = checkDist(dist);
+	const problems = checkDist(dist, TEXT_FILES);
 	if (problems.length > 0) {
 		problems.forEach((problem) => console.error(`FAIL: ${problem}`));
 		console.error(`${problems.length} problem(s) in ${dist}`);
 		process.exit(1);
 	}
-	console.log('OK: all internal links and anchors work, and nothing loads from another host.');
+	console.log('OK: all internal links and anchors work, nothing loads from another host, and the files for AI tools are right.');
 }

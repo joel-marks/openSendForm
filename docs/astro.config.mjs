@@ -31,6 +31,8 @@ export default defineConfig({
 					items: [
 						{ label: 'Overview', slug: 'guides' },
 						'guides/install',
+						'guides/embed',
+						'guides/build-with-ai',
 						'guides/turnstile',
 						'guides/local-testing',
 						'guides/reinstall',
@@ -42,11 +44,12 @@ export default defineConfig({
 	vite: {
 		server: {
 			fs: {
-				// The dev server may read this folder and the app's stylesheets, and
-				// nothing else in the repository (var/ holds settings and data).
+				// The dev server may read this folder, the app's stylesheets and its embed
+				// templates, and nothing else in the repository (var/ holds settings and data).
 				allow: [
 					fileURLToPath(new URL('.', import.meta.url)),
 					fileURLToPath(new URL('../public/assets', import.meta.url)),
+					fileURLToPath(new URL('../templates/embed', import.meta.url)),
 				],
 			},
 		},

@@ -108,24 +108,25 @@ const tests = {
     equal('text', await page.locator('[data-embed-warning=contact]').innerText(), 'Saving this will change your embed code.');
     await page.fill('#contact_email', 'hi@example.com');
     equal('back again', await warnings(page), []);
-    ok('no Turnstile mark', await page.locator('[data-embed-mark]').isHidden());
+    ok('Turnstile mark', await page.locator('[data-embed-mark]').isVisible());
     await page.check('#allow_nojs');
     equal('without JavaScript', await warnings(page), ['nojs']);
-    ok('Turnstile mark', await page.locator('[data-embed-mark]').isVisible());
-    // With Turnstile the default code is used, so in the end nothing changes.
+    // With Turnstile, sending without JavaScript is not in the code.
     await page.fill('#turnstile_sitekey', 'site');
     equal('half a pair', await warnings(page), ['nojs']);
     await page.fill('#turnstile_secret', 'secret');
-    equal('both together', await warnings(page), []);
+    equal('both together', await warnings(page), ['turnstile']);
 
     await edit(page, newForm('', true, true));
     await page.fill('#turnstile_sitekey', '');
     equal('Turnstile off', await warnings(page), ['turnstile']);
     await page.uncheck('#allow_nojs');
-    equal('and the option too', await warnings(page), []);
+    equal('and the option too', await warnings(page), ['turnstile']);
     await edit(page, newForm('', false, true));
     await page.fill('#turnstile_sitekey', '');
-    equal('Turnstile off without the option', await warnings(page), []);
+    equal('Turnstile off without the option', await warnings(page), ['turnstile']);
+    await page.fill('#turnstile_sitekey', 'site');
+    equal('and on again', await warnings(page), []);
   },
   async 'Copy is remembered, and the notice comes and goes'(b) {
     const page = await admin(b);

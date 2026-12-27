@@ -5,7 +5,7 @@ use function OpenSendForm\Admin\icon;
 /**
  * Create/edit form. Shared by "New form" and "Edit form": $isNew toggles the
  * heading, the POST action and the read-only key display. The Turnstile secret
- * is write-only — it is never rendered back; $turnstileSecretSet drives a
+ * is write-only — a stored one is never rendered; $turnstileSecretSet drives a
  * set/not-set hint instead.
  *
  * @var bool        $isNew
@@ -19,6 +19,8 @@ use function OpenSendForm\Admin\icon;
  * @var bool        $allowNojs
  * @var string      $turnstileSitekey
  * @var bool        $turnstileSecretSet
+ * @var string      $typedSecret A new secret, as typed, after a refusal.
+ * @var bool        $askPassword The recipient changes, so the password is needed.
  * @var string|null $turnstileFault Why Turnstile cannot work here, if known.
  * @var string      $error
  * @var string      $csrf
@@ -87,6 +89,12 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
         <input type="email" id="recipient" name="recipient" value="<?= h($recipient) ?>" required>
         <small>Where passing submissions are relayed. Never shown to submitters.</small>
     </div>
+<?php if (!$isNew) {
+    $askPassword ??= false;
+    $confirmFields = 'recipient';
+    $confirmHelp = 'Needed because you are changing the recipient.';
+    require __DIR__ . '/_confirm_password.php';
+} ?>
 
     <div class="osf-field">
         <label for="contact_email">Contact email (optional) <?= $marks ? $mark : '' ?></label>
@@ -172,7 +180,7 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
         <div class="osf-field">
             <label for="turnstile_secret">Secret key</label>
             <input type="password" id="turnstile_secret" name="turnstile_secret"
-                   autocomplete="off"
+                   autocomplete="off" value="<?= h($typedSecret ?? '') ?>"
                    placeholder="<?= $turnstileSecretSet ? '•••••••• (leave blank to keep)' : 'not set' ?>">
             <small>
                 <?php if ($turnstileSecretSet): ?>

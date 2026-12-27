@@ -9,6 +9,7 @@ use function OpenSendForm\Admin\icon;
  * @var int    $minPasswordLength
  * @var string $newEmail
  * @var string $newName
+ * @var string $newPassword As typed, after a refusal.
  * @var string $error
  * @var string $csrf
  */
@@ -118,7 +119,13 @@ use function OpenSendForm\Admin\icon;
         <div class="osf-field">
             <label for="new_admin_password">Initial password</label>
             <input type="password" id="new_admin_password" name="password"
+                   value="<?= h($newPassword) ?>"
                    autocomplete="new-password" minlength="<?= h((string) $minPasswordLength) ?>" required>
+        </div>
+        <div class="osf-field">
+            <label for="current_password">Your current password</label>
+            <input type="password" id="current_password" name="current_password"
+                   autocomplete="current-password" required>
         </div>
         <button type="submit">Create admin</button>
     </form>

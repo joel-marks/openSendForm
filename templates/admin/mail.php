@@ -15,6 +15,8 @@ use function OpenSendForm\Admin\icon;
  * @var string $smtpEncryption
  * @var string $smtpUser
  * @var bool   $passwordSet
+ * @var string $typedPassword A new SMTP password, as typed, after a refusal.
+ * @var bool   $askPassword   Settings change, so the admin's own password is needed.
  * @var string $fromAddress
  * @var string $fromName
  * @var bool   $mailEnabled
@@ -62,8 +64,6 @@ use function OpenSendForm\Admin\icon;
         <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
 
         <?php
-        // Re-render after a failed save clears the password box (3c).
-        $passwordError = ($error ?? '') !== '';
         require dirname(__DIR__) . '/_shared/mail_fields.php';
         ?>
 
@@ -78,6 +78,12 @@ use function OpenSendForm\Admin\icon;
                 period set for its form (1 to 5 days). Turn it on before your
                 forms go live.</small>
         </div>
+
+        <?php
+        $confirmFields = 'smtp_user smtp_pass smtp_host smtp_encryption smtp_port mail_from_address mail_from_name';
+        $confirmHelp = 'Needed because you are changing the sending account or the From details.';
+        require __DIR__ . '/_confirm_password.php';
+        ?>
 
         <div class="osf-actions">
             <button type="submit">Save email settings</button>

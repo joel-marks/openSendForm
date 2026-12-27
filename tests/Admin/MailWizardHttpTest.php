@@ -140,6 +140,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_pass'         => 'hunter2hunter2',
             'mail_from_address' => 'new@example.com',
             'mail_from_name'    => 'Example Forms',
+            'current_password'  => self::PASSWORD,
         ]);
 
         self::assertContains('RCPT new@example.com', $this->smtp->commands);
@@ -195,6 +196,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_pass'         => 'hunter2hunter2',
             'mail_from_address' => 'noreply@example.com',
             'mail_from_name'    => 'Example Forms',
+            'current_password'  => self::PASSWORD,
             'mail_enabled'      => '1',
         ]);
 
@@ -233,6 +235,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_pass'         => '', // blank keeps the stored one
             'mail_from_address' => 'hello@example.com',
             'mail_from_name'    => 'Example',
+            'current_password'  => self::PASSWORD,
         ]);
 
         self::assertStringContainsString("'SMTP_PASS' => 'stored-secret'", $this->configFileText());
@@ -254,6 +257,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_pass'         => 'brand-new-secret',
             'mail_from_address' => 'hello@example.com',
             'mail_from_name'    => 'E',
+            'current_password'  => self::PASSWORD,
         ]);
 
         self::assertStringContainsString("'SMTP_PASS' => 'brand-new-secret'", $this->configFileText());
@@ -275,6 +279,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_pass'         => '',
             'mail_from_address' => 'noreply@example.test',
             'mail_from_name'    => 'Local',
+            'current_password'  => self::PASSWORD,
         ]);
 
         self::assertSame(302, $response->getStatusCode());
@@ -297,6 +302,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_pass'         => 'orphan-password',
             'mail_from_address' => 'hello@example.com',
             'mail_from_name'    => 'E',
+            'current_password'  => self::PASSWORD,
         ]);
 
         self::assertSame(422, $response->getStatusCode());
@@ -361,6 +367,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_encryption'   => 'starttls',
             'mail_from_address' => 'not-an-email',
             'mail_from_name'    => 'E',
+            'current_password'  => self::PASSWORD,
         ]);
 
         self::assertSame(422, $response->getStatusCode());
@@ -381,6 +388,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_encryption'   => 'starttls',
             'mail_from_address' => 'hello@example.com',
             'mail_from_name'    => 'E',
+            'current_password'  => self::PASSWORD,
         ]);
 
         self::assertSame(422, $response->getStatusCode());
@@ -399,6 +407,7 @@ final class MailWizardHttpTest extends TestCase
             'smtp_encryption'   => 'starttls',
             'mail_from_address' => 'hello@example.com',
             'mail_from_name'    => 'E',
+            'current_password'  => self::PASSWORD,
             'mail_enabled'      => '1',
         ]);
 

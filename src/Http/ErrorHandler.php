@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Http;
 
+use OpenSendForm\Privacy\Redact;
 use OpenSendForm\Version;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -51,11 +52,12 @@ final class ErrorHandler
         $status = $this->statusFor($exception);
         if ($logErrors && $status >= 500) {
             // The page shows no cause, so the host's error log must. No trace: its
-            // arguments could hold a password or a visitor's message.
+            // arguments could hold a password or a visitor's message. The error's own
+            // text could hold an email or IP address.
             error_log(sprintf(
                 'openSendForm error: %s: %s in %s:%d',
                 $exception::class,
-                $exception->getMessage(),
+                Redact::forLog($exception->getMessage()),
                 $exception->getFile(),
                 $exception->getLine()
             ));

@@ -1,5 +1,20 @@
 # OpenSendForm — standing orders for Claude Code
 
+## Data protection
+**openSendForm passes messages on. It does not keep them.** These rules come before
+convenience and apply to every task:
+- Collect nothing without a written purpose and a deletion time. Both go in the README
+  table "What it stores, and for how long" in the same change.
+- Delete automatically. Every timed deletion is in `src/Privacy/Sweep.php`; do not add a
+  second place, and never leave deletion to the site owner.
+- Every retention promise has a test that proves the data is gone, by reading the
+  database or the files directly.
+- Never store or log a visitor's IP address, browser details or email address. Rate limit
+  rows hold a keyed hash. Text from outside goes through `Privacy\Redact` first.
+- Tell visitors and site owners plainly what happens to a message.
+- Name every third party that receives data, and what it gets.
+- Write "designed to support GDPR compliance", never "GDPR compliant".
+
 ## What this project is
 OpenSendForm is a free, open-source, self-hostable form-to-email service
 for shared cPanel/PHP hosting. Site owners install it once (zip upload +

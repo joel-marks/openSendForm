@@ -840,3 +840,16 @@ Found by installing the release zip and causing each failure. The app was not ch
 4. **Other languages:** the built-in messages are English only. The file says to use `data-osf-ui="none"` for others.
 5. **"Copy AI instructions" sends the form's name and allowed origins** to whatever tool the user pastes them into,
    as ordered. The guide says so.
+6. **RULING NEEDED before 0.7.0 is merged: in Firefox, one typed letter can be lost.** osf.js wraps the form when it
+   connects. If a visitor is typing in a single-line field at that moment, Firefox can drop one letter, because its
+   `moveBefore` leaves the keyboard on the page for a moment. osf.js is the same as in v0.6.0, so released versions have
+   this too; the new starter did not cause it. Measured with the unchanged osf.js and very fast typing through the
+   moment of wrapping: a letter lost in 45 of 60 runs in the email field (set to type=text), 0 of 60 in the message
+   field, none in Chromium.
+   Tested proposal, one line in `wrap()`, before "Firefox's moveBefore still takes the focus": `if (inside) {
+   active.blur(); }`. 0 of 20 runs lost a letter. Not applied, because the ruling was not to change osf.js. It still
+   needs the whole suites, the size limit and a check of the on-screen keyboard on a phone.
+   (a) add it to 0.7.0, or (b) release 0.7.0 as it is and fix this in the next version?
+7. **The Firefox half of the embed suite fails at random**, at most a few checks per run, and not the same ones. The
+   typing check fails because of item 6. In others a click did not send, or a panel did not come in time; the cause is
+   not known. Those checks passed when repeated.

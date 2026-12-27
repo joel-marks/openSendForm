@@ -9,7 +9,7 @@ pipeline, storage and authenticated SMTP relay with retry, the admin panel, a br
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
 changed the starter so that it works in WordPress, and only WordPress websites need that.
-Suite: **1168 tests**, plus 94 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+Suite: **1169 tests**, plus 94 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Dev environment (native macOS, since the devcontainer was retired)
@@ -212,7 +212,8 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 
 ## Open items
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
-- QUESTIONS.md, AI integration and embed polish.
+- **0.7.0 waits for a ruling:** in Firefox a typed letter can be lost while osf.js wraps the form (also in 0.6.0), and
+  the Firefox embed suite fails at random. QUESTIONS.md, AI integration 6 and 7. Also embed polish.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.
 - QUESTIONS.md, docs site and 0.5.4: npm audit, favicon, document roots forced into `public_html`, alert timing.

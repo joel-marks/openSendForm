@@ -3057,3 +3057,23 @@ and operator-approved.
 - Test results: PHPUnit 1168 tests OK (was 1157). `embed-admin.mjs` 12 checks (was 10) and `embed-resilience.mjs` 94, in
   Firefox 153 and Chromium 151. Docs build, link check and 19 checker tests OK.
 - Deviations: none in scope. No new dependencies.
+
+
+## 2026-12-27 - 0.7.0: embed code that works in WordPress
+- Branch: feature/ai-integration (pull request 62, not merged)
+- Tasks: starter.js has no `&` and no `<` (8,292 bytes, limit now 8.5 KB), with a PHPUnit test for it; master file,
+  both guides, README, manual test page and release notes: paste the whole code into one Custom HTML block; footer only
+  as a fallback. `STARTER=v0.6.0` runs the embed suite with that release's starter. QUESTIONS.md, AI integration 1 resolved.
+- WordPress 7.2, code entered through the real editors, Firefox and Chromium: Custom HTML block in Twenty Twenty-Five
+  and Twenty Twenty-One (also after reopening and saving), classic editor on the Code tab (also after a visit to the
+  Visual tab). In each: published script identical, connected, message stored, blocked osf.js explained with the text
+  kept, recovered, second message stored. The 0.6.0 code failed in the block theme and the classic editor, as expected.
+- Acceptance test repeated once with the new starter: passed. The session retyped the script, identical byte for byte.
+  Firefox and Chromium at 375 and 1280 px: connected, message stored, blocked script empty and with typed text.
+- Test results: PHPUnit 1169 tests OK. `embed-admin.mjs` 12 of 12 in both browsers. `embed-resilience.mjs`: Chromium 94
+  of 94 in every run, with the new and the 0.6.0 starter. Firefox: all 94 passed with the 0.6.0 starter in the second
+  full run; with the new starter each full run had one or two failures in the first half, different each time, and that
+  half passed in later runs. Docs build, link check and 19 checker tests OK.
+- Found: Firefox can lose a typed letter while osf.js wraps the form, also in 0.6.0 (QUESTIONS.md, AI integration 6).
+- Deviations: not merged and not released, because the Firefox suite does not pass reliably and the fix is in osf.js,
+  which was not to be changed.

@@ -3122,3 +3122,15 @@ and operator-approved.
 - Deviations: a local build of `dist/osf-php-v0.7.0.zip` (unsigned, not the published one) was overwritten by accident and
   put back with the same contents. Decisions beyond the prompt are in QUESTIONS.md, data protection core.
   CONTEXT.md stays over its 150 lines, as before.
+
+
+## 2026-12-27 - Data protection guide, version 0.8.0
+- Branch: feature/data-protection-docs (pull request open, not merged, not released)
+- Tasks: all 8. Guide "Data protection and GDPR" with an inline SVG diagram, tables, checklist and sample texts; links from the README
+  opening, landing page, guides index, sidebar, form page and llms.txt (which lists every guide by itself); version 0.8.0 and release
+  notes; `DataProtectionGuideTest`, which builds every period in the guide from the constants and refuses any other.
+- Each statement was traced to the code; the list is in the pull request. Statements about Cloudflare, the ICO, the EDPB and GitHub were
+  read on their own pages on this date.
+- Test results: PHPUnit 1224 tests OK, run in 6 parallel parts. Docs build, link check and 19 checker tests OK. `embed-admin.mjs` 12 of 12 in both browsers.
+  Guide, landing page and guides index at 375 and 1280 px in both themes: no overflow, no console errors, no third-party requests.
+- Deviations: none in scope. Open points in QUESTIONS.md, data protection guide.

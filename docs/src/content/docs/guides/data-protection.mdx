@@ -1,0 +1,252 @@
+---
+title: Data protection and GDPR
+description: What openSendForm does with a visitor's message, what it stores and for how long, who receives data, and what the controller has to arrange.
+---
+
+import DataFlow from '../../../components/DataFlow.astro';
+
+This page is for the people who decide about a website's forms and answer for them under data protection law (data controllers), and for their advisers.
+
+:::note[Information, not legal advice]
+openSendForm is designed to support GDPR compliance. Software alone cannot achieve that: it also depends on how you set it up, on your suppliers, and on what you do with the messages. This page is information, not legal advice. It describes version 0.8.0.
+:::
+
+## In short
+
+**openSendForm passes messages on and does not keep them.**
+
+- A message is deleted from openSendForm as soon as your mail server has accepted it.
+- A message that cannot be delivered is kept for 1 to 5 days, as you choose for each form. We keep trying to deliver it for that long. Then it is deleted.
+- A record of each delivery, without the message, is deleted after 30 days.
+- The visitor's IP address, browser details and email address are not stored in a readable form, except inside a message that is still waiting.
+- The form sets no cookies itself. If you add Cloudflare Turnstile, [Cloudflare's part](#cloudflare-turnstile) comes on top.
+- The message then lives in the recipient's inbox. How long it stays there is up to you.
+
+Every installation is separate. The openSendForm project receives no visitor data from yours.
+
+## How information flows
+
+<DataFlow />
+
+| Step | Who receives data | What | Kept for |
+| --- | --- | --- | --- |
+| **Loading the form.** The form connects when it is near the screen, before the visitor does anything. With `data-osf-load="focus"` it waits until somebody uses the form | Your openSendForm installation, on your web host | The visitor's IP address, browser details and the address of your website, as with any web request. Nothing from the form | openSendForm stores nothing. See the logs of the web host, below |
+| **Turnstile check.** Only on forms where you turned Turnstile on | Cloudflare | The browser loads Turnstile from Cloudflare when the form connects. After sending, openSendForm gives Cloudflare the visitor's IP address and the result code from the browser. No form fields | Set by Cloudflare. See [Third parties](#third-parties) |
+| **Sending** | Your openSendForm installation | Everything in the form's fields. The IP address is used to limit how often somebody can send | The message until it is delivered. A keyed hash of the IP address, deleted at the first clean-up after 1 minute |
+| **DNS check.** Only if the form has a field named `email` | The DNS server that your web host uses, and the DNS servers it asks | The part of the email address after the @. Not the name before it, and not the visitor's IP address | openSendForm stores nothing. The DNS servers follow their own rules |
+| **Delivery** | Your mail server, any mail servers after it, and the recipient | The fields of the form, the address of your website, the time, and whether Turnstile was passed. The visitor's email address is the reply address. No IP address | In openSendForm: deleted at once. In mailboxes: as long as you keep it |
+| **Retries.** Only if the mail server does not accept the message, or while sending is turned off | The same mail server, again | The same message | 3 days, unless you set the form to 1, 2, 4 or 5 days |
+| **Delivery record** | Administrators of openSendForm | Form, website address, times, status, number of attempts and the last error. Not the message | 30 days after the message was delivered or deleted |
+| **Backups.** A copy of the database that each upgrade makes | Nobody else. It stays on your web host | Everything in the database at that moment, including messages that were waiting | 30 days, and only the 3 newest. Backups that your web host makes follow its own rules |
+| **Alerts** | The alert address, through your mail server | The form's name, how many messages are waiting or deleted, and times. Never a message or a visitor's address | As long as you keep the email |
+| **Update check** | GitHub | Your server's IP address and the version of openSendForm. Nothing about visitors | Set by GitHub |
+| **Logs of the web host** | Your web host | Usually the visitor's IP address, browser details, time and the address of the request. openSendForm does not put form fields in that address | Set by your web host. Ask it |
+
+A message that is refused, for example because the email address is wrong or the hidden spam trap was filled in, is not stored at all.
+
+**If the mail server accepts a message and it fails later,** a notice comes back to the From address that openSendForm sends with. Such a notice can contain the message. Treat that mailbox as one that holds form messages.
+
+## What is stored
+
+This is everything that openSendForm stores. The database is the file `var/data/opensendform.sqlite`, unless you chose another folder.
+
+### About visitors
+
+| What | Why | Where | Deleted |
+| --- | --- | --- | --- |
+| A message that is not delivered yet | To deliver it | Database | At once when it is delivered. Otherwise after 3 days, or the 1 to 5 days that you set for the form |
+| Delivery record, without the message | To show you what happened, and to find faults. Other people's email addresses are removed from error texts | Database | 30 days after the message was delivered or deleted |
+| Sending limit: a keyed hash of the IP address, and a counter for each form | To stop somebody from sending too often | Database | After 1 minute for the IP address and 1 hour for the form, at the next clean-up |
+| Copies of the database, made by upgrades and rollbacks | To go back if an upgrade goes wrong | `var/backups/` | After 30 days. An upgrade also deletes all but the 3 newest |
+
+A keyed hash is a code made with a secret of your server. The address cannot be read from it, but while it exists it can still count as personal data.
+
+### About administrators and recipients
+
+| What | Why | Where | Deleted |
+| --- | --- | --- | --- |
+| Administrator accounts: name, email address, password (hashed), two-factor secret, recovery codes (hashed), and when the account was made, changed and last used | To sign in | Database | When another administrator deletes the account under **Admins** |
+| Sign-in limits: a keyed hash of the IP address and of the email address that was tried, or of the account | To stop people from guessing passwords and codes | Database | After 15 minutes, at the next clean-up |
+| Sign-in session, with one cookie in the administrator's browser | To stay signed in | PHP's session folder on your web host | It stops working after 30 minutes without use, and after 12 hours in any case. PHP removes the file later |
+| Light or dark theme | To remember the choice | The administrator's browser | When the browser's data is cleared |
+| Form settings: name, recipient address, contact address, allowed websites, Turnstile keys, the state of the last delivery | To run the form | Database | When you delete the form |
+| Test messages of the hourly check. They contain the recipient address of one form, and go to the From address | To find faults before your visitors do | Database | The text once it is sent or has failed, the record after 2 days |
+| Results of the hourly check: form, time, and what went wrong | To send each alert only once | Database | Not deleted automatically. They contain nothing about visitors |
+| Settings: mail server, mail password, From address, alert address | To send email | `var/config.php` | When you change them |
+
+### When the clean-up runs
+
+Deletion is automatic. The clean-up runs with the two hourly cron jobs. A new message and a visit to the dashboard also start it, if it has not run for 1 hour. **Set up the cron jobs:** on an installation with no cron jobs and no visits, nothing runs and things stay longer than this page says. See [how to add the scheduled tasks](/guides/install/#step-7-add-the-scheduled-tasks).
+
+On the standard SQLite database, deleted data is also overwritten in the file.
+
+## Who is responsible
+
+These are the usual roles. Check them for your own situation, because the law looks at who really decides.
+
+| Who | Usual role |
+| --- | --- |
+| **The site owner**, whose website has the form | Controller. Decides what the form asks, why, who receives it and how long it is kept |
+| **Whoever hosts openSendForm for others**, such as a web agency | Usually a processor for each site owner. Its administrators can see delivery records and change where messages go |
+| **The web host** | Usually a processor. It runs the server, keeps the logs and may make backups |
+| **Cloudflare**, only with Turnstile | By its own account, a processor for the spam check and a controller for improving it |
+| **Email providers**, for sending and for the inbox | Usually processors for the site owner. Some also act as controllers for purposes of their own |
+
+**The openSendForm project is not part of this.** It publishes the software. It receives no messages, no visitor data and no statistics from other people's installations. The update check goes to GitHub, not to the project.
+
+## Third parties
+
+| Who | What it receives | When |
+| --- | --- | --- |
+| Your web host | Everything, because openSendForm runs there | Always |
+| Your mail server and the recipient's email provider | The whole message | For each message |
+| DNS servers | The domain of the visitor's email address | If the form has a field named `email` |
+| Cloudflare | Technical details of the visitor and the browser, see below | Only with Turnstile |
+| GitHub | Your server's IP address and the version of openSendForm | Every 6 hours, and when an administrator opens the update pages. You can turn it off with `UPDATE_CHECK_ENABLED` |
+
+GitHub explains what it does with data in its [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+### Cloudflare Turnstile
+
+This is what Cloudflare said on its own pages on 27 December 2026. Read the current pages before you decide.
+
+- **What it collects:** signals from the browser, "such as client IP address, TLS Fingerprint, User-Agent Header and Sitekey and associated origin" ([Turnstile privacy notice](https://www.cloudflare.com/turnstile-privacy-policy/)). Its documentation says that Turnstile does not read what is typed into the form ([Turnstile overview](https://developers.cloudflare.com/turnstile/)).
+- **Its role:** a processor when it provides the check to you, and a controller when it uses the signals to improve Turnstile ([the same notice](https://www.cloudflare.com/turnstile-privacy-policy/)).
+- **How long it keeps them:** the notice gives no period.
+- **Where:** its [data processing addendum](https://www.cloudflare.com/cloudflare-customer-dpa/) says that data may be processed outside the UK, the European Economic Area and Switzerland, and which safeguards apply.
+- **Cookies:** with pre-clearance turned on, Turnstile also sets a cookie named `cf_clearance`. It is off by default, and openSendForm does not need it ([Cloudflare on clearance](https://developers.cloudflare.com/cloudflare-challenges/concepts/clearance/)). Cloudflare lists more cookies that its checks can use in [its cookie documentation](https://developers.cloudflare.com/fundamentals/reference/policies-compliances/cloudflare-cookies/).
+
+**You must assess whether Turnstile needs the visitor's consent.** The rules on cookies also cover other ways of storing or reading information on a visitor's device. Cloudflare calls its signals "strictly necessary" for detecting bots, but that is its own view and does not settle the question for your website. In the UK, start with the ICO's [guidance on the use of storage and access technologies](https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-the-use-of-storage-and-access-technologies/). In the EU, ask your national authority.
+
+Include the time of loading in your assessment. Turnstile loads when the form connects, which is before the visitor does anything. With `data-osf-load="focus"` on the `<form>` tag, nothing loads until somebody uses the form. See [When the form connects](/guides/embed/#when-the-form-connects).
+
+### Without Turnstile
+
+Turnstile is optional and off by default. Without it, no visitor data goes to Cloudflare from openSendForm, and the form's script stores no cookies and nothing else for itself on the visitor's device. The browser does keep a copy of the script file for a while, as it does with any website.
+
+To turn it off for a form:
+
+1. In the admin panel, open **Forms** and press **Edit** beside the form.
+2. Under **Cloudflare Turnstile (optional)**, clear **Site key**.
+3. Press **Save changes**.
+
+You need new embed code only if **Allow submissions without JavaScript** is on. The form's page then says so.
+
+The other spam protection stays on: the hidden trap field, signed tokens, the list of allowed websites, and the limits on sending.
+
+## Security
+
+**What openSendForm does:**
+
+- It keeps little, and deletes it on time.
+- Its database, settings and copies are outside the folder that the web shows, if the address points to `public/` as [the installation guide](/guides/install/) says.
+- Administrators sign in with a password of which only a hash is stored. They can add two-factor sign-in. The number of attempts is limited.
+- The admin panel never shows the text of a message.
+- A form refuses messages from websites that are not on its list.
+- What a visitor types cannot change who the email goes to. Only the email address goes into the email's headers, as the reply address, and only if it is valid.
+- Email addresses and IP addresses are removed from what it writes to the server's error log.
+- Upgrades from the admin panel are only accepted with the project's signature.
+
+**What it does not do:** it does not encrypt the database, the settings or the copies. Somebody with access to your hosting account can read waiting messages, the mail password and the secret keys.
+
+**What depends on your web host and on you:**
+
+- **HTTPS** for your website and for openSendForm. Without it, messages can be read on the way.
+- **Encryption to your mail server.** Choose it under **Email > Settings**. Between later mail servers, it depends on them.
+- Who can get into the hosting account, and how strong its password is.
+- Updates of PHP and the server, and of openSendForm itself.
+- The server's logs and the host's own backups.
+- Who can get into the recipient's inbox.
+
+## Rights of individuals
+
+People can ask what you hold about them, and ask you to correct or delete it. For a contact form, **most of the answer is in the recipient's inbox**, because openSendForm has already deleted its copy.
+
+### Find
+
+1. Search the recipient's mailbox for the person's email address and name. Include the sent, archive and deleted folders, and everybody the message was forwarded to.
+2. Search the mailbox of the From address too. Notices about failed emails arrive there.
+3. In the admin panel, open **Submissions** and look for lines that say **Waiting** or **Trying again**. Only these still have a message.
+
+Delivery records do not say who sent the message. If you know when the person wrote, you can compare the times, which are in UTC.
+
+The admin panel does not show the text of a waiting message. Press **Retry** to deliver it, and it arrives in the inbox like any other. If that does not work, somebody with access to the server can search the database, from the `osf-php` folder:
+
+```sh
+sqlite3 -readonly var/data/opensendform.sqlite "SELECT id, form_id, created_at, content FROM submissions WHERE content LIKE '%name@example.com%'"
+```
+
+### Export
+
+openSendForm has no export button. The email is the complete copy: forward it, print it or save it from your email program. For a waiting message, use the result of the search above.
+
+### Delete
+
+1. Delete the email in the recipient's mailbox and everywhere it was forwarded, and empty the deleted folder.
+2. Under **Submissions**, press **Delete** beside the line. This removes the record, and the message if there still is one.
+3. Copies of the database in `var/backups/` can hold a message that was waiting during an upgrade. They are deleted after 30 days. You can delete them sooner in your host's file manager, but you may then not be able to undo the last upgrade.
+4. Ask your web host about its own backups and logs.
+
+To delete the account of an administrator, open **Admins** as another administrator.
+
+## Checklist for the controller
+
+- **Lawful basis.** Decide on what basis you use the messages, and write it down before you start. See the ICO's [guide to lawful basis](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/lawful-basis/a-guide-to-lawful-basis/).
+- **Only what you need.** Ask only for fields that you use.
+- **Privacy policy.** Say what happens to a message, and link to the policy near the form. The ICO lists [what to include](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/). There is [text to copy](#text-to-copy) below.
+- **Contracts with processors.** Have one with your web host, your email provider, whoever hosts openSendForm for you, and Cloudflare if you use Turnstile. See the ICO on [contracts](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/contracts-and-liabilities-between-controllers-and-processors-multi/).
+- **Transfers outside the UK and EU.** Find out where your web host, your email provider and Cloudflare process data, and which safeguards apply. See the ICO on [international transfers](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/international-transfers/).
+- **Retention in the inbox.** Decide how long you keep messages there, and who deletes them. openSendForm cannot do this for you.
+- **Special category data.** Health, religion, ethnic origin, sexual orientation and similar subjects need extra protection and an extra condition. Do not ask for them in an ordinary contact form. Decide what you do if somebody writes about them anyway. See the ICO on [special category data](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/lawful-basis/special-category-data/).
+- **Cookies and similar techniques.** If you use Turnstile, [assess whether it needs consent](#cloudflare-turnstile).
+- **Settings.** Set up the cron jobs, use HTTPS, turn on two-factor sign-in, and choose the shortest period for undelivered messages that you can work with.
+- **Who to report to.** If personal data is lost or seen by the wrong people, you may have to report it within 72 hours of finding out. A processor must tell the controller.
+  - In the UK: the Information Commissioner's Office (ICO). See its [guide to personal data breaches](https://ico.org.uk/for-organisations/report-a-breach/personal-data-breach/personal-data-breaches-a-guide/).
+  - In each EU country: the national authority. The European Data Protection Board has [a list](https://www.edpb.europa.eu/about-edpb/about-edpb/members_en).
+
+  Visitors can complain to the same authorities.
+
+## Text to copy
+
+Replace everything in square brackets, and delete what does not apply. Check that the text is true for your website, and have it checked if you are not sure.
+
+### For your privacy policy
+
+```text wrap
+Contact form
+
+When you send us a message with the form on this website, we receive what you enter in the form: [your name, email address and message]. We use it to [answer your question]. Our lawful basis is [legitimate interests: replying to people who contact us].
+
+The form uses openSendForm, which runs on a server that [we / our web agency, NAME] manage[s] at [WEB HOST, COUNTRY]. openSendForm sends your message to us by email and then deletes its own copy. If the email cannot be delivered, your message is kept for up to [3 days] while it tries again, and is then deleted. A record of the delivery, without your message, is deleted after 30 days.
+
+To prevent abuse, openSendForm uses your IP address to limit how often messages can be sent. It stores only a coded form of it, for a short time. The server also keeps logs with IP addresses for [PERIOD, ask your web host].
+
+The email arrives in our mailbox at [EMAIL PROVIDER, COUNTRY]. We keep it for [PERIOD].
+
+[Only with Turnstile: The form uses Cloudflare Turnstile to keep out spam. When the form loads, Cloudflare receives technical information about your device and browser, including your IP address. See https://www.cloudflare.com/turnstile-privacy-policy/. Our basis for this is [BASIS, after your own assessment].]
+
+[If data leaves the UK or the EU: Your data may be processed in [COUNTRY]. It is protected by [SAFEGUARD].]
+
+You can ask us for a copy of your data, or ask us to correct or delete it: [CONTACT DETAILS]. You can also complain to [the Information Commissioner's Office, ico.org.uk / the data protection authority in your country].
+```
+
+### For your record of processing
+
+The ICO explains [what a record must contain](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/documentation/what-do-we-need-to-document-under-article-30-of-the-gdpr/).
+
+```text wrap
+Processing activity: Contact form on [WEBSITE]
+Controller: [NAME, ADDRESS, CONTACT DETAILS]
+Data protection officer or representative: [NAME AND CONTACT DETAILS, or none]
+Purpose: [Answering questions from visitors]
+Lawful basis: [Legitimate interests]
+People concerned: [Visitors who use the form]
+Data: [Name, email address, message]. IP address, to prevent abuse.
+Special category data: [None asked for. If a visitor sends it anyway: WHAT YOU DO]
+Recipients: [WEB HOST], [WEB AGENCY that manages openSendForm], [EMAIL PROVIDER], [Cloudflare, for Turnstile]
+Transfers outside the UK or EU: [None / COUNTRY and SAFEGUARD]
+Retention in openSendForm: until delivery. Undelivered messages: [3 days]. Delivery records without the message: 30 days. Copies of the database made by upgrades: 30 days.
+Retention elsewhere: inbox [PERIOD], server logs [PERIOD], backups of the web host [PERIOD]
+Security: HTTPS, encrypted connection to the mail server, two-factor sign-in for administrators, limited access to the hosting account and mailbox, [OTHER MEASURES]
+Last checked: [DATE, NAME]
+```

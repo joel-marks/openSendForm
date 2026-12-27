@@ -36,7 +36,7 @@ final class DocsSiteTest extends TestCase
         // The links known to exist, so that a broken search cannot pass unseen.
         foreach ([
             'guides/install', 'guides/reinstall', 'guides/turnstile', 'guides/local-testing', 'guides/embed',
-            'guides/build-with-ai', 'osf-integration.md',
+            'guides/build-with-ai', 'guides/data-protection', 'osf-integration.md',
         ] as $path) {
             self::assertArrayHasKey($path, $links);
         }

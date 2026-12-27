@@ -111,6 +111,7 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
         <small>We keep trying to deliver for this long, then delete the message.
             1 to 5 days. A change also applies to messages that are waiting now.
             Delivered messages are deleted at once.</small>
+        <p><small><a href="https://opensendform.com/guides/data-protection/" target="_blank" rel="noopener">What is stored, and for how long</a></small></p>
     </div>
 
     <div class="osf-field">

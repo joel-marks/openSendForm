@@ -162,7 +162,7 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
 
     <fieldset>
         <legend><strong>Cloudflare Turnstile</strong> (optional)
-            <?php if ($marks): ?><span class="osf-badge osf-badge--info" data-embed-mark="turnstile"<?= $allowNojs ? '' : ' hidden' ?>>on or off changes embed code</span><?php endif; ?></legend>
+            <?php if ($marks): ?><span class="osf-badge osf-badge--info" data-embed-mark="turnstile">on or off changes embed code</span><?php endif; ?></legend>
         <p class="osf-embed-warning" data-embed-warning="turnstile" role="status"></p>
         <small>
             Provide <em>both</em> a site key and a secret to enable Turnstile,

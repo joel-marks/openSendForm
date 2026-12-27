@@ -68,7 +68,7 @@ final class EmbedPanelTest extends TestCase
         self::assertStringContainsString('This form needs JavaScript.', $body);
         self::assertStringContainsString('data-osf-key=&quot;' . $key . '&quot;', $body);
         self::assertStringContainsString('data-osf-url=&quot;' . self::HOST . '&quot;', $body);
-        self::assertStringContainsString('data-osf-embed=&quot;1&quot;', $body);
+        self::assertStringContainsString('data-osf-embed=&quot;2&quot;', $body);
         self::assertStringNotContainsString('embed/osf.js?v=', $body);
         // A copy button reuses the existing [data-copy] enhancement.
         self::assertStringContainsString('data-copy=', $body);

@@ -191,8 +191,8 @@
     }
 
     // --- Embed code: settings that change it --------------------------
-    // The same rule as EmbedCode::settings(): the contact email is in the code,
-    // and so is sending without JavaScript, unless Turnstile is on.
+    // The same rule as EmbedCode::settings(): the contact email is in the code, and
+    // so are Turnstile, and sending without JavaScript unless Turnstile is on.
     function initEmbedSettings() {
         var form = document.querySelector('form[data-embed-settings]');
         if (!form) {
@@ -223,8 +223,7 @@
 
             warn('contact', fields.contact_email.value.trim() !== saved.contact);
             warn('nojs', changes && nojs !== saved.nojs);
-            warn('turnstile', changes && turnstile !== saved.turnstile);
-            form.querySelector('[data-embed-mark="turnstile"]').hidden = !nojs;
+            warn('turnstile', turnstile !== saved.turnstile);
         }
 
         form.addEventListener('input', update);

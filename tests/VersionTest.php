@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.8.0 deletes messages once they are delivered. This
+        // 0.9.0 can remember a device for 30 days. This
         // guards against an accidental revert of the version bump.
-        self::assertSame('0.8.0', Version::STRING);
+        self::assertSame('0.9.0', Version::STRING);
     }
 }

@@ -39,6 +39,8 @@ compliance; what your own privacy notice must say is up to you.
 | The delivery record: form, website, times, status and last error, without the message | 30 days after the message was delivered or deleted |
 | The visitor's IP address | Never stored. To limit how often someone can send or sign in, a keyed hash of it is kept for a time window (1 minute for submissions, 15 minutes for sign-ins) and deleted by the next clean-up after that |
 | Browser details | Never stored |
+| An administrator's sign-in session, in `var/sessions/`, with one cookie. Purpose: to stay signed in while working | Ends after 2 hours without use, and after 12 hours in any case; the file is deleted by the next clean-up |
+| An administrator's remembered devices: a short name such as "Firefox on macOS", dates, and a hash of the key in a second cookie. Purpose: to sign in on that device without a password or code. Only if the administrator ticks the box | 30 days after the sign-in, or sooner when removed |
 | The database copies that upgrades make | 30 days, and the 3 newest at most |
 
 Deletion is automatic. The two hourly cron jobs do the clean-up, and so do a submission
@@ -300,6 +302,7 @@ They use Playwright (`npx playwright install firefox chromium webkit`, once)
 and need a running app with a throwaway admin; point them at a scratch
 database rather than your own data. `2fa-double-submit.mjs` needs the server
 started with higher sign-in limits; the command is at the top of the script.
+`remember-device.mjs` starts its own server and database.
 
 ### The website (docs/)
 
@@ -546,7 +549,8 @@ the left (above the content on narrow screens). Bookmarks from before version
 - **Account** (`/admin/account`) - your own account: change your display
   name, your email (requires your current password) and your password (current
   password plus a new one, at least 12 characters, twice; your session id is
-  rotated on success). Reach it from your name in the top nav.
+  rotated on success). It also lists your *remembered devices*, each with a
+  **Remove** button (see below). Reach it from your name in the top nav.
 - **Admins** (`/admin/admins`) - the admin roster (email, name, 2FA and active
   badges, last login); add a new admin with an initial password; deactivate,
   reactivate, or permanently delete accounts.
@@ -562,7 +566,8 @@ design; it keeps a self-hosted, single-site tool simple.
   above) or, for developers, from the CLI (`php bin/osf admin:create`, below).
   There is no public sign-up.
 - **Adding admins** - any signed-in admin can create another from **Admins →
-  Add an admin**, setting an initial password (≥ 12 characters). Share it over
+  Add an admin**, setting an initial password (≥ 12 characters) and entering
+  their own current password. Share the initial password over
   a secure channel and ask the new admin to change it from their **Account**
   screen after first sign-in.
 - **Retiring admins** - the reversible option is to **deactivate** an account
@@ -588,7 +593,9 @@ design; it keeps a self-hosted, single-site tool simple.
 - **Sensitive changes are re-authenticated** - changing an email or password,
   disabling 2FA, regenerating recovery codes, or deleting an admin always
   requires the current password (and, for the two 2FA actions, a current
-  authenticator code). Every action is a
+  authenticator code). So does adding an admin, changing the recipient of an
+  existing form, and changing the SMTP or From settings; a form asks only when
+  one of those values really changes. Every action is a
   CSRF-protected POST with flash feedback.
 
 ### Theming
@@ -634,6 +641,26 @@ php bin/osf admin:create --email=you@example.com --name="Your Name"
 
 Then browse to `/admin/login` (e.g. `http://localhost:8080/admin/login` with
 the dev server) and sign in.
+
+#### Staying signed in
+
+A session ends after 2 hours without use, and after 12 hours in any case. The session
+files are in `var/sessions/`, so that other websites on the same hosting account cannot
+clean them up.
+
+**Keep me signed in on this device for 30 days** is a box on the sign-in page, or on the
+code page if you use two-factor authentication. Do not tick it on a shared computer. That
+browser then signs in without a password or code until the 30 days are over; using it does
+not make them longer.
+
+- **Your devices are listed under Account**, with the dates of each. **Remove** or
+  **Remove all** also signs those devices out.
+- **Logging out removes the device you are using.**
+- **All your devices are removed** when your password or email changes, when two-factor
+  authentication is turned on, off or reset, and when your account is deactivated or deleted.
+- **A copied cookie does not last.** The key in the cookie is replaced each time it starts a
+  new session. If an old one is used more than 60 seconds later, the device is removed and
+  that browser must sign in again.
 
 #### Two-factor authentication
 
@@ -688,7 +715,7 @@ already outranks the admin panel).
 - **Lost your authenticator** (2FA device gone and recovery codes used up or lost):
   reset two-factor authentication for your account by its numeric ID (the first
   admin created is `#1`). This clears the TOTP secret and all recovery codes and
-  marks 2FA unenrolled, so your next sign-in needs only your password and the
+  marks 2FA unenrolled, and removes your remembered devices, so your next sign-in needs only your password and the
   dashboard prompts you to enrol a new authenticator. Any old recovery codes
   stop working immediately.
 
@@ -749,8 +776,8 @@ exactly as before.
 
 Re-entering the current password or a code for a sensitive action (regenerating
 recovery codes, disabling two-factor authentication, changing the account
-email or password, deleting another admin, and the upgrade page's upload and
-rollback) shares these SAME counters with login: a failure on any of those
+email or password, adding or deleting an admin, changing a form's recipient or
+the SMTP and From settings, and the upgrade page's upload and rollback) shares these SAME counters with login: a failure on any of those
 pages and at login add up together, and the lockout message is identical.
 
 **Trusted proxies.**
@@ -777,8 +804,8 @@ address, and Turnstile gets it. It is never stored.
 ### TLS / HTTPS
 
 Terminate HTTPS at your host (cPanel's AutoSSL / Let's Encrypt) and serve the
-whole app over TLS. Session cookies are marked `Secure` automatically on HTTPS
-requests. openSendForm deliberately does **not** emit an HSTS
+whole app over TLS. The admin panel's cookies are marked `Secure` automatically on
+HTTPS requests. openSendForm deliberately does **not** emit an HSTS
 (`Strict-Transport-Security`) header: whether and for how long to force
 HTTPS-only is the host's decision - and a mistake there can make a domain
 unreachable - so enable HSTS at the web-server/host level if you want it.

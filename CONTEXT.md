@@ -1,16 +1,16 @@
 # openSendForm — current state
 
-Last updated: 2026-12-27 (data protection core, not released, Claude Code)
+Last updated: 2026-12-27 (data protection guide, version 0.8.0, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end, current release **v0.7.0**: a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, **v0.8.0** (tagged when `feature/data-protection-docs` is merged; before that v0.7.0): a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
 changed the starter so that it works in WordPress, and only WordPress websites need that.
-On `feature/data-protection-core`, not released: the data protection rules below (migration 015).
-Suite: **1219 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+0.8.0 brings the data protection rules below (migration 015) and the guide about them.
+Suite: **1224 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Data protection (rules: top of CLAUDE.md; table for users: README)
@@ -29,6 +29,10 @@ Suite: **1219 tests**, plus 114 embed and 12 admin browser checks each in Firefo
   `<window>:<HMAC of the bucket>` with APP_SECRET and a purpose label. `Privacy\Redact` cleans `last_error` and log lines.
 - **Alerts:** first failure, 24 hours before deletion (part of the first with 1 day), deleted, recovered. The dashboard warns too.
 - SQLite `secure_delete` is on; compacted once after the upgrade (`app_state.compact`), never in a visitor's request.
+- **The guide `/guides/data-protection/`** (for controllers) is linked from the README opening, landing page, guides index, form page
+  and llms.txt. `tests/Docs/DataProtectionGuideTest` builds every period in it from the constants, and fails on any other period:
+  changing a constant means changing the guide. Its diagram is `docs/src/components/DataFlow.astro` and has no periods.
+  Statements about Cloudflare are from its own pages on the date in the text; check them again when the guide changes.
 - **Migration 015** gives old undelivered messages a full period from the first sweep. Tested on `tests/fixtures/0.7.0.sql`,
   made by the published 0.7.0 code.
 
@@ -42,7 +46,7 @@ Suite: **1219 tests**, plus 114 embed and 12 admin browser checks each in Firefo
 
 ## Website and docs (docs/)
 - https://opensendform.com: landing page + guides (`/guides/`, install, embed, build-with-ai, turnstile,
-  local-testing, reinstall), `/osf-integration.md` and `/llms.txt` (endpoints in `docs/src/pages/`). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
+  data-protection, local-testing, reinstall), `/osf-integration.md` and `/llms.txt` (endpoints in `docs/src/pages/`). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
 - Landing hero illustration: `components/HeroForm.astro` through the `Hero.astro` override, driven by scrolling
   (`RANGE` 0.22, `MAX_LAG` 64, `EASE` 60ms). Approved design. Favicon: `pages/favicon.svg.ts`.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
@@ -221,7 +225,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
   login's rate-limit buckets, message and 15-minute window.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.7.0). Top-level folder `osf-php/`,
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.8.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
 1.5 MB** (verified; now about 995,000 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
 installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app never loads.
@@ -234,7 +238,7 @@ installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- QUESTIONS.md, data protection core: decisions to confirm, and what the release notes must say.
+- QUESTIONS.md, data protection core and data protection guide: decisions to confirm. Among them: `monitor_checks` has no deletion time.
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
 - **Rate limiter:** it should count a request before it checks the limit, so that simultaneous admin sign-in attempts
   cannot pass the limit. Not built. QUESTIONS.md, AI integration 10.

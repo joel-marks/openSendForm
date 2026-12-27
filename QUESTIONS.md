@@ -898,3 +898,22 @@ Nothing blocks. Decisions taken where the prompt left room; please confirm or co
 13. **Release notes must say:** stored content of delivered messages is deleted by the upgrade; the setting that kept it is
     gone; undelivered messages now have a period; the filter that discards everything should be replaced.
 14. **The version of the AI instructions** went from 1 to 2, so copies of version 1 tell the AI to use the online one.
+
+## Data protection guide (2026-12-27, feature/data-protection-docs)
+
+Nothing blocks. Please confirm or correct:
+
+1. **`monitor_checks` is never cleaned up.** Our own rule asks for a deletion time for everything. The rows hold no visitor data. The
+   guide says openly that they are not deleted automatically. A time in `Privacy\Sweep` would be a change in the app, so not done.
+2. **The README table is shorter than the guide.** It leaves out administrator accounts, sessions, settings, test messages and monitor
+   results. The guide lists them. Extend the README table, or let it point to the guide?
+3. **Nothing is encrypted on the server** (database, settings, copies). The guide says so, because an adviser will ask.
+4. **Failure notices from later mail servers** can contain the message and arrive in the mailbox of the From address. The guide says
+   so and tells the controller to treat that mailbox accordingly.
+5. **Cloudflare:** its Turnstile notice gives no retention period and does not say whether local storage is used. Its cookie page lists
+   `cf_chl_*` cookies for its challenge platform, without saying whether Turnstile sets them on other websites. The guide states only
+   what the pages say. Not verified with a real widget.
+6. **Roles** (controller, processor) are described as "usual", with the advice to check them. The page gives no legal conclusion.
+7. **MySQL** is not mentioned in the guide, because it cannot be installed. The page describes SQLite.
+8. **The sample texts** were not read by a lawyer.
+9. **Wide tables scroll sideways on a phone,** as in the other guides.

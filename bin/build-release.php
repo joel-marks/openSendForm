@@ -178,10 +178,20 @@ function osf_build_install_txt(string $version): string
     To keep the mailbox empty, in cPanel:
     1. Email Accounts: create the address if it does not exist.
     2. Email Filters -> Manage Filters -> Create a New Filter, with the rule
-       From / contains / @ and the action Discard Message.
+       Body / contains / [openSendForm monitor] and the action Discard Message.
 
-    That filter deletes everything sent to the address. If you also read mail
-    there, use the rule Body / contains / [openSendForm monitor] instead.
+    Do not discard anything else. When a form email cannot be delivered, the
+    notice about it (a bounce) comes to this address, and openSendForm has
+    deleted its own copy by then. If you made a filter that discards everything,
+    as earlier versions suggested, replace it with this one.
+
+    WHAT IS STORED
+    --------------
+    openSendForm passes messages on. It does not keep them. A delivered message is
+    deleted at once. One that cannot be delivered is kept for 1 to 5 days, as set
+    for the form (3 by default): we keep trying to deliver for this long, then
+    delete the message. The record of a delivery, without the message, is deleted
+    after 30 days. IP addresses and browser details of visitors are not stored.
 
     NEW VERSIONS
     ------------
@@ -219,8 +229,9 @@ function osf_build_install_txt(string $version): string
     again. If the upgrade changed the database, going back also restores the
     backup made just before it, so submissions received since then are lost.
 
-    Backups contain your submissions. After a successful upgrade only the 3 most
-    recent ones in var/backups/ are kept; older ones are deleted.
+    These copies of the database can contain messages, so they are deleted after
+    30 days, and only the 3 newest are kept. After that you can no longer go back
+    from an upgrade that changed the database.
 
     MySQL: the database is NOT backed up for you. Make a backup in cPanel first.
     Rolling back restores the app but not the database.

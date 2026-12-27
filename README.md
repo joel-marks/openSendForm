@@ -22,6 +22,32 @@ general-purpose "OSF".
 PHP 8.1+ · Slim 4 · SQLite (MySQL optional) · PHPMailer · optional
 Cloudflare Turnstile. Server-rendered admin panel with 2FA.
 
+## What it stores, and for how long
+
+openSendForm passes messages on. It does not keep them. It is designed to support GDPR
+compliance; what your own privacy notice must say is up to you.
+
+| What | How long |
+| --- | --- |
+| A message that was delivered | Deleted at once |
+| A message that could not be delivered | 1 to 5 days, as set for the form (3 by default). We keep trying to deliver for this long, then delete the message |
+| The delivery record: form, website, times, status and last error, without the message | 30 days after the message was delivered or deleted |
+| The visitor's IP address | Never stored. To limit how often someone can send or sign in, a keyed hash of it is kept for a time window (1 minute for submissions, 15 minutes for sign-ins) and deleted by the next clean-up after that |
+| Browser details | Never stored |
+| The database copies that upgrades make | 30 days, and the 3 newest at most |
+
+Deletion is automatic. The two hourly cron jobs do the clean-up, and so do a submission
+and a dashboard visit, at most once an hour. On a site with no cron jobs and no visits
+nothing runs, so set up the cron jobs. On SQLite, deleted data is also overwritten in the
+database file.
+
+**Who else gets something.** Your own mail server gets every message, and the mail
+servers after it. Cloudflare gets the visitor's IP address, only on forms with
+Turnstile. GitHub gets your server's address when openSendForm looks for a new version.
+
+The delivered email is in your mailbox. How long you keep it there is up to you, and so is
+any backup that your host makes of the whole account.
+
 ## Installing
 
 openSendForm is designed to install on ordinary shared cPanel/PHP hosting with
@@ -38,7 +64,7 @@ step in cPanel, with fixes for what can go wrong. In short:
 3. **Open the site** and follow the installer: hosting check, database,
    administrator, email sending, scheduled tasks and bot protection. The email and
    scheduled tasks steps can be skipped and done later under *Email > Settings*;
-   until email is set up, submissions are saved but not sent.
+   until email is set up, messages are not sent, and are deleted after 3 days.
 4. **Sign in** at `/admin/login` with the account you just created.
 
 **The document root is required.** It must be the `public/` folder, on a domain or
@@ -145,11 +171,11 @@ rolling back also restores the backup, so submissions and changes made since the
 upgrade are lost; the page tells you when that applies. A copy of the database as
 it was is kept in `var/backups/`.
 
-**Backups contain your submissions,** including ones since deleted from the
-admin panel. After each successful upgrade only the 3 most recent database copies
-in `var/backups/` are kept (the ones a rollback leaves count too) and older ones
-are deleted. You can delete them sooner yourself, but rolling back may need the
-newest one. Files you put there under other names are left alone.
+**Database copies can contain messages,** so openSendForm deletes them after 30 days.
+After each successful upgrade it also keeps only the 3 newest (the ones a rollback leaves
+count too). You can delete them sooner yourself. If the upgrade changed the database, you
+can only go back while its copy exists; after that, the Upgrade page says so and refuses.
+Files you put in `var/backups/` under other names are left alone.
 
 **If you use MySQL,** the database is not backed up for you. Make a backup in
 cPanel first; the page asks you to confirm that you have. Rolling back restores
@@ -296,16 +322,9 @@ Mailpit first (`SMTP_HOST=localhost`, `SMTP_PORT=1025`).
    php bin/osf form:create --name="Contact" \
      --recipient="owner@example.com" --origin="http://localhost:8080"
    ```
-   Metadata is always stored, and submitted content is always held
-   in-flight so the relayed email carries the submitted fields and a failed
-   send can be retried. The form's `store_content` toggle only decides
-   whether that content is *retained* after a successful delivery - off by
-   default, it's cleared once the email is sent; on, it stays. Toggle it per
-   form from the admin UI (Forms → edit → *Retain content after delivery*),
-   or directly for a quick local test:
-   ```
-   sqlite3 var/data/opensendform.sqlite "UPDATE forms SET store_content = 1;"
-   ```
+   The message is stored until it is delivered, and deleted at once after that.
+   `--keep-days=1` to `--keep-days=5` sets how long an undelivered one is kept (3 by
+   default); `php bin/osf form:keep-days ID DAYS` changes it later.
 
 2. Start the dev server:
    ```
@@ -336,7 +355,9 @@ Mailpit first (`SMTP_HOST=localhost`, `SMTP_PORT=1025`).
 
 `php bin/osf submissions:list` shows the row move to status `sent`. If SMTP
 is unreachable it is left `failed` with a scheduled retry; `php bin/osf
-mail:retry --quiet` (wire it to cron on cPanel) re-sends everything due. A quick
+mail:retry --quiet` (wire it to cron on cPanel) re-sends everything due. The waits are 1,
+5, 30 and 120 minutes, then 6 hours each time, with a last attempt about 2 hours before
+the message expires. Then the message is deleted and the row is `dead`. A quick
 transport check without a submission: `php bin/osf mail:test --to=you@example.com`.
 
 ## Monitoring (optional, recommended)
@@ -355,7 +376,7 @@ no one else. The SMTP transaction genuinely happening is the proof the pipeline
 works; nothing about the mail layer is faked. That address must therefore be a
 real mailbox (see *The service mailbox* below). The synthetic submission is
 flagged (excluded from dashboard stats and the default submissions list - see
-the "synthetic" filter) and auto-purged after a couple of days. On an ok→fail
+the "Test messages" filter) and deleted after 2 days. On an ok→fail
 or fail→ok transition of the canary it emails one alert (to
 `MONITOR_ALERT_EMAIL`, or the first admin).
 
@@ -369,11 +390,12 @@ When the canary's message can't be sent, the alert, *Status > Monitoring*,
 address was rejected.
 
 **Passive per-form observation.** Every other form is covered by its real
-traffic, with no synthetic submissions sent on its behalf. A real submission
-that fails to deliver already enters `failed`/`dead` via the normal retry
-machinery; the monitor alerts once on a form's first entry into `failed` since
-its last healthy delivery, once if it reaches `dead`, and sends a recovery
-notice when a later delivery for that form succeeds. It does the same, once each
+traffic, with no synthetic submissions sent on its behalf. You get one email when
+a message could not be delivered for the first time, one 24 hours before undelivered
+messages will be deleted (part of the first email if they are kept for 1 day), one
+when messages have been deleted undelivered, and one when deliveries work again.
+These emails hold the form's name, counts and times, never a message. The dashboard shows
+the same warnings, because a broken mail server cannot send email. It does the same, once each
 way, when a form's Turnstile set-up stops working (see *Cloudflare Turnstile*). The dashboard and
 *Status > Monitoring* show each form's last real delivery outcome. No repeat alerts.
 
@@ -414,11 +436,14 @@ One small message an hour adds up. To keep the mailbox empty in cPanel:
 
 1. **Email Accounts** → *Create* the address, if it doesn't exist yet.
 2. **Email Filters** → *Manage Filters* for that address → *Create a New Filter*.
-3. Rule: *From* / *contains* / `@`. Action: *Discard Message*. Save.
+3. Rule: *Body* / *contains* / `[openSendForm monitor]`. Action: *Discard Message*. Save.
 
-**That filter deletes everything sent to the address.** If you also read mail
-there, use the rule *Body* / *contains* / `[openSendForm monitor]` instead, which
-removes only the canary's messages.
+That removes only the canary's messages. **Do not discard anything else.** Your mail
+server can accept a form email that the recipient's server then refuses. The notice about
+that, a *bounce*, comes to this address, and it is the only sign that the message did not
+arrive: openSendForm has deleted its own copy by then. So look in this mailbox now and
+then, or forward it to one you read. If you made a filter that discards everything
+(earlier versions suggested one), replace it with this one.
 
 ## Cloudflare Turnstile (optional, per form)
 
@@ -485,20 +510,19 @@ the left (above the content on narrow screens). Bookmarks from before version
 ### Screens
 
 - **Dashboard** (`/admin`) - at-a-glance counts (active forms, submissions
-  today, failed/dead totals) and the ten most recent failed/dead submissions,
-  each linking through to the filtered submissions view.
+  today, messages being tried again, messages not delivered) and the ten most recent
+  delivery problems, each linking through to the filtered submissions view.
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
   recipient, an optional public contact email, allowed origins (one per line),
-  the *retain content after delivery* toggle, retention days, active state and the optional Turnstile
+  how many days undelivered messages are kept, active state and the optional Turnstile
   key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
   form's page, say when a website needs new embed code.
 - **Submissions** (`/admin/submissions`) - a paginated (50/page), filterable
   table of delivery **metadata only** - id, form, created, status, attempts
-  and the last error. Failed/dead rows can be retried individually, and
-  *Retry all due now* runs the whole due queue. The fields a visitor typed
-  are never displayed (that content is the in-flight delivery payload; see
-  the storage note above).
+  and the last error. While a message is not delivered yet, its row says when it will be
+  deleted and has a *Retry* button; *Retry all due now* tries every one that is due. The
+  fields a visitor typed are never displayed.
 - **Email** - *Settings* (`/admin/email/settings`) is the mail-setup wizard: SMTP
   settings, a test send, the From address check and the cron commands.
   *Deliverability* (`/admin/email/deliverability`) checks your SPF, DKIM and DMARC
@@ -735,8 +759,8 @@ so a client can never spoof its address with a header. If openSendForm runs
 behind a reverse proxy or CDN you control, list that proxy's address(es) here
 (plain IPs or CIDR ranges, IPv4 or IPv6). Only when the direct peer is on the
 list is `X-Forwarded-For` consulted, and the client IP is then the *rightmost*
-forwarded entry that is not itself a trusted proxy. This value feeds both the
-rate limiter and the IP stored with each submission.
+forwarded entry that is not itself a trusted proxy. The rate limiter uses this
+address, and Turnstile gets it. It is never stored.
 
 **Update check.** See *Update notice* above.
 
@@ -1171,11 +1195,12 @@ would mislead a genuine no-JS submitter. See the no-JS guarantee above.
 
 A stored submission is relayed by authenticated SMTP to the form's
 recipient. One send is attempted in-request; a failure never changes the
-`{"ok":true}` response - the submission is safely stored and retried by the
-operator's `mail:retry` cron. `From` is always the configured service
+`{"ok":true}` response - the submission is stored and retried by the
+operator's `mail:retry` cron until it is delivered or its period is over. `From` is always the configured service
 address; the submitter's `email` field, when valid, becomes `Reply-To` and
 nothing else the submitter typed can reach a mail header. With no SMTP host
-configured the app runs storage-only and submissions stay at `received`.
+configured nothing is sent: submissions stay at `received` and are deleted after the
+form's period.
 `OPTIONS` on both routes returns a `204` CORS preflight.
 
 The response is JSON by default and for any client that sends

@@ -204,7 +204,7 @@ openSendForm sends email through your mailbox, like an email program does. The d
 
 **Result:** the installer says "Test email sent to", followed by the address, and the email arrives. After you save, it also tells you whether the mail server accepts mail for your From address.
 
-**Can you skip it?** Yes, with **Skip**. Submissions are then saved but not emailed. You can do it later under **Email > Settings**.
+**Can you skip it?** Yes, with **Skip**. Submissions are then not emailed, and openSendForm may delete them after a few days. You can do it later under **Email > Settings**, but do it before your forms go live.
 
 ### 6. Scheduled tasks
 
@@ -244,7 +244,7 @@ Always copy your own. Yours have other paths.
 
 Once an hour is right for most sites. On a slow host, you can run the first job every few hours instead.
 
-The hourly check sends a small message to your From address. If you only use that mailbox for sending, you will want to empty it now and then.
+The hourly check sends a small message to your From address. To keep them out of the mailbox, add a filter in cPanel under **Email Filters**: **Body** contains `[openSendForm monitor]`, with the action **Discard Message**. Do not discard anything else. When an email cannot be delivered, the notice about it (a bounce) comes to this address.
 
 ### Find the PHP path
 
@@ -387,9 +387,10 @@ Open **Submissions** in the admin panel and look at the newest line.
 | What you see | Cause and fix |
 | --- | --- |
 | Nothing new | The message was treated as spam, for example because a browser extension filled in the hidden field. Try another browser |
-| **received** | Sending is off. Turn on **Send emails for new submissions** under **Email > Settings**. If the **Dashboard** says that `mbstring` is missing, turn that extension on. The waiting messages are then sent within the hour |
-| **failed** or **dead** | The mail server refused it. Read **Last error**, fix the settings, then retry it from the same page |
-| **sent** | Your mail server accepted it. Look in the spam folder, then open **Email > Deliverability** and follow the advice there |
+| **Waiting** (**received** in older versions) | Sending is off. Turn on **Send emails for new submissions** under **Email > Settings**. If the **Dashboard** says that `mbstring` is missing, turn that extension on. The waiting messages are then sent within the hour |
+| **Trying again** (**failed** in older versions) | The mail server refused it. Read **Last error**, fix the settings, then press **Retry** on the same page. Do it soon: a message that cannot be delivered is deleted in the end |
+| **Not delivered** (**dead** in older versions) | openSendForm has given up on this message. Read **Last error** and fix the settings, so that the next one arrives |
+| **Delivered** (**sent** in older versions) | Your mail server accepted it. Look in the spam folder, then open **Email > Deliverability** and follow the advice there |
 
 ### The website says "This form is not available right now"
 

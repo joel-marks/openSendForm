@@ -25,7 +25,6 @@ final class ConfigMailTest extends TestCase
         self::assertSame('none', $config->smtpEncryption());
         self::assertSame('noreply@localhost', $config->mailFromAddress());
         self::assertSame('openSendForm', $config->mailFromName());
-        self::assertSame(5, $config->mailMaxAttempts());
         self::assertSame([1, 5, 30, 120], $config->mailRetryBackoffMinutes());
     }
 
@@ -37,7 +36,7 @@ final class ConfigMailTest extends TestCase
             'SMTP_ENCRYPTION'            => 'starttls',
             'MAIL_FROM_ADDRESS'          => 'forms@example.com',
             'MAIL_FROM_NAME'             => 'Example Forms',
-            'MAIL_MAX_ATTEMPTS'          => '8',
+            'MAIL_MAX_ATTEMPTS'          => '8', // of older versions: ignored
             'MAIL_RETRY_BACKOFF_MINUTES' => '2, 10, 60',
         ]);
 
@@ -46,7 +45,6 @@ final class ConfigMailTest extends TestCase
         self::assertSame('starttls', $config->smtpEncryption());
         self::assertSame('forms@example.com', $config->mailFromAddress());
         self::assertSame('Example Forms', $config->mailFromName());
-        self::assertSame(8, $config->mailMaxAttempts());
         self::assertSame([2, 10, 60], $config->mailRetryBackoffMinutes());
     }
 
@@ -62,13 +60,6 @@ final class ConfigMailTest extends TestCase
         $config = Config::fromEnvironment(['MAIL_RETRY_BACKOFF_MINUTES' => 'x, -3, 0, ,']);
 
         self::assertSame([1], $config->mailRetryBackoffMinutes());
-    }
-
-    public function testMaxAttemptsIsAtLeastOne(): void
-    {
-        $config = Config::fromEnvironment(['MAIL_MAX_ATTEMPTS' => '0']);
-
-        self::assertSame(1, $config->mailMaxAttempts());
     }
 
     public function testFromValuesHonoursExplicitEmptyHost(): void

@@ -49,7 +49,6 @@ final class MailDeliveryPipelineTest extends TestCase
         $this->dns = new FakeDnsChecker(true);
         $this->forms = new FormRepository($this->db);
         $this->form = $this->forms->createForm('Contact', 'owner@example.com', [self::ORIGIN]);
-        $this->db->execute('UPDATE forms SET store_content = 1 WHERE id = :id', ['id' => $this->form['id']]);
     }
 
     public function testWorkingTransportReturnsOkAndMarksSent(): void

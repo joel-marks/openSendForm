@@ -70,7 +70,7 @@ final class MonitorStampTest extends TestCase
 
         $this->clock->advance(1);
         $this->submit(MonitorStamp::issue(self::SECRET, $this->key, self::T0 + 121));
-        $left = $this->db->fetchOne("SELECT COUNT(*) AS c FROM rate_counters WHERE bucket LIKE 'monitor-nonce:%'");
+        $left = $this->db->fetchOne("SELECT COUNT(*) AS c FROM rate_counters WHERE bucket LIKE '121:monitor-nonce-%'");
         self::assertSame(2, (int) $left['c'], 'expired nonces are removed');
     }
 

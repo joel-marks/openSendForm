@@ -56,7 +56,6 @@ final class TurnstilePipelineTest extends TestCase
         $this->dns = new FakeDnsChecker(true);
         $this->forms = new FormRepository($this->db);
         $this->form = $this->forms->createForm('Contact', 'owner@example.com', [self::ORIGIN]);
-        $this->db->execute('UPDATE forms SET store_content = 1 WHERE id = :id', ['id' => $this->form['id']]);
     }
 
     public function testEnabledAndValidProceedsToStoreAndSend(): void
@@ -146,6 +145,7 @@ final class TurnstilePipelineTest extends TestCase
     {
         $this->enableTurnstile();
         $mailer = new FakeMailer();
+        $mailer->alwaysFail(); // so that what is stored can be read
 
         $this->submit(new FakeTurnstileVerifier(), $mailer, [
             SubmitContext::FIELD_TURNSTILE => 'cf-token',
@@ -189,11 +189,13 @@ final class TurnstilePipelineTest extends TestCase
     public function testSubmitterCannotForgeTheSpamCheckLine(): void
     {
         $mailer = new FakeMailer();
+        $mailer->alwaysFail(); // so that what is stored can be read
 
         $this->submit(new FakeTurnstileVerifier(), $mailer, [
             SubmitContext::META_TURNSTILE_VERIFIED => '1',
         ]);
 
+        self::assertNotNull($this->lastSubmission()['content']);
         self::assertStringNotContainsString('_osf_', (string) $this->lastSubmission()['content']);
         self::assertStringNotContainsString('Spam check', $mailer->lastCall()['textBody']);
     }

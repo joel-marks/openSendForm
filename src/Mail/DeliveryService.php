@@ -7,6 +7,7 @@ namespace OpenSendForm\Mail;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Privacy\Redact;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Text;
 
@@ -68,33 +69,34 @@ final class DeliveryService
      * While mbstring is missing nothing is attempted: the submission stays as it
      * is and stays due, so the sweep sends it once the extension is back.
      *
-     * On success: status 'sent', attempts incremented, last_attempt_at set;
-     * the stored content is then cleared unless the form's store_content is
-     * on (the toggle means "retain content after successful delivery").
-     * On failure: attempts incremented; if that reaches MAIL_MAX_ATTEMPTS the
-     * submission is marked 'dead', otherwise 'failed' with next_attempt_at
-     * scheduled per the backoff list. Content is left untouched on both
-     * failure paths so a retry — or operator recovery — still has it.
+     * On success the submission is marked 'sent' and the message deleted. On failure
+     * it is marked 'failed' and the next attempt planned (RetrySchedule). Once it has
+     * expired it is not tried any more: the message is deleted, the status 'dead'.
+     * The monitor's own message gets one attempt only.
      *
      * @return string One of the RESULT_* constants.
      */
     public function attemptDelivery(int $submissionId): string
     {
         $submission = $this->submissions->findById($submissionId);
-        if ($submission === null) {
-            return self::RESULT_SKIPPED;
+        if ($submission === null || $submission['content'] === null) {
+            return self::RESULT_SKIPPED; // Without a message there is nothing to send.
+        }
+
+        $nowUnix = $this->clock->now();
+        if ($submission['expires_at'] !== null && $submission['expires_at'] <= gmdate('Y-m-d H:i:s', $nowUnix)) {
+            $this->submissions->expireDue();
+
+            return self::RESULT_DEAD;
         }
 
         if (!self::canBuildMessages()) {
             return self::RESULT_SKIPPED;
         }
 
-        // A never-attempted 'received' submission is only swept for delivery
-        // once mail is actually enabled. With mail off we skip it untouched —
-        // it stays 'received' with attempts = 0 and no backoff, exactly as the
-        // in-request DeliveryStage left it, so a disabled sweep never burns an
-        // attempt or schedules a retry it cannot make.
-        if ((string) $submission['status'] === 'received' && !$this->canDeliver()) {
+        // While sending is off a submission is skipped untouched: no attempt is
+        // counted, and it goes out once sending is on, if it has not expired.
+        if (!$this->canDeliver()) {
             return self::RESULT_SKIPPED;
         }
 
@@ -104,7 +106,7 @@ final class DeliveryService
             return self::RESULT_SKIPPED;
         }
 
-        $fields = $this->decodeFields($submission['content'] ?? null);
+        $fields = $this->decodeFields($submission['content']);
         $message = $this->builder->build(
             $form,
             $fields,
@@ -112,7 +114,6 @@ final class DeliveryService
             $submission['created_at'] ?? null
         );
 
-        $nowUnix = $this->clock->now();
         $attemptedAt = gmdate('Y-m-d H:i:s', $nowUnix);
         $attempts = (int) $submission['attempts'] + 1;
 
@@ -121,7 +122,8 @@ final class DeliveryService
         // addressed to the service's own From/send address, never the form's
         // real recipient - so the accepted message lands in the service mailbox
         // and reaches no human. Real submissions always go to the form owner.
-        $recipient = (int) ($submission['is_synthetic'] ?? 0) === 1
+        $isSynthetic = (int) $submission['is_synthetic'] === 1;
+        $recipient = $isSynthetic
             ? $this->config->mailFromAddress()
             : (string) $form['recipient_email'];
 
@@ -134,13 +136,34 @@ final class DeliveryService
                 $message->htmlBody()
             );
         } catch (\Throwable $e) {
-            return $this->recordFailure($submissionId, $attempts, $e, $nowUnix, $attemptedAt);
+            // The mail server's answer may name the visitor, who is the Reply-To.
+            $reason = $this->truncateError(Redact::emails(
+                $e->getMessage(),
+                [(string) $form['recipient_email'], $this->config->mailFromAddress()]
+            ));
+            if ($isSynthetic) {
+                $this->submissions->markDead($submissionId, $attempts, $reason, $attemptedAt);
+
+                return self::RESULT_DEAD;
+            }
+
+            // A message from an older version may not have its period yet.
+            $expiresAt = $submission['expires_at'] === null
+                ? $nowUnix + $form['retention_days'] * 86400
+                : (int) strtotime($submission['expires_at'] . ' UTC');
+            $next = RetrySchedule::next($attempts, $nowUnix, $expiresAt, $this->config->mailRetryBackoffMinutes());
+            $this->submissions->markFailed(
+                $submissionId,
+                $attempts,
+                $reason,
+                $attemptedAt,
+                $next === null ? null : gmdate('Y-m-d H:i:s', $next)
+            );
+
+            return self::RESULT_FAILED;
         }
 
         $this->submissions->markSent($submissionId, $attempts, $attemptedAt);
-        if ((int) $form['store_content'] !== 1) {
-            $this->submissions->clearContent($submissionId);
-        }
 
         return self::RESULT_SENT;
     }
@@ -179,8 +202,7 @@ final class DeliveryService
     /**
      * Whether mail can actually be sent right now. Mirrors DeliveryStage's
      * gate: MAIL_ENABLED is the primary switch, a non-empty SMTP_HOST the
-     * secondary guard. Used to decide whether a never-attempted 'received'
-     * submission should be swept or left for later.
+     * secondary guard.
      */
     private function canDeliver(): bool
     {
@@ -188,50 +210,8 @@ final class DeliveryService
     }
 
     /**
-     * Record a failed attempt, escalating to 'dead' at the attempt ceiling.
-     */
-    private function recordFailure(
-        int $submissionId,
-        int $attempts,
-        \Throwable $error,
-        int $nowUnix,
-        string $attemptedAt
-    ): string {
-        $reason = $this->truncateError($error->getMessage());
-
-        if ($attempts >= $this->config->mailMaxAttempts()) {
-            $this->submissions->markDead($submissionId, $attempts, $reason, $attemptedAt);
-
-            return self::RESULT_DEAD;
-        }
-
-        $waitMinutes = $this->backoffMinutes($attempts);
-        $nextAttemptAt = gmdate('Y-m-d H:i:s', $nowUnix + ($waitMinutes * 60));
-        $this->submissions->markFailed($submissionId, $attempts, $reason, $attemptedAt, $nextAttemptAt);
-
-        return self::RESULT_FAILED;
-    }
-
-    /**
-     * Backoff wait (minutes) after failure number $attempts. The list is
-     * 1-indexed by attempt; the last value repeats once attempts run past
-     * the list length.
-     */
-    private function backoffMinutes(int $attempts): int
-    {
-        $schedule = $this->config->mailRetryBackoffMinutes();
-        $index = $attempts - 1;
-
-        if ($index < count($schedule)) {
-            return $schedule[$index];
-        }
-
-        return $schedule[count($schedule) - 1];
-    }
-
-    /**
-     * Decode the stored content JSON to a fields map. Missing/invalid content
-     * (e.g. a form with store_content off) yields an empty map.
+     * Decode the stored content JSON to a fields map. Invalid content yields an
+     * empty map.
      *
      * @return array<string,mixed>
      */

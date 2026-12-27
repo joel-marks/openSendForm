@@ -1,6 +1,7 @@
 <?php
 use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\icon;
+use function OpenSendForm\Admin\statusLabel;
 
 /**
  * @var string $status  Empty for "every submission", else the status scope.
@@ -17,7 +18,7 @@ $backUrl = $scoped ? '/admin/submissions?status=' . rawurlencode($status) : '/ad
     <?php if ($scoped): ?>
         all <strong><?= h((string) $count) ?></strong>
         submission<?= $count === 1 ? '' : 's' ?> with status
-        <strong><?= h($status) ?></strong>.
+        <strong><?= h(statusLabel($status)) ?></strong>.
     <?php else: ?>
         <strong>every</strong> submission - all
         <strong><?= h((string) $count) ?></strong> of them, across every form.
@@ -33,7 +34,7 @@ $backUrl = $scoped ? '/admin/submissions?status=' . rawurlencode($status) : '/ad
         <button type="submit" class="osf-danger">
             <?= icon('trash-2') ?>
             <?php if ($scoped): ?>
-                Permanently delete all <?= h($status) ?> submissions (<?= h((string) $count) ?>)
+                Permanently delete all submissions with status &quot;<?= h(statusLabel($status)) ?>&quot; (<?= h((string) $count) ?>)
             <?php else: ?>
                 Permanently delete all submissions (<?= h((string) $count) ?>)
             <?php endif; ?>

@@ -12,6 +12,7 @@ use OpenSendForm\Mail\DeliverabilityChecker;
 use OpenSendForm\Monitor\MonitorRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
+use OpenSendForm\Submission\DeliveryStates;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Version;
 
@@ -184,23 +185,17 @@ final class StatusReport
      */
     private function formDeliveryOutcomes(): array
     {
+        $states = new DeliveryStates($this->submissions, $this->forms);
         $rows = [];
         foreach ($this->forms->listForms() as $form) {
             if ((int) $form['is_active'] !== 1) {
                 continue;
             }
-            $id = (int) $form['id'];
-            $outcome = $this->submissions->latestRealDeliveryOutcomeForForm($id);
-            $at = $outcome === null
-                ? null
-                : ((string) ($outcome['last_attempt_at'] ?? '') !== ''
-                    ? (string) $outcome['last_attempt_at']
-                    : (string) ($outcome['created_at'] ?? ''));
-
+            $outcome = $states->of($form);
             $rows[] = [
                 'form_name' => (string) $form['name'],
-                'outcome'   => $outcome === null ? null : (string) $outcome['status'],
-                'at'        => $at,
+                'outcome'   => $outcome['status'] ?? null,
+                'at'        => $outcome['at'] ?? null,
             ];
         }
 

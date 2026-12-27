@@ -13,10 +13,8 @@ use OpenSendForm\Submit\SubmitOutcome;
  * Stage (i): store the submission.
  *
  * User fields (reserved _osf_* already removed) are serialised to JSON and
- * handed to the repository, which always persists them as the in-flight
- * delivery payload (metadata is always recorded too); the delivery service
- * clears content after a successful send unless the form's store_content
- * toggle is on. Status is 'received'; the delivery stage that follows may
+ * handed to the repository, which keeps them until the message is delivered
+ * or expires. The visitor's IP address and browser are not stored. Status is 'received'; the delivery stage that follows may
  * advance it. The new row's id is stashed on the context so that stage
  * knows what to send.
  *
@@ -53,9 +51,7 @@ final class StoreStage implements Stage
 
         $context->submissionId = $this->submissions->recordSubmission(
             (int) $form['id'],
-            $context->remoteIp,
             $context->matchedOrigin,
-            $context->userAgent,
             $contentJson,
             'received',
             $this->isSynthetic($context)

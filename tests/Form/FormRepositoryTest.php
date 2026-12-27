@@ -26,10 +26,10 @@ final class FormRepositoryTest extends TestCase
         $id = $repo->createForm('A', 'a@example.com', ['https://example.com'])['id'];
         self::assertNull($repo->findById($id)['contact_email']);
 
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, ' hi@example.com ', false);
+        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], 3, true, false, ' hi@example.com ', false);
         self::assertSame('hi@example.com', $repo->findById($id)['contact_email']);
 
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], false, 30, true, false, '', false);
+        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], 3, true, false, '', false);
         self::assertNull($repo->findById($id)['contact_email']);
     }
 
@@ -48,7 +48,7 @@ final class FormRepositoryTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Invalid contact email');
-        $this->repo()->createForm('A', 'a@example.com', ['https://example.com'], false, 30, true, false, $contact);
+        $this->repo()->createForm('A', 'a@example.com', ['https://example.com'], 3, true, false, $contact);
     }
 
     /** @return array<string, array{string}> */
@@ -73,8 +73,7 @@ final class FormRepositoryTest extends TestCase
         self::assertSame('Contact', $form['name']);
         self::assertSame('owner@example.com', $form['recipient_email']);
         self::assertSame(['https://example.com'], $form['allowed_origins']);
-        self::assertSame(0, $form['store_content']);
-        self::assertSame(30, $form['retention_days']);
+        self::assertSame(3, $form['retention_days']);
         self::assertSame(1, $form['is_active']);
         self::assertNotSame('', $form['created_at']);
         self::assertNotSame('', $form['updated_at']);
@@ -312,9 +311,9 @@ final class FormRepositoryTest extends TestCase
         $target = $forms->createForm('Target', 'target@example.com', ['https://target.example.com']);
         $other = $forms->createForm('Other', 'other@example.com', ['https://other.example.com']);
 
-        $subs->recordSubmission($target['id'], '203.0.113.7', null, null);
-        $subs->recordSubmission($target['id'], '203.0.113.7', null, null);
-        $subs->recordSubmission($other['id'], '203.0.113.7', null, null);
+        $subs->recordSubmission($target['id'], null);
+        $subs->recordSubmission($target['id'], null);
+        $subs->recordSubmission($other['id'], null);
 
         $deletedSubs = $subs->deleteAllForForm($target['id']);
         $deletedForm = $forms->deleteForm($target['id']);

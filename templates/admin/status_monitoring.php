@@ -67,8 +67,8 @@ use function OpenSendForm\Admin\h;
                     $outcome = $f['outcome'] === null ? null : (string) $f['outcome'];
                     [$oClass, $oLabel] = match ($outcome) {
                         'sent'   => ['osf-badge--ok', 'Delivered'],
-                        'failed' => ['osf-badge--warn', 'Failed (retrying)'],
-                        'dead'   => ['osf-badge--danger', 'Undeliverable'],
+                        'failed' => ['osf-badge--warn', 'Trying again'],
+                        'dead'   => ['osf-badge--danger', 'Not delivered'],
                         default  => ['osf-badge--muted', 'No real submissions yet'],
                     };
                     ?>

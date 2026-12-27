@@ -2,6 +2,7 @@
 use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\truncate;
 use function OpenSendForm\Admin\statusBadgeClass;
+use function OpenSendForm\Admin\statusLabel;
 use function OpenSendForm\Admin\statCardToneClass;
 use function OpenSendForm\Admin\icon;
 
@@ -11,6 +12,8 @@ use function OpenSendForm\Admin\icon;
  * @var int   $failedCount
  * @var int   $deadCount
  * @var bool  $totpEnabled
+ * @var list<array{name:string, waiting:int, first:?string, soon:bool, deleted:int}> $deliveryWarnings
+ * @var bool  $sendingOff
  * @var array<int, array{id:int, name:string, fault:string}> $turnstileFaults
  * @var array{version:string, installed:string, zip_url:?string, release_url:?string, security:bool}|null $updateNotice
  * @var array<int, array<string, mixed>> $recent
@@ -33,9 +36,9 @@ use function OpenSendForm\Admin\icon;
     <div class="osf-flash osf-flash--error" role="alert">
         <?= icon('alert-triangle') ?>
         <span><strong>The PHP "mbstring" extension is missing</strong>, so submissions
-        are saved but not emailed to you. Turn it on in your hosting control panel, or
-        ask your host to. The waiting submissions are then sent by the hourly retry
-        job, or at once with <strong>Retry all due now</strong> on the
+        are not emailed to you, and are deleted after the period set for the form (1 to
+        5 days). Turn it on in your hosting control panel, or ask your host to. The
+        waiting submissions are then sent by the hourly retry job, or at once with <strong>Retry all due now</strong> on the
         <a href="/admin/submissions">Submissions</a> page.</span>
     </div>
 <?php endif; ?>
@@ -58,6 +61,29 @@ use function OpenSendForm\Admin\icon;
         <code>bin/osf monitor:status</code>, for detail.</span>
     </div>
 <?php endif; ?>
+
+<?php foreach ($deliveryWarnings ?? [] as $form): ?>
+    <?php /* Not dismissible: messages are lost unless the owner acts. The same
+             warnings as the monitor's emails, which a broken mail server cannot send. */ ?>
+    <div class="osf-flash osf-flash--error" role="alert">
+        <?= icon('alert-triangle') ?>
+        <span>
+        <?php if ($form['waiting'] > 0): ?>
+            <strong><?= h((string) $form['waiting']) ?> message<?= $form['waiting'] === 1 ? '' : 's' ?>
+            from <?= h($form['name']) ?> <?= $form['waiting'] === 1 ? 'is' : 'are' ?> not delivered yet.</strong>
+            <?= $form['waiting'] === 1 ? 'It' : 'The first' ?> will be deleted at
+            <?= h((string) $form['first']) ?> UTC<?= $form['soon'] ? ', less than 24 hours from now,' : '' ?>
+            if it cannot be delivered before then. Check your <a href="/admin/email/settings">email settings</a>,
+            then use Retry on the <a href="/admin/submissions">Submissions</a> page.
+        <?php endif; ?>
+        <?php if ($form['deleted'] > 0): ?>
+            <strong><?= h((string) $form['deleted']) ?> message<?= $form['deleted'] === 1 ? '' : 's' ?>
+            from <?= h($form['name']) ?> could not be delivered and <?= $form['deleted'] === 1 ? 'was' : 'were' ?>
+            deleted</strong> in the last 7 days.
+        <?php endif; ?>
+        </span>
+    </div>
+<?php endforeach; ?>
 
 <?php foreach ($turnstileFaults ?? [] as $form): ?>
     <?php /* Not dismissible: a mistake in the set-up, not an outage. Submissions
@@ -124,13 +150,14 @@ use function OpenSendForm\Admin\icon;
 
 <?php if (($showMailNudge ?? false) === true): ?>
     <?php /* Second dismissible nudge, mirroring the 2FA one: email sending is
-             off, so submissions are saved but not delivered. Points at the
+             off, so submissions are not delivered. Points at the
              mail-setup wizard. Returns if sending is turned off again. */ ?>
     <div class="osf-flash osf-flash--info osf-nudge" role="note">
         <span>
             <?= icon('info') ?>
             <strong>Email sending is not set up yet.</strong>
-            Submissions are being saved but not emailed to you.
+            Messages are not emailed to you, and each is deleted after the
+            period set for its form (1 to 5 days).
             <a href="/admin/email/settings">Set up email now</a>.
         </span>
         <form method="post" action="/admin/nudge/mail/dismiss" class="osf-inline-form">
@@ -139,6 +166,16 @@ use function OpenSendForm\Admin\icon;
                 <?= icon('x') ?>
             </button>
         </form>
+    </div>
+<?php endif; ?>
+
+<?php if (($sendingOff ?? false) === true && ($showMailNudge ?? false) === false): ?>
+    <?php /* Not dismissible: with sending off every message is lost in the end. */ ?>
+    <div class="osf-flash osf-flash--info" role="note">
+        <?= icon('info') ?>
+        <span><strong>Email sending is off.</strong> Messages are not emailed to you, and
+        each is deleted after the period set for its form (1 to 5 days).
+        <a href="/admin/email/settings">Email settings</a></span>
     </div>
 <?php endif; ?>
 
@@ -174,17 +211,17 @@ use function OpenSendForm\Admin\icon;
     </a>
     <a href="/admin/submissions?status=failed" class="osf-stat <?= h(statCardToneClass($failedCount, true)) ?>">
         <div class="osf-stat-value"><?= h((string) $failedCount) ?></div>
-        <div class="osf-stat-label">Failed (retrying)</div>
+        <div class="osf-stat-label">Trying again</div>
     </a>
     <a href="/admin/submissions?status=dead" class="osf-stat <?= h(statCardToneClass($deadCount, true)) ?>">
         <div class="osf-stat-value"><?= h((string) $deadCount) ?></div>
-        <div class="osf-stat-label">Dead (gave up)</div>
+        <div class="osf-stat-label">Not delivered</div>
     </a>
 </section>
 
 <h2>Recent delivery problems</h2>
 <?php if ($recent === []): ?>
-    <p>No failed or dead submissions. 🎉</p>
+    <p>No delivery problems in the last 30 days. 🎉</p>
 <?php else: ?>
     <div class="osf-table-wrap">
         <table class="osf-table">
@@ -210,7 +247,7 @@ use function OpenSendForm\Admin\icon;
                         </a>
                     </td>
                     <td data-label="Created"><?= h((string) $row['created_at']) ?></td>
-                    <td data-label="Status"><span class="osf-badge <?= h(statusBadgeClass($status)) ?>"><?= h($status) ?></span></td>
+                    <td data-label="Status"><span class="osf-badge <?= h(statusBadgeClass($status)) ?>"><?= h(statusLabel($status)) ?></span></td>
                     <td data-label="Attempts"><?= h((string) $row['attempts']) ?></td>
                     <td data-label="Last error">
                         <?php if ($error === ''): ?>

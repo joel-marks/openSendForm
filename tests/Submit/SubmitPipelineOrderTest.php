@@ -45,7 +45,7 @@ final class SubmitPipelineOrderTest extends TestCase
         $pipeline = SubmitPipeline::create(
             $config,
             new FormRepository($db),
-            new RateLimiter($db, $clock),
+            new RateLimiter($db, $clock, 'test-secret'),
             new SubmitToken('s', $clock, 3, 3600),
             new FakeDnsChecker(),
             new SubmissionRepository($db)

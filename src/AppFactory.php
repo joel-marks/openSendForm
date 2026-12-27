@@ -20,12 +20,13 @@ use OpenSendForm\Auth\TotpVerifier;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Clock\SystemClock;
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Http\AfterResponse;
 use OpenSendForm\Http\ClientIpResolver;
 use OpenSendForm\Http\MaintenanceMiddleware;
 use OpenSendForm\Install\ConfigWriter;
-use OpenSendForm\Install\InstallerService;
 use OpenSendForm\Install\InstallRoutes;
 use OpenSendForm\Install\InstallStateMiddleware;
+use OpenSendForm\Install\InstallerService;
 use OpenSendForm\Install\Paths;
 use OpenSendForm\Install\PdoDbConnector;
 use OpenSendForm\Install\SystemProbe;
@@ -43,6 +44,7 @@ use OpenSendForm\Mail\SmtpSession;
 use OpenSendForm\Mail\SystemDnsResolver;
 use OpenSendForm\Monitor\CurlHttpClient;
 use OpenSendForm\Monitor\HttpClient;
+use OpenSendForm\Privacy\Sweep;
 use OpenSendForm\RateLimit\RateLimiter;
 use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Security\SubmitToken;
@@ -55,8 +57,8 @@ use OpenSendForm\Turnstile\TurnstileKeys;
 use OpenSendForm\Turnstile\TurnstileVerifierInterface;
 use OpenSendForm\Update\Maintenance;
 use OpenSendForm\Update\UpdateChecker;
-use OpenSendForm\Update\Upgrader;
 use OpenSendForm\Update\UpgradePreflight;
+use OpenSendForm\Update\Upgrader;
 use OpenSendForm\Validation\BoundedDnsChecker;
 use OpenSendForm\Validation\DnsChecker;
 use Psr\Http\Message\ResponseInterface;
@@ -153,6 +155,9 @@ final class AppFactory
         $upgrader ??= new Upgrader($installPaths, $config, $db, $clock, dirname(__DIR__));
 
         $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory, $updateHttp, $upgrader, $smtpSession ?? new PhpMailerSmtpSession());
+        $container->set(AfterResponse::class, new AfterResponse());
+        // Without real install paths (tests) no files are deleted.
+        $container->set(Sweep::class, new Sweep($db, $clock, $config, $gateInstall ? $installPaths->backupsDir() : null));
 
         SlimAppFactory::setContainer($container);
         $app = SlimAppFactory::create();
@@ -225,13 +230,13 @@ final class AppFactory
         $container->set(Clock::class, $clock);
         // Client-IP policy: REMOTE_ADDR by default; X-Forwarded-For only when a
         // trusted-proxy list is configured. Shared by the submit pipeline and
-        // the admin login limiter so a logged/rate-limited IP is derived once,
+        // the admin login limiter so a rate-limited IP is derived once,
         // the same way, everywhere.
         $container->set(ClientIpResolver::class, new ClientIpResolver($config->trustedProxies()));
 
-        $forms = new FormRepository($db);
-        $submissions = new SubmissionRepository($db);
-        $limiter = new RateLimiter($db, $clock);
+        $forms = new FormRepository($db, $clock);
+        $submissions = new SubmissionRepository($db, $clock);
+        $limiter = new RateLimiter($db, $clock, $config->appSecret());
         $tokens = new SubmitToken(
             $config->appSecret(),
             $clock,

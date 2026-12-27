@@ -27,7 +27,7 @@ final class RateLimiterTest extends TestCase
 
     private function limiter(): RateLimiter
     {
-        return new RateLimiter($this->db, $this->clock);
+        return new RateLimiter($this->db, $this->clock, 'test-secret');
     }
 
     public function testAllowsUpToLimitThenBlocksWithinWindow(): void
@@ -108,7 +108,8 @@ final class RateLimiterTest extends TestCase
                 public function prepare(string $query, array $options = []): PDOStatement|false
                 {
                     if (str_starts_with($query, 'INSERT INTO rate_counters') && $this->raced++ === 0) {
-                        $this->exec("INSERT INTO rate_counters VALUES ('ip:x', 1699999980, 1)");
+                        $bucket = '60:' . hash_hmac('sha256', "rate limit bucket\nip:x", 'test-secret');
+                        $this->exec("INSERT INTO rate_counters VALUES ('{$bucket}', 1699999980, 1)");
                     }
 
                     return parent::prepare($query, $options);

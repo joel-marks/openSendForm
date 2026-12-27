@@ -16,6 +16,11 @@ use PDOException;
  * reports whether the caller is still within its limit. Buckets are free
  * strings (e.g. 'ip:203.0.113.7', 'form:osf_ab...').
  *
+ * A bucket is stored as '<window seconds>:<hash>', never as given: it often holds
+ * an IP or email address. The hash is keyed with the server's own secret, so the
+ * address cannot be found by trying them all. The width in front tells the sweep
+ * when the row may go (see deleteExpired()).
+ *
  * Portability: the increment is a read-then-write rather than a dialect
  * -specific UPSERT so the same code runs on sqlite and mysql. Under
  * concurrency this can under-count slightly; that is an acceptable trade
@@ -26,7 +31,10 @@ final class RateLimiter
     private Database $db;
     private Clock $clock;
 
-    public function __construct(Database $db, Clock $clock)
+    /**
+     * @param string $secret A secret of this server (APP_SECRET).
+     */
+    public function __construct(Database $db, Clock $clock, private string $secret)
     {
         $this->db = $db;
         $this->clock = $clock;
@@ -44,6 +52,7 @@ final class RateLimiter
      */
     public function hit(string $bucket, int $limit, int $windowSeconds): bool
     {
+        $bucket = $windowSeconds . ':' . hash_hmac('sha256', "rate limit bucket\n" . $bucket, $this->secret);
         $now = $this->clock->now();
         $windowStart = $now - ($now % $windowSeconds);
 
@@ -79,6 +88,22 @@ final class RateLimiter
         }
 
         return $count <= $limit;
+    }
+
+    /**
+     * Delete every row whose window has passed. Also covers Security\MonitorStamp,
+     * whose rows are named the same way, and rows of older versions, whose names do
+     * not start with a number and count as passed.
+     *
+     * @return int Rows deleted.
+     */
+    public static function deleteExpired(Database $db, int $now): int
+    {
+        // The subtraction makes a number of the parameter, which PDO binds as text.
+        return $db->execute(
+            "DELETE FROM rate_counters WHERE window_start <= :now - (substr(bucket, 1, instr(bucket, ':') - 1) + 0)",
+            ['now' => $now]
+        )->rowCount();
     }
 
     /** @return int Rows changed: 0 when the row does not exist. */

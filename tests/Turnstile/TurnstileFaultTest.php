@@ -379,7 +379,7 @@ final class TurnstileFaultTest extends TestCase
             'name'              => 'Contact',
             'recipient'         => 'owner@example.com',
             'origins'           => 'https://example.com',
-            'retention_days'    => '30',
+            'retention_days'    => '4',
             'is_active'         => '1',
             'turnstile_sitekey' => '0xSITE',
             'turnstile_secret'  => '',

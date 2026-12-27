@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace OpenSendForm\Form;
 
 use InvalidArgumentException;
+use OpenSendForm\Clock\Clock;
 use OpenSendForm\Http\OriginMatcher;
 use OpenSendForm\Storage\Database;
+use OpenSendForm\Submission\SubmissionRepository;
 
 /**
  * Data-access layer for forms.
@@ -19,14 +21,18 @@ final class FormRepository
 {
     private Database $db;
 
-    public function __construct(Database $db)
+    public function __construct(Database $db, private ?Clock $clock = null)
     {
         $this->db = $db;
     }
 
-    /** Bounds for retention_days (inclusive). */
-    private const RETENTION_MIN = 1;
-    private const RETENTION_MAX = 3650;
+    /**
+     * How many days an undelivered message is kept (the retention_days column): the
+     * bounds, inclusive, and what a new form gets.
+     */
+    public const KEEP_DAYS_MIN = 1;
+    public const KEEP_DAYS_MAX = 5;
+    public const KEEP_DAYS_DEFAULT = 3;
 
     /**
      * Create a form, generating its public key.
@@ -36,14 +42,13 @@ final class FormRepository
      * @return array<string, mixed> The created form (hydrated).
      *
      * @throws InvalidArgumentException on a bad recipient or contact email, origin or
-     *         retention value, or when no origins are supplied.
+     *         period, or when no origins are supplied.
      */
     public function createForm(
         string $name,
         string $recipientEmail,
         array $allowedOrigins,
-        bool $storeContent = false,
-        int $retentionDays = 30,
+        int $keepDays = self::KEEP_DAYS_DEFAULT,
         bool $isActive = true,
         bool $allowNojs = false,
         ?string $contactEmail = null,
@@ -52,7 +57,7 @@ final class FormRepository
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
-        $retentionDays = $this->normaliseRetentionDays($retentionDays);
+        self::checkKeepDays($keepDays);
         $contactEmail = $this->normaliseContact($contactEmail);
 
         $key = FormKey::generate();
@@ -61,17 +66,16 @@ final class FormRepository
         $this->db->execute(
             'INSERT INTO forms
                 (form_key, name, recipient_email, allowed_origins,
-                 store_content, retention_days, is_active, allow_nojs, contact_email, confetti, created_at, updated_at)
+                 retention_days, is_active, allow_nojs, contact_email, confetti, created_at, updated_at)
              VALUES
                 (:form_key, :name, :recipient_email, :allowed_origins,
-                 :store_content, :retention_days, :is_active, :allow_nojs, :contact_email, :confetti, :created_at, :updated_at)',
+                 :retention_days, :is_active, :allow_nojs, :contact_email, :confetti, :created_at, :updated_at)',
             [
                 'form_key'        => $key,
                 'name'            => $name,
                 'recipient_email' => $recipientEmail,
                 'allowed_origins' => json_encode($origins, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
-                'store_content'   => $storeContent ? 1 : 0,
-                'retention_days'  => $retentionDays,
+                'retention_days'  => $keepDays,
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
                 'contact_email'   => $contactEmail,
@@ -96,20 +100,20 @@ final class FormRepository
      * Update a form's editable fields (everything but its key and Turnstile
      * pair, which has its own both-or-neither setter). Reuses the same
      * normalisation/validation as createForm so controllers never duplicate it.
+     * A changed period also moves the expiry of messages that still wait.
      *
      * @param array<int, string> $allowedOrigins
      * @return bool True if a row was updated.
      *
      * @throws InvalidArgumentException on a bad recipient or contact email, origin or
-     *         retention value, or when no origins are supplied.
+     *         period, or when no origins are supplied.
      */
     public function updateForm(
         int $id,
         string $name,
         string $recipientEmail,
         array $allowedOrigins,
-        bool $storeContent,
-        int $retentionDays,
+        int $keepDays,
         bool $isActive,
         bool $allowNojs,
         ?string $contactEmail,
@@ -118,15 +122,15 @@ final class FormRepository
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
-        $retentionDays = $this->normaliseRetentionDays($retentionDays);
+        self::checkKeepDays($keepDays);
         $contactEmail = $this->normaliseContact($contactEmail);
 
+        $before = $this->findById($id);
         $statement = $this->db->execute(
             'UPDATE forms
                 SET name = :name,
                     recipient_email = :recipient_email,
                     allowed_origins = :allowed_origins,
-                    store_content = :store_content,
                     retention_days = :retention_days,
                     is_active = :is_active,
                     allow_nojs = :allow_nojs,
@@ -138,8 +142,7 @@ final class FormRepository
                 'name'            => $name,
                 'recipient_email' => $recipientEmail,
                 'allowed_origins' => json_encode($origins, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
-                'store_content'   => $storeContent ? 1 : 0,
-                'retention_days'  => $retentionDays,
+                'retention_days'  => $keepDays,
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
                 'contact_email'   => $contactEmail,
@@ -149,7 +152,71 @@ final class FormRepository
             ]
         );
 
+        if ($before !== null) {
+            $this->submissions()->movePeriod($id, $keepDays - $before['retention_days']);
+        }
+
         return $statement->rowCount() > 0;
+    }
+
+    /**
+     * Change only how many days undelivered messages are kept.
+     *
+     * @return bool False when there is no such form.
+     *
+     * @throws InvalidArgumentException if the period is outside the allowed range.
+     */
+    public function setKeepDays(int $id, int $keepDays): bool
+    {
+        self::checkKeepDays($keepDays);
+        $form = $this->findById($id);
+        if ($form === null) {
+            return false;
+        }
+        $this->db->execute(
+            'UPDATE forms SET retention_days = :days, updated_at = :now WHERE id = :id',
+            ['days' => $keepDays, 'now' => self::now(), 'id' => $id]
+        );
+        $this->submissions()->movePeriod($id, $keepDays - $form['retention_days']);
+
+        return true;
+    }
+
+    /**
+     * Remember the newest delivery of a form (see Submission\DeliveryStates).
+     *
+     * @param array{status: string, created_at: string, at: string} $delivery
+     */
+    public function setLastDelivery(int $id, array $delivery): void
+    {
+        $this->setJson('last_delivery', $id, $delivery);
+    }
+
+    /**
+     * Remember which alerts were sent about a form (see Monitor\MonitorService).
+     *
+     * @param array<string, bool|string> $alerts
+     */
+    public function setDeliveryAlerts(int $id, array $alerts): void
+    {
+        $this->setJson('delivery_alerts', $id, $alerts);
+    }
+
+    /**
+     * @param 'last_delivery'|'delivery_alerts' $column
+     * @param array<string, mixed>              $value
+     */
+    private function setJson(string $column, int $id, array $value): void
+    {
+        $this->db->execute(
+            "UPDATE forms SET {$column} = :value WHERE id = :id",
+            ['value' => json_encode($value, JSON_THROW_ON_ERROR), 'id' => $id]
+        );
+    }
+
+    private function submissions(): SubmissionRepository
+    {
+        return new SubmissionRepository($this->db, $this->clock);
     }
 
     /**
@@ -355,19 +422,17 @@ final class FormRepository
     }
 
     /**
-     * @throws InvalidArgumentException if retention is outside the allowed range.
+     * @throws InvalidArgumentException if the period is outside the allowed range.
      */
-    private function normaliseRetentionDays(int $retentionDays): int
+    private static function checkKeepDays(int $keepDays): void
     {
-        if ($retentionDays < self::RETENTION_MIN || $retentionDays > self::RETENTION_MAX) {
+        if ($keepDays < self::KEEP_DAYS_MIN || $keepDays > self::KEEP_DAYS_MAX) {
             throw new InvalidArgumentException(sprintf(
-                'Retention must be between %d and %d days.',
-                self::RETENTION_MIN,
-                self::RETENTION_MAX
+                'Undelivered messages can be kept for %d to %d days. Enter a whole number.',
+                self::KEEP_DAYS_MIN,
+                self::KEEP_DAYS_MAX
             ));
         }
-
-        return $retentionDays;
     }
 
     /**
@@ -459,6 +524,8 @@ final class FormRepository
             : [];
 
         $copied = json_decode((string) ($row['embed_copied'] ?? ''), true);
+        $lastDelivery = json_decode((string) ($row['last_delivery'] ?? ''), true);
+        $alerts = json_decode((string) ($row['delivery_alerts'] ?? ''), true);
 
         return [
             'id'              => (int) $row['id'],
@@ -466,7 +533,6 @@ final class FormRepository
             'name'            => (string) $row['name'],
             'recipient_email' => (string) $row['recipient_email'],
             'allowed_origins' => $origins,
-            'store_content'   => (int) $row['store_content'],
             'retention_days'  => (int) $row['retention_days'],
             'is_active'       => (int) $row['is_active'],
             'allow_nojs'      => (int) $row['allow_nojs'],
@@ -476,6 +542,9 @@ final class FormRepository
             'confetti'        => (int) ($row['confetti'] ?? 0),
             'embed_copied'    => is_array($copied) ? $copied : null,
             'embed_notice'    => (int) ($row['embed_notice'] ?? 0),
+            // And for these two and migration 015.
+            'last_delivery'   => is_array($lastDelivery) ? $lastDelivery : null,
+            'delivery_alerts' => is_array($alerts) ? $alerts : null,
             'turnstile_sitekey' => isset($row['turnstile_sitekey']) && $row['turnstile_sitekey'] !== null
                 ? (string) $row['turnstile_sitekey'] : null,
             'turnstile_secret'  => isset($row['turnstile_secret']) && $row['turnstile_secret'] !== null

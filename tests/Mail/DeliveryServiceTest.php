@@ -8,6 +8,7 @@ use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Mail\DeliveryService;
 use OpenSendForm\Mail\MessageBuilder;
+use OpenSendForm\Mail\RetrySchedule;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use OpenSendForm\Submission\SubmissionRepository;
@@ -17,8 +18,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Behavioural coverage of the delivery service: the success path, the
- * failure/backoff scheduling, escalation to 'dead' at the attempt ceiling,
- * and the retry sweep selecting only due items. A fixed clock makes every
+ * failure/backoff scheduling until the message expires, and the retry sweep selecting only due items. A fixed clock makes every
  * scheduled timestamp exact; the fake mailer means no real SMTP is touched.
  */
 final class DeliveryServiceTest extends TestCase
@@ -40,12 +40,10 @@ final class DeliveryServiceTest extends TestCase
 
         $this->clock = new FixedClock(self::T0);
         $this->mailer = new FakeMailer();
-        $this->forms = new FormRepository($this->db);
-        $this->submissions = new SubmissionRepository($this->db);
+        $this->forms = new FormRepository($this->db, $this->clock);
+        $this->submissions = new SubmissionRepository($this->db, $this->clock);
 
         $this->form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        // Store content so the built body carries the submitted fields.
-        $this->db->execute('UPDATE forms SET store_content = 1 WHERE id = :id', ['id' => $this->form['id']]);
     }
 
     public function testSuccessMarksSentAndSendsExpectedMessage(): void
@@ -89,49 +87,109 @@ final class DeliveryServiceTest extends TestCase
         self::assertSame(gmdate('Y-m-d H:i:s', self::T0 + 60), $row['next_attempt_at']);
     }
 
-    public function testBackoffAdvancesThenEscalatesToDeadAtMaxAttempts(): void
+    /**
+     * Try whenever an attempt is due, on a mail server that never works.
+     *
+     * @dataProvider periods
+     *
+     * @param list<int> $early The first attempts, in minutes after the submission.
+     */
+    public function testAMessageIsTriedUntilItExpires(int $days, array $early): void
     {
-        $this->mailer->alwaysFail();
-        $service = $this->service();
+        $this->mailer->alwaysFail('smtp down');
+        $this->forms->setKeepDays((int) $this->form['id'], $days);
         $id = $this->storeSubmission(['name' => 'Ada']);
+        // MAIL_MAX_ATTEMPTS of an older version's config file means nothing any more.
+        $service = $this->service(Config::fromEnvironment(['MAIL_MAX_ATTEMPTS' => '2']));
 
-        // Attempt 1 -> failed, wait 1 minute.
-        self::assertSame(DeliveryService::RESULT_FAILED, $service->attemptDelivery($id));
-        self::assertSame(gmdate('Y-m-d H:i:s', self::T0 + 60), $this->submissions->findById($id)['next_attempt_at']);
+        $at = [];
+        while (true) {
+            self::assertSame(DeliveryService::RESULT_FAILED, $service->attemptDelivery($id));
+            $at[] = ($this->clock->now() - self::T0) / 60;
+            self::assertSame('{"name":"Ada"}', $this->content($id), 'kept for the next attempt');
+            $next = $this->submissions->findById($id)['next_attempt_at'];
+            if ($next === null) {
+                break;
+            }
+            $this->clock->set((int) strtotime($next . ' UTC') - 1);
+            self::assertSame(0, $service->retryDue()['attempted']);
+            $this->clock->advance(1);
+        }
 
-        // Attempt 2 -> failed, wait 5 minutes (second backoff value).
-        self::assertSame(DeliveryService::RESULT_FAILED, $service->attemptDelivery($id));
-        $row = $this->submissions->findById($id);
-        self::assertSame(2, (int) $row['attempts']);
-        self::assertSame(gmdate('Y-m-d H:i:s', self::T0 + 300), $row['next_attempt_at']);
+        $end = $days * 1440;
+        self::assertSame($early, array_slice($at, 0, 5)); // 1, 5, 30 and 120 minutes apart
+        self::assertSame($end - 120, end($at), 'a last attempt shortly before it expires');
+        $gaps = [];
+        for ($i = 5; $i < count($at); $i++) {
+            $gaps[] = $at[$i] - $at[$i - 1];
+        }
+        self::assertLessThanOrEqual(360, array_pop($gaps));
+        self::assertSame(array_fill(0, count($gaps), 360), $gaps, 'every 6 hours');
 
-        // Attempt 3 reaches MAIL_MAX_ATTEMPTS (3) -> dead, no next attempt.
+        // Nothing is due after that, and an attempt by hand after the expiry sends
+        // nothing: it deletes the message.
+        $this->clock->set(self::T0 + $end * 60 - 1);
+        self::assertSame(0, $service->retryDue()['attempted']);
+        self::assertNotNull($this->content($id));
+        $this->clock->advance(1);
+        self::assertSame(0, $service->retryDue()['attempted']);
         self::assertSame(DeliveryService::RESULT_DEAD, $service->attemptDelivery($id));
+        self::assertSame(count($at), $this->mailer->callCount());
+        self::assertNull($this->content($id));
         $row = $this->submissions->findById($id);
-        self::assertSame('dead', $row['status']);
-        self::assertSame(3, (int) $row['attempts']);
-        self::assertNull($row['next_attempt_at']);
+        self::assertSame(['dead', 'smtp down', null], [$row['status'], $row['last_error'], $row['next_attempt_at']]);
     }
 
-    public function testBackoffReusesLastValueBeyondListLength(): void
+    /** @return array<string, array{int, list<int>}> */
+    public static function periods(): array
     {
-        $this->mailer->alwaysFail();
-        // Long ceiling, short list: the last backoff value (5) must repeat.
-        $config = Config::fromEnvironment([
-            'MAIL_MAX_ATTEMPTS'          => '6',
-            'MAIL_RETRY_BACKOFF_MINUTES' => '1,5',
-        ]);
-        $service = $this->service($config);
+        return array_map(static fn (int $days): array => [$days, [0, 1, 6, 36, 156]], ['1 day' => 1, '3 days' => 3, '5 days' => 5]);
+    }
+
+    public function testTheConfiguredWaitsComeFirst(): void
+    {
+        self::assertSame(self::T0 + 7 * 60, RetrySchedule::next(1, self::T0, self::T0 + 86400, [7]));
+        self::assertSame(self::T0 + 6 * 3600, RetrySchedule::next(2, self::T0, self::T0 + 86400, [7]));
+    }
+
+    public function testRetryByHandAfterTheLastAttemptPlansNoMore(): void
+    {
+        $expires = self::T0 + 3600;
+        self::assertNull(RetrySchedule::next(9, self::T0, $expires, [1]));
+        self::assertSame($expires - 600, RetrySchedule::next(1, $expires - 660, $expires, [1]));
+    }
+
+    public function testStoredErrorsNameOnlyTheRecipientAndTheServiceAddress(): void
+    {
+        $this->mailer->alwaysFail(
+            '550 <ada@visitor.example>, "ada l"@visitor.example and ada%40visitor.example rejected by noreply@localhost for OWNER@example.com.'
+        );
+        $id = $this->storeSubmission(['email' => 'ada@visitor.example']);
+        $this->service()->attemptDelivery($id);
+
+        $error = $this->submissions->findById($id)['last_error'];
+        self::assertStringNotContainsString('visitor.example', $error);
+        self::assertStringContainsString('rejected by noreply@localhost for OWNER@example.com.', $error);
+    }
+
+    public function testTheMonitorsOwnMessageIsTriedOnceOnly(): void
+    {
+        $this->mailer->alwaysFail('smtp down');
+        $id = $this->submissions->recordSubmission((int) $this->form['id'], null, '{"message":"probe"}', 'received', true);
+
+        self::assertSame(DeliveryService::RESULT_DEAD, $this->service()->attemptDelivery($id));
+        self::assertNull($this->content($id));
+        $this->clock->advance(7200);
+        self::assertSame(0, $this->service()->retryDue()['attempted']);
+    }
+
+    public function testAMessageThatIsGoneIsNeverSentEmpty(): void
+    {
         $id = $this->storeSubmission(['name' => 'Ada']);
+        $this->service()->attemptDelivery($id);
 
-        $service->attemptDelivery($id); // attempt 1 -> +1 min
-        $service->attemptDelivery($id); // attempt 2 -> +5 min
-        $service->attemptDelivery($id); // attempt 3 -> +5 min (reused)
-        $row = $this->submissions->findById($id);
-
-        self::assertSame(3, (int) $row['attempts']);
-        self::assertSame('failed', $row['status']);
-        self::assertSame(gmdate('Y-m-d H:i:s', self::T0 + 300), $row['next_attempt_at']);
+        self::assertSame(DeliveryService::RESULT_SKIPPED, $this->service()->attemptDelivery($id));
+        self::assertSame(1, $this->mailer->callCount());
     }
 
     public function testRetryDueReattemptsOnlyDueItems(): void
@@ -145,7 +203,7 @@ final class DeliveryServiceTest extends TestCase
         $this->submissions->markFailed($due, 1, 'err', gmdate('Y-m-d H:i:s', self::T0), '2000-01-01 00:00:00');
         $this->submissions->markFailed($notYet, 1, 'err', gmdate('Y-m-d H:i:s', self::T0), '2999-01-01 00:00:00');
 
-        $summary = $service->retryDue('2025-01-01 00:00:00');
+        $summary = $service->retryDue();
 
         self::assertSame(1, $summary['attempted']);
         self::assertSame(1, $summary[DeliveryService::RESULT_SENT]);
@@ -196,7 +254,6 @@ final class DeliveryServiceTest extends TestCase
         // skip it untouched — no attempt burned, no backoff started.
         $config = Config::fromEnvironment([
             'MAIL_ENABLED'               => '0',
-            'MAIL_MAX_ATTEMPTS'          => '3',
             'MAIL_RETRY_BACKOFF_MINUTES' => '1,5,30',
         ]);
         $service = $this->service($config);
@@ -222,58 +279,12 @@ final class DeliveryServiceTest extends TestCase
         self::assertSame(0, $this->mailer->callCount());
     }
 
-    public function testSentWithStoreContentOffNullsContent(): void
+    public function testTheMessageIsDeletedAtOnceOnSuccess(): void
     {
-        $this->setStoreContent(false);
         $id = $this->storeSubmission(['name' => 'Ada']);
 
         self::assertSame(DeliveryService::RESULT_SENT, $this->service()->attemptDelivery($id));
-
-        $row = $this->submissions->findById($id);
-        self::assertSame('sent', $row['status']);
-        self::assertNull($row['content']);
-    }
-
-    public function testSentWithStoreContentOnRetainsContent(): void
-    {
-        $this->setStoreContent(true);
-        $id = $this->storeSubmission(['name' => 'Ada']);
-
-        self::assertSame(DeliveryService::RESULT_SENT, $this->service()->attemptDelivery($id));
-
-        $row = $this->submissions->findById($id);
-        self::assertSame('sent', $row['status']);
-        self::assertSame('{"name":"Ada"}', $row['content']);
-    }
-
-    public function testFailedSubmissionRetainsContentForRetry(): void
-    {
-        $this->setStoreContent(false);
-        $this->mailer->alwaysFail('smtp down');
-        $id = $this->storeSubmission(['name' => 'Ada']);
-
-        self::assertSame(DeliveryService::RESULT_FAILED, $this->service()->attemptDelivery($id));
-
-        $row = $this->submissions->findById($id);
-        self::assertSame('failed', $row['status']);
-        self::assertSame('{"name":"Ada"}', $row['content']);
-    }
-
-    public function testDeadSubmissionRetainsContent(): void
-    {
-        $this->setStoreContent(false);
-        $this->mailer->alwaysFail('smtp down');
-        $config = Config::fromEnvironment([
-            'MAIL_MAX_ATTEMPTS'          => '1',
-            'MAIL_RETRY_BACKOFF_MINUTES' => '1',
-        ]);
-        $id = $this->storeSubmission(['name' => 'Ada']);
-
-        self::assertSame(DeliveryService::RESULT_DEAD, $this->service($config)->attemptDelivery($id));
-
-        $row = $this->submissions->findById($id);
-        self::assertSame('dead', $row['status']);
-        self::assertSame('{"name":"Ada"}', $row['content']);
+        self::assertNull($this->content($id));
     }
 
     // --- Helpers ----------------------------------------------------------
@@ -281,7 +292,6 @@ final class DeliveryServiceTest extends TestCase
     private function service(?Config $config = null): DeliveryService
     {
         $config ??= Config::fromEnvironment([
-            'MAIL_MAX_ATTEMPTS'          => '3',
             'MAIL_RETRY_BACKOFF_MINUTES' => '1,5,30',
         ]);
 
@@ -295,12 +305,10 @@ final class DeliveryServiceTest extends TestCase
         );
     }
 
-    private function setStoreContent(bool $on): void
+    /** The stored message, read from the database itself. */
+    private function content(int $id): ?string
     {
-        $this->db->execute(
-            'UPDATE forms SET store_content = :value WHERE id = :id',
-            ['value' => $on ? 1 : 0, 'id' => $this->form['id']]
-        );
+        return $this->db->fetchOne('SELECT content FROM submissions WHERE id = :id', ['id' => $id])['content'];
     }
 
     /**
@@ -310,9 +318,7 @@ final class DeliveryServiceTest extends TestCase
     {
         return $this->submissions->recordSubmission(
             (int) $this->form['id'],
-            '203.0.113.7',
             'https://example.com',
-            'PHPUnit',
             (string) json_encode($fields),
             'received'
         );

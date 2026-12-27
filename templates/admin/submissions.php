@@ -3,15 +3,14 @@ use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\icon;
 use function OpenSendForm\Admin\truncate;
 use function OpenSendForm\Admin\statusBadgeClass;
+use function OpenSendForm\Admin\statusLabel;
 
 /**
  * Submissions table — METADATA ONLY, never the submitted content.
  *
- * WHY no content is shown: a submission's content is the in-flight delivery
- * payload (see SubmissionRepository), retained only so a failed send can be
- * retried, and — for privacy — cleared on successful delivery unless the form
- * opts to keep it. The admin surface deliberately exposes delivery metadata
- * (status, attempts, last error) and never renders the fields a visitor typed.
+ * WHY no content is shown: openSendForm passes messages on. A message is stored only
+ * until it is delivered or its period is over (see SubmissionRepository), and the
+ * admin surface exposes delivery metadata only (status, attempts, last error).
  *
  * @var array<int, array<string, mixed>> $rows
  * @var array<int, array<string, mixed>> $forms
@@ -51,11 +50,11 @@ $returnQuery = $returnParams === [] ? '' : '?' . http_build_query($returnParams)
                 <select name="status" aria-label="Filter by status">
                     <option value="">All statuses</option>
                     <?php foreach ($statuses as $s): ?>
-                        <option value="<?= h($s) ?>" <?= $status === $s ? 'selected' : '' ?>><?= h($s) ?></option>
+                        <option value="<?= h($s) ?>" <?= $status === $s ? 'selected' : '' ?>><?= h(statusLabel($s)) ?></option>
                     <?php endforeach; ?>
                     <?php /* Synthetic monitor probes are hidden from every other
                              view; this option is the only way to see them. */ ?>
-                    <option value="synthetic" <?= ($syntheticView ?? false) ? 'selected' : '' ?>>synthetic (monitor)</option>
+                    <option value="synthetic" <?= ($syntheticView ?? false) ? 'selected' : '' ?>>Test messages (monitor)</option>
                 </select>
             </div>
             <div class="osf-field">
@@ -86,7 +85,7 @@ $returnQuery = $returnParams === [] ? '' : '?' . http_build_query($returnParams)
         // filter). Disabled when there is nothing in scope to delete — no
         // dead-end confirm page for zero rows.
         $deleteAllLabel = $status !== ''
-            ? 'Delete all ' . h($status) . ' submissions (' . h((string) $deleteAllCount) . ')'
+            ? 'Delete all submissions with status &quot;' . h(statusLabel($status)) . '&quot; (' . h((string) $deleteAllCount) . ')'
             : 'Delete all submissions (' . h((string) $deleteAllCount) . ')';
         $deleteAllUrl = '/admin/submissions/delete-all'
             . ($status !== '' ? '?status=' . rawurlencode($status) : '');
@@ -100,6 +99,10 @@ $returnQuery = $returnParams === [] ? '' : '?' . http_build_query($returnParams)
 </div>
 
 <p><small><?= h((string) $total) ?> submission(s) match.</small></p>
+
+<p>openSendForm deletes a message as soon as it is delivered. A message that cannot
+    be delivered is deleted after the period set for its form. This list only shows
+    what happened to each message, for 30 days. Times are in UTC.</p>
 
 <?php if ($rows === []): ?>
     <p>No submissions match this filter.</p>
@@ -121,14 +124,21 @@ $returnQuery = $returnParams === [] ? '' : '?' . http_build_query($returnParams)
             <?php foreach ($rows as $row): ?>
                 <?php
                 $rstatus = (string) $row['status'];
-                $retryable = $rstatus === 'failed' || $rstatus === 'dead' || $rstatus === 'received';
+                // Without a message there is nothing to send.
+                $waiting = (int) $row['has_content'] === 1 && in_array($rstatus, ['received', 'failed'], true);
                 $error = (string) ($row['last_error'] ?? '');
                 ?>
                 <tr>
                     <td data-label="ID"><?= h((string) $row['id']) ?></td>
                     <td data-label="Form"><?= h((string) ($row['form_name'] ?? ('#' . $row['form_id']))) ?></td>
                     <td data-label="Created"><?= h((string) $row['created_at']) ?></td>
-                    <td data-label="Status"><span class="osf-badge <?= h(statusBadgeClass($rstatus)) ?>"><?= h($rstatus) ?></span></td>
+                    <td data-label="Status"><span class="osf-badge <?= h(statusBadgeClass($rstatus)) ?>"><?= h(statusLabel($rstatus)) ?></span>
+                        <?php if ($waiting && $row['expires_at'] !== null): ?>
+                            <br><small>The message will be deleted at <?= h((string) $row['expires_at']) ?>
+                                if it is not delivered before then</small>
+                        <?php elseif ($rstatus === 'dead'): ?>
+                            <br><small>The message has been deleted</small>
+                        <?php endif; ?></td>
                     <td data-label="Attempts"><?= h((string) $row['attempts']) ?></td>
                     <td data-label="Last error">
                         <?php if ($error === ''): ?>
@@ -144,7 +154,7 @@ $returnQuery = $returnParams === [] ? '' : '?' . http_build_query($returnParams)
                     </td>
                     <td data-label="Actions">
                         <div class="osf-actions">
-                            <?php if ($retryable): ?>
+                            <?php if ($waiting): ?>
                                 <form class="osf-inline-form" method="post"
                                       action="/admin/submissions/<?= h((string) $row['id']) ?>/retry">
                                     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">

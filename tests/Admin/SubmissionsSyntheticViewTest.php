@@ -39,8 +39,8 @@ final class SubmissionsSyntheticViewTest extends TestCase
 
         $form = (new FormRepository($this->db))->createForm('Contact', 'owner@example.com', ['https://example.com']);
         $submissions = new SubmissionRepository($this->db);
-        $this->realId = $submissions->recordSubmission((int) $form['id'], '127.0.0.1', null, null, '{}', 'sent', false);
-        $this->syntheticId = $submissions->recordSubmission((int) $form['id'], '127.0.0.1', null, null, '{}', 'sent', true);
+        $this->realId = $submissions->recordSubmission((int) $form['id'], null, '{}', 'sent', false);
+        $this->syntheticId = $submissions->recordSubmission((int) $form['id'], null, '{}', 'sent', true);
     }
 
     public function testDefaultListHidesSyntheticProbes(): void

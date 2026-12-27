@@ -15,6 +15,7 @@ use PDOStatement;
  * - Only exposes prepared-statement execution; callers never build SQL
  *   with interpolated values.
  * - Supports sqlite and mysql DSNs.
+ * - On sqlite, deleted data is overwritten (secure_delete).
  * - Can put off connecting until the first query (see lazy()).
  */
 final class Database
@@ -34,6 +35,10 @@ final class Database
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            // Overwrite what is deleted, so that it cannot be read from the file later.
+            $pdo->exec('PRAGMA secure_delete = ON');
+        }
 
         return $pdo;
     }

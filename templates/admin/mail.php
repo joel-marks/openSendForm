@@ -74,9 +74,9 @@ use function OpenSendForm\Admin\icon;
                 <span>Send emails for new submissions</span>
             </label>
             <small>On, passing submissions are emailed to the form’s recipient.
-                Off is <strong>storage-only mode</strong>: submissions are still
-                saved, they just aren’t emailed - useful while testing or before
-                launch.</small>
+                Off, they are not emailed, and each message is deleted after the
+                period set for its form (1 to 5 days). Turn it on before your
+                forms go live.</small>
         </div>
 
         <div class="osf-actions">

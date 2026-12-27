@@ -10,6 +10,7 @@ use function OpenSendForm\Admin\icon;
  * @var array<string, string> $labels
  * @var string|null           $nextStep
  * @var string|null           $rollbackVersion
+ * @var bool                  $rollbackExpired
  * @var string                $csrf
  */
 $status = (string) $state['status'];
@@ -105,7 +106,7 @@ $tones = ['pending' => 'muted', 'running' => 'info', 'done' => 'ok', 'failed' =>
         <a href="/admin/status/environment" role="button">Go to Status</a>
         <?php if ($status === 'failed'): ?>
             <a href="/admin/status/upgrade" role="button" class="secondary">Try again</a>
-        <?php elseif ($rollbackVersion !== null): ?>
+        <?php elseif ($rollbackVersion !== null && !$rollbackExpired): ?>
             <a href="/admin/status/upgrade/rollback" role="button" class="secondary">Roll back to <?= h($rollbackVersion) ?></a>
         <?php endif; ?>
     </div>

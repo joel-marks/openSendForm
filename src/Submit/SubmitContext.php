@@ -113,8 +113,8 @@ final class SubmitContext
      */
     public ?int $submissionId = null;
 
+    /** For the rate limits and Turnstile only; never stored or logged. */
     public string $remoteIp = '';
-    public ?string $userAgent = null;
     public ?string $originHeader = null;
     public ?string $refererHeader = null;
 
@@ -144,9 +144,6 @@ final class SubmitContext
             (string) ($server['REMOTE_ADDR'] ?? ''),
             $forwardedFor === '' ? null : $forwardedFor
         );
-
-        $ua = $request->getHeaderLine('User-Agent');
-        $this->userAgent = $ua === '' ? null : $ua;
 
         $origin = $request->getHeaderLine('Origin');
         $this->originHeader = $origin === '' ? null : $origin;

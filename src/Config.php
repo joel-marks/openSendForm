@@ -241,10 +241,8 @@ final class Config
             'MAIL_FROM_ADDRESS'      => 'noreply@localhost',
             'MAIL_FROM_NAME'         => 'openSendForm',
 
-            // Retry policy. A submission is attempted at most MAIL_MAX_ATTEMPTS
-            // times; the backoff list gives the wait (minutes) after each
-            // failure, the last value repeating if failures exceed the list.
-            'MAIL_MAX_ATTEMPTS'      => '5',
+            // The waits (minutes) after the first failures; after those a message
+            // is tried every 6 hours until it expires (see Mail\RetrySchedule).
             'MAIL_RETRY_BACKOFF_MINUTES' => '1,5,30,120',
 
             // Synthetic monitoring (bin/osf monitor:run). All optional; the
@@ -495,13 +493,8 @@ final class Config
         return $this->get('MAIL_FROM_NAME');
     }
 
-    public function mailMaxAttempts(): int
-    {
-        return max(1, (int) $this->get('MAIL_MAX_ATTEMPTS'));
-    }
-
     /**
-     * Retry backoff schedule in minutes, parsed from the comma list. Only
+     * The first retry waits in minutes, parsed from the comma list. Only
      * positive integers are kept; an empty or malformed list falls back to
      * a single one-minute wait so retry can never schedule a zero/negative
      * delay.

@@ -24,7 +24,8 @@ final class MonitorStamp
 {
     public const WINDOW_SECONDS = 120;
 
-    private const BUCKET_PREFIX = 'monitor-nonce:';
+    /** Starts with the seconds that the row is needed, as in RateLimiter. */
+    private const BUCKET_PREFIX = (self::WINDOW_SECONDS + 1) . ':monitor-nonce-';
 
     public function __construct(private Database $db, private Clock $clock, private string $secret)
     {

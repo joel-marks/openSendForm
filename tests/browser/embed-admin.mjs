@@ -58,7 +58,7 @@ for (let i = 0; !(await fetch(`${HOST}/health`).then((r) => r.ok, () => false));
 }
 
 const newForm = (contact = '', nojs = false, turnstile = false) => Number(php(`
-  $f = $repo->createForm('Contact', 'owner@example.com', ['https://example.com'], false, 30, true, $argv[2] === '1', $argv[1]);
+  $f = $repo->createForm('Contact', 'owner@example.com', ['https://example.com'], 3, true, $argv[2] === '1', $argv[1]);
   if ($argv[3] === '1') { $repo->setTurnstile($f['id'], 'site', 'secret'); } echo $f['id'];`, contact, nojs ? '1' : '0', turnstile ? '1' : '0'));
 const record = (id) => JSON.parse(php("echo json_encode($repo->findById((int) $argv[1])['embed_copied']);", String(id)));
 /** As if the code was copied from an older version: only the starter differs. */

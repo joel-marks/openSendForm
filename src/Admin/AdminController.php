@@ -256,6 +256,18 @@ final class AdminController
         // the banner does the talking. Once migrated, the real figures return.
         $schemaCurrent = $pendingMigrations === 0;
 
+        // A dashboard visit also starts the hourly sweep, because not every site has
+        // cron. A problem with it must not hide the dashboard.
+        $deliveryWarnings = [];
+        if ($schemaCurrent) {
+            try {
+                $c->get(\OpenSendForm\Privacy\Sweep::class)->runIfDue(compact: true);
+            } catch (\Throwable) {
+                // The next visit or cron job tries again.
+            }
+            $deliveryWarnings = self::deliveryWarnings($forms->listForms(), $submissions, self::clockNow($c));
+        }
+
         // Synthetic-monitoring banner: forms whose LATEST check failed. Shown
         // until a later passing check clears them (state lives in monitor_checks).
         $monitorRepo = new \OpenSendForm\Monitor\MonitorRepository($db);
@@ -284,6 +296,8 @@ final class AdminController
             'title'        => 'Dashboard',
             'totpEnabled'  => $totpEnabled,
             'monitorFailures' => $monitorFailures,
+            'deliveryWarnings' => $deliveryWarnings,
+            'sendingOff'   => !$mailEnabled || trim(self::config($c)->smtpHost()) === '',
             'mbstringMissing' => !(new \OpenSendForm\Install\SystemProbe())->hasExtension('mbstring'),
             'turnstileFaults' => $turnstileFaults,
             // Nudge shows only when 2FA is off and the admin has not dismissed
@@ -301,6 +315,38 @@ final class AdminController
             'deadCount'    => $schemaCurrent ? $submissions->countByStatus('dead') : 0,
             'recent'       => $schemaCurrent ? $submissions->recentByStatuses(['failed', 'dead'], 10) : [],
         ], 'dashboard');
+    }
+
+    /**
+     * What the monitor also mails about undelivered messages: a broken mail server
+     * cannot send that mail. Deleted ones are named for a week.
+     *
+     * @param array<int, array<string, mixed>> $forms
+     *
+     * @return list<array{name: string, waiting: int, first: ?string, soon: bool, deleted: int}>
+     */
+    private static function deliveryWarnings(
+        array $forms,
+        \OpenSendForm\Submission\SubmissionRepository $submissions,
+        int $now
+    ): array {
+        $soon = gmdate('Y-m-d H:i:s', $now + \OpenSendForm\Monitor\MonitorService::EXPIRY_WARNING_SECONDS);
+        $warnings = [];
+        foreach ($forms as $form) {
+            $waiting = $submissions->waiting((int) $form['id']);
+            $deleted = $submissions->deletedUndelivered((int) $form['id'], gmdate('Y-m-d H:i:s', $now - 7 * 86400));
+            if ($waiting['count'] > 0 || $deleted['count'] > 0) {
+                $warnings[] = [
+                    'name'    => (string) $form['name'],
+                    'waiting' => $waiting['count'],
+                    'first'   => $waiting['first'],
+                    'soon'    => $waiting['first'] !== null && $waiting['first'] <= $soon,
+                    'deleted' => $deleted['count'],
+                ];
+            }
+        }
+
+        return $warnings;
     }
 
     /**

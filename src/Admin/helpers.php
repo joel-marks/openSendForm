@@ -73,6 +73,22 @@ if (!function_exists('OpenSendForm\\Admin\\statCardToneClass')) {
     }
 }
 
+if (!function_exists('OpenSendForm\\Admin\\statusLabel')) {
+    /**
+     * A submission status in plain words.
+     */
+    function statusLabel(string $status): string
+    {
+        return match ($status) {
+            'received' => 'Waiting',
+            'sent'     => 'Delivered',
+            'failed'   => 'Trying again',
+            'dead'     => 'Not delivered',
+            default    => $status,
+        };
+    }
+}
+
 if (!function_exists('OpenSendForm\\Admin\\statusBadgeClass')) {
     /**
      * Map a submission status to a badge modifier class.

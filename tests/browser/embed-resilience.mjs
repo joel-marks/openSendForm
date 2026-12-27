@@ -74,7 +74,7 @@ const forms = JSON.parse(php(`
   $db = Database::connect(getenv('DB_DSN')); (new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   $repo = new FormRepository($db); $out = [];
   foreach (['plain' => [false, null], 'second' => [false, null], 'contact' => [false, 'hello@shop.example.net'], 'nojs' => [true, null], 'nojsTurnstile' => [true, null], 'party' => [false, null]] as $name => [$nojs, $contact]) {
-    $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], true, 30, true, $nojs, $contact, $name === 'party');
+    $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], 3, true, $nojs, $contact, $name === 'party');
     if ($name === 'nojsTurnstile') { $repo->setTurnstile($form['id'], 'site', 'secret'); $form = $repo->findById($form['id']); }
     $out[$name] = ['id' => $form['id'], 'key' => $form['form_key'], 'code' => EmbedCode::forForm($form, '${OSF}')];
   }

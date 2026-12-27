@@ -34,7 +34,8 @@ use function OpenSendForm\Admin\icon;
         healthy it sends nothing at all.</li>
     <li><strong>Retry failed emails</strong> - re-sends, once an hour, any
         submission emails that failed the first time (for example if your mail
-        server was briefly unreachable).</li>
+        server was briefly unreachable). It also deletes what openSendForm no
+        longer needs.</li>
 </ul>
 
 <div class="osf-flash osf-flash--info" role="status">

@@ -6,6 +6,7 @@ namespace OpenSendForm\Tests\Cli;
 
 use OpenSendForm\Tests\Support\ReleaseFixture;
 use OpenSendForm\Update\Maintenance;
+use OpenSendForm\Update\Upgrader;
 use OpenSendForm\Version;
 use PHPUnit\Framework\TestCase;
 
@@ -57,6 +58,21 @@ final class CliUpgradeTest extends TestCase
         self::assertStringContainsString('openSendForm ' . Version::STRING, $this->osf(['version'])['stdout']);
         self::assertStringContainsString('rolled_back', $this->osf(['upgrade:status'])['stdout']);
         self::assertSame(1, $this->osf(['upgrade:rollback', '--yes'])['code']);
+    }
+
+    public function testGoingBackIsRefusedWhenTheDatabaseCopyIsGone(): void
+    {
+        $zip = $this->fixture->zip(self::NEXT, $this->realCode(self::NEXT) + [
+            'migrations/900_more.sql' => 'CREATE TABLE more (id INTEGER);',
+        ]);
+        self::assertSame(0, $this->osf(['upgrade', $zip, '--yes'])['code']);
+        array_map('unlink', glob($this->fixture->app . '/var/backups/*.sqlite'));
+
+        self::assertStringContainsString(Upgrader::ROLLBACK_EXPIRED, $this->osf(['upgrade:status'])['stdout']);
+        $result = $this->osf(['upgrade:rollback', '--yes']);
+        self::assertSame(1, $result['code']);
+        self::assertStringContainsString(Upgrader::ROLLBACK_EXPIRED, $result['stderr']);
+        self::assertSame(self::NEXT, $this->fixture->liveVersion());
     }
 
     public function testAFailedUpgradeExitsNonZeroAndPutsTheOldVersionBack(): void

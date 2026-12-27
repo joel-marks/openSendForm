@@ -12,6 +12,7 @@ use OpenSendForm\Install\ConfigWriter;
 use OpenSendForm\Mail\DeliveryError;
 use OpenSendForm\Mail\MailerInterface;
 use OpenSendForm\Security\MonitorStamp;
+use OpenSendForm\Submission\DeliveryStates;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Turnstile\TurnstileFaults;
 use Throwable;
@@ -31,21 +32,25 @@ use Throwable;
  *     is DARK: DeliveryService addresses a synthetic submission to the
  *     service's own From/send address, so the accepted message lands in the
  *     service mailbox and reaches no human. The stored row is flagged synthetic
- *     and auto-purged after a short retention. The canary records ok/fail in
+ *     and deleted after a short time. The canary records ok/fail in
  *     monitor_checks and alerts on each ok<->fail transition.
  *
  *  2. PASSIVE PER-FORM OBSERVATION. Real traffic already drives the delivery
- *     state machine (received -> failed -> dead, or -> sent). For each active
- *     form the run reads its last REAL delivery outcome and, on a transition of
- *     that outcome, records it (monitor_checks, kind 'form') and sends ONE
- *     alert: on the first entry into 'failed' since the last healthy delivery,
- *     one on 'dead', and a recovery notice when a later delivery succeeds. No
- *     synthetic traffic is generated for this - it is pure observation.
+ *     state machine (received -> failed -> dead, or -> sent). For each form the run
+ *     reads its last REAL delivery outcome (see DeliveryStates) and sends at most one
+ *     of each of these, until deliveries work again:
+ *       - the first message could not be delivered;
+ *       - within 24 hours the first undelivered message will be deleted. Part of the
+ *         first mail when that is already so, as with a period of 1 day;
+ *       - undelivered messages have been deleted;
+ *     and a recovery notice when a later delivery succeeds. They hold counts, times
+ *     and the form's name, never anything a visitor typed. forms.delivery_alerts
+ *     remembers what was sent. A disabled form counts while messages of it wait.
  *
  * A run also mails once when a form's Turnstile set-up turns out to be faulty and
  * once when that is over (see TurnstileFaults; submissions discover it).
  *
- * All state lives in monitor_checks; nothing is kept in memory between runs.
+ * All state lives in the database; nothing is kept in memory between runs.
  */
 final class MonitorService
 {
@@ -68,6 +73,11 @@ final class MonitorService
      */
     private const DELIVERY_POLL_ATTEMPTS = 5;
 
+    /** How long before the deletion of undelivered messages the owner is warned. */
+    public const EXPIRY_WARNING_SECONDS = 86400;
+
+    private DeliveryStates $states;
+
     public function __construct(
         private HttpClient $http,
         private FormRepository $forms,
@@ -81,18 +91,18 @@ final class MonitorService
         private Sleeper $sleeper,
         private ?TurnstileFaults $turnstileFaults = null
     ) {
+        $this->states = new DeliveryStates($submissions, $forms);
     }
 
     /**
-     * Run one monitoring pass: ensure the secret, purge expired synthetics,
-     * run the dark canary (and alert on its ok<->fail transition), then observe
-     * every active form's real delivery outcome passively (and alert on its
-     * transitions). Returns a summary; sends email ONLY on a transition, which
-     * state_changed reports (it drives --quiet).
+     * Run one monitoring pass: ensure the secret, run the dark canary (and
+     * alert on its ok<->fail transition), then observe every form's real delivery
+     * outcome passively (and alert where needed). Returns a summary; sends email
+     * ONLY when something changed, which state_changed reports (it drives --quiet).
+     * Run Privacy\Sweep first, so that it counts what has been deleted.
      *
      * @return array{
      *   secret_generated: bool,
-     *   purged: int,
      *   canary_ran: bool,
      *   canary_ok: ?bool,
      *   canary_changed: bool,
@@ -111,9 +121,6 @@ final class MonitorService
     {
         $startedAt = $this->clock->now();
         $secretGenerated = $this->effectiveSecret($secret);
-
-        $cutoff = gmdate('Y-m-d H:i:s', $this->clock->now() - ($this->config->monitorRetentionDays() * 86400));
-        $purged = $this->submissions->purgeSyntheticOlderThan($cutoff);
 
         $active = $this->activeForms();
         $canaryId = $this->resolveCanaryId($active);
@@ -153,33 +160,14 @@ final class MonitorService
 
         // --- 2. Passive per-form observation -----------------------------
         $passiveTransitions = 0;
-        foreach ($active as $form) {
-            $formId = (int) $form['id'];
-            $outcome = $this->submissions->latestRealDeliveryOutcomeForForm($formId);
-            if ($outcome === null) {
-                continue; // no real delivery activity yet - nothing to observe
-            }
-
-            $current = self::stateFromStatus((string) $outcome['status']);
-            $previous = $this->checks->lastPassiveState($formId);
-            if ($current === $previous) {
-                continue; // no transition since the last run
-            }
-
-            $passiveTransitions++;
+        foreach ($this->forms->listForms() as $form) {
+            $observed = $this->observe($form);
+            $passiveTransitions += $observed === [] ? 0 : 1;
             $checkedAt = gmdate('Y-m-d H:i:s', $this->clock->now());
-            $detail = $this->passiveDetail($current, $outcome);
-            // detail column stores the state WORD so the next run reads it back.
-            $this->checks->record($formId, $checkedAt, $current === 'ok', $current, MonitorRepository::KIND_FORM);
-
-            $event = match ($current) {
-                'failed' => 'failing',
-                'dead'   => 'dead',
-                default  => 'recovered',
-            };
-            $this->tallyAlert($this->trySend($form, $checkedAt, $detail, $event), $alertsSent, $alertError);
-
-            $results[] = $this->resultRow('form', $formId, (string) $form['name'], $current === 'ok', $event . ': ' . $detail);
+            foreach ($observed as $event => $detail) {
+                $this->tallyAlert($this->trySend($form, $checkedAt, $detail, $event), $alertsSent, $alertError);
+                $results[] = $this->resultRow('form', (int) $form['id'], (string) $form['name'], $event === 'recovered', $event . ': ' . $detail);
+            }
         }
 
         // --- 3. Turnstile set-up -----------------------------------------
@@ -208,7 +196,6 @@ final class MonitorService
 
         return [
             'secret_generated'    => $secretGenerated,
-            'purged'              => $purged,
             'canary_ran'          => $canaryRan,
             'canary_ok'           => $canaryOk,
             'canary_changed'      => $canaryChanged,
@@ -292,13 +279,13 @@ final class MonitorService
         $forms = [];
         foreach ($active as $form) {
             $id = (int) $form['id'];
-            $outcome = $this->submissions->latestRealDeliveryOutcomeForForm($id);
+            $outcome = $this->states->of($form);
             $forms[] = [
                 'form_id'   => $id,
                 'form_name' => (string) $form['name'],
                 'is_canary' => $id === $canaryId,
-                'outcome'   => $outcome === null ? null : (string) $outcome['status'],
-                'at'        => $outcome === null ? null : self::outcomeWhen($outcome),
+                'outcome'   => $outcome['status'] ?? null,
+                'at'        => $outcome['at'] ?? null,
             ];
         }
 
@@ -501,32 +488,101 @@ final class MonitorService
     }
 
     /**
-     * Map a delivery status to a passive per-form state word.
+     * Look at one form's real deliveries, remember their state, and say which mails
+     * the owner should get about it.
+     *
+     * @param array<string, mixed> $form
+     *
+     * @return array<string, string> Event => what happened, in one or two sentences.
      */
-    private static function stateFromStatus(string $status): string
+    private function observe(array $form): array
     {
-        return match ($status) {
+        $formId = (int) $form['id'];
+        $now = $this->clock->now();
+        $previous = $this->checks->lastPassiveState($formId);
+        // Before migration 015 only the last state was kept; it says enough.
+        $before = $form['delivery_alerts']
+            ?? ['failing' => $previous !== 'ok', 'expiring' => false, 'deleted' => false, 'deleted_until' => ''];
+        $alerts = $before;
+
+        $state = $this->states->of($form);
+        $current = match ($state['status'] ?? null) {
+            null     => $previous, // no delivery yet
             'failed' => 'failed',
             'dead'   => 'dead',
-            default  => 'ok', // 'sent'
+            default  => 'ok',
         };
+        if ($current !== $previous) {
+            // The detail column holds the state word, so that the next run reads it back.
+            $this->checks->record($formId, gmdate('Y-m-d H:i:s', $now), $current === 'ok', $current, MonitorRepository::KIND_FORM);
+        }
+
+        $waiting = $this->submissions->waiting($formId);
+        $deleted = $this->submissions->deletedUndelivered($formId, (string) $alerts['deleted_until']);
+        $expiring = $waiting['first'] !== null
+            && $waiting['first'] <= gmdate('Y-m-d H:i:s', $now + self::EXPIRY_WARNING_SECONDS);
+
+        $events = [];
+        if ($current === 'failed' && $alerts['failing'] !== true) {
+            $events['failing'] = self::waitingDetail($waiting, $expiring);
+            $alerts['failing'] = true;
+            $alerts['expiring'] = $expiring;
+        }
+        if ($expiring && $alerts['expiring'] !== true) {
+            $events['expiring'] = self::waitingDetail($waiting, true);
+            $alerts['expiring'] = true;
+        }
+        if ($deleted['count'] > 0) {
+            if ($alerts['deleted'] !== true) {
+                $events['deleted'] = sprintf(
+                    '%s could not be delivered in time and %s been deleted (the last at %s UTC).',
+                    self::messages($deleted['count']),
+                    $deleted['count'] === 1 ? 'has' : 'have',
+                    $deleted['last']
+                );
+            }
+            $alerts['deleted'] = true;
+            $alerts['deleted_until'] = $deleted['last'];
+        }
+        if ($current === 'ok' && $previous !== 'ok') {
+            $events['recovered'] = 'Messages are being delivered again (' . $state['at'] . ' UTC).';
+        }
+
+        // Deliveries work: the next problem is a new one.
+        if ($current === 'ok') {
+            $alerts['failing'] = false;
+            $alerts['deleted'] = false;
+        }
+        if ($waiting['count'] === 0) {
+            $alerts['expiring'] = false;
+        }
+        if ($alerts !== $before) {
+            $this->forms->setDeliveryAlerts($formId, $alerts);
+        }
+
+        return $events;
     }
 
     /**
-     * A human sentence for a passive transition, shown in run output.
-     *
-     * @param array<string, mixed> $outcome
+     * @param array{count: int, first: ?string} $waiting
      */
-    private function passiveDetail(string $state, array $outcome): string
+    private static function waitingDetail(array $waiting, bool $expiring): string
     {
-        $when = self::outcomeWhen($outcome);
-        $suffix = $when === '' ? '' : ' (' . $when . ' UTC)';
+        if ($waiting['first'] === null) {
+            return 'A message could not be delivered.'; // deleted by hand meanwhile
+        }
 
-        return match ($state) {
-            'failed' => 'a real submission failed to deliver and is being retried' . $suffix,
-            'dead'   => 'a real submission could not be delivered after every retry' . $suffix,
-            default  => 'real submissions are delivering again' . $suffix,
-        };
+        return self::messages($waiting['count']) . ' could not be delivered yet. '
+            . ($expiring
+                ? 'If that does not work before ' . $waiting['first'] . ' UTC, less than 24 hours from now, '
+                    . ($waiting['count'] === 1 ? 'it' : 'the first of them') . ' will be deleted.'
+                : 'We keep trying until ' . $waiting['first'] . ' UTC, and then delete '
+                    . ($waiting['count'] === 1 ? 'it.' : 'the first of them.'));
+    }
+
+    private static function messages(int $count): string
+    {
+        return $count . ($count === 1 ? ' message' : ' messages');
     }
 
     // --- Alerting ----------------------------------------------------------
@@ -545,7 +601,7 @@ final class MonitorService
 
     /**
      * @param array<string, mixed> $form
-     * @param 'failing'|'dead'|'recovered'|'turnstile_off'|'turnstile_recovered' $event
+     * @param 'failing'|'expiring'|'deleted'|'recovered'|'turnstile_off'|'turnstile_recovered' $event
      * @return bool|string True when the email was sent, else the error string.
      */
     private function trySend(array $form, string $checkedAt, string $detail, string $event): bool|string
@@ -564,7 +620,7 @@ final class MonitorService
 
     /**
      * @param array<string, mixed> $form
-     * @param 'failing'|'dead'|'recovered'|'turnstile_off'|'turnstile_recovered' $event
+     * @param 'failing'|'expiring'|'deleted'|'recovered'|'turnstile_off'|'turnstile_recovered' $event
      *
      * @throws \RuntimeException when there is no recipient, or the mailer throws.
      */
@@ -584,12 +640,17 @@ final class MonitorService
                 "Visitors may be unable to submit this form, or their submissions may not be\n"
                     . 'reaching you. This is an automated alert from openSendForm monitoring.',
             ],
-            'dead' => [
-                'UNDELIVERABLE',
-                'openSendForm gave up delivering a real submission for a form.',
-                "The submission could not be delivered after every retry. It is kept so you can\n"
-                    . 'recover it, but this needs your attention now. This is an automated alert '
-                    . 'from openSendForm monitoring.',
+            'expiring' => [
+                'MESSAGES WILL BE DELETED',
+                'openSendForm will soon delete messages from a form that it could not deliver.',
+                "Check your email settings now, and use Retry on the Submissions page. This is an\n"
+                    . 'automated alert from openSendForm monitoring.',
+            ],
+            'deleted' => [
+                'MESSAGES DELETED',
+                'openSendForm has deleted messages from a form that it could not deliver.',
+                "They cannot be recovered. Check your email settings, so that the next messages\n"
+                    . 'reach you. This is an automated alert from openSendForm monitoring.',
             ],
             'recovered' => [
                 'RECOVERED',
@@ -688,22 +749,6 @@ final class MonitorService
         }
 
         return '';
-    }
-
-    /**
-     * The best timestamp to describe a delivery outcome: the last attempt time,
-     * falling back to creation time.
-     *
-     * @param array<string, mixed> $outcome
-     */
-    private static function outcomeWhen(array $outcome): string
-    {
-        $at = (string) ($outcome['last_attempt_at'] ?? '');
-        if ($at !== '') {
-            return $at;
-        }
-
-        return (string) ($outcome['created_at'] ?? '');
     }
 
     /**

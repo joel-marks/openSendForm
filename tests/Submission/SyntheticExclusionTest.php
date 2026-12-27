@@ -98,9 +98,7 @@ final class SyntheticExclusionTest extends TestCase
     {
         return $this->repo->recordSubmission(
             $this->formId,
-            '127.0.0.1',
             'https://example.com',
-            null,
             '{}',
             $status,
             $synthetic

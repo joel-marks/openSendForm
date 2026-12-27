@@ -466,7 +466,13 @@
       field.setAttribute('aria-invalid', 'true');
       var note = el('p', { 'class': 'osf-field-error' }, message);
       if (field.parentNode) { field.parentNode.insertBefore(note, field.nextSibling); }
-      try { field.focus(); } catch (e) { /* ignore */ }
+      if (!elsewhere()) { try { field.focus(); } catch (e) { /* ignore */ } }
+    }
+
+    /** Someone who went on to type outside this form keeps the focus: keys would go astray. */
+    function elsewhere() {
+      var at = document.activeElement;
+      return at && !root.contains(at) && at.matches('input,textarea,select,[contenteditable]');
     }
 
     function showFormError(message) {
@@ -489,7 +495,7 @@
       root.appendChild(overlay);
 
       var release = trapFocus(dialog);
-      ok.focus();
+      if (!elsewhere()) { ok.focus(); }
 
       function close() {
         release();

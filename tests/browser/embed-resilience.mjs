@@ -1145,6 +1145,36 @@ for (const [name, starter] of Object.entries(STARTERS)) {
   }
 }
 Object.assign(tests, {
+  async 'an answer to one form does not take the focus from someone typing in another'(b) {
+    const search = '<input name="search">';
+    const bad = json({ ok: false, error: { code: 'invalid_email', message: 'Bad address.' } }, 400);
+    for (const [target, answer] of [['#b [name=message]', null], ['#b [name=email]', bad], ['[name=search]', null], ['[name=search]', bad]]) {
+      const submit = held(answer ?? json({ ok: true }));
+      const t = await open(b, `${search}<div id="a">${plain.code}</div><div id="b">${second.code}</div>`, { fault: { submit } });
+      await t.page.fill('#a [name=email]', EMAIL);
+      await t.page.fill('#a [name=message]', 'x');
+      await t.page.click('#a [type=submit]');
+      await until('the message on its way', () => t.count('submit') === 1);
+      await t.page.focus(target);
+      setTimeout(submit.release, 60);
+      const typed = 'typed while the other form is answered.';
+      const shown = async () => (await t.events()).some((e) => /success|error/.test(e));
+      let text = '';
+      for (const end = Date.now() + 25000; !(await shown());) {
+        await t.page.keyboard.type(typed, { delay: 5 });
+        text += typed;
+        ok('an answer in time', Date.now() < end);
+      }
+      await t.page.keyboard.type(typed);
+      equal(`${target}: the text`, await t.page.inputValue(target), text + typed);
+      if (!answer) {
+        await press(t.page, 'OK');
+        await t.page.getByRole('button', { name: 'Send another' }).waitFor();
+        equal(`${target}: the text after OK`, await t.page.inputValue(target), text + typed);
+      }
+      await t.context.close();
+    }
+  },
   async 'keys on the button while it moves into the Turnstile row send once'(b) {
     await Promise.all(['Space', 'Enter'].flatMap((key) => Array(6).fill(key)).map(async (key, i) => {
       const token = held(json({ ok: true, token: 'stub', turnstile: { sitekey: 'site' } }));

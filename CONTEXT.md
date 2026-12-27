@@ -9,7 +9,7 @@ pipeline, storage and authenticated SMTP relay with retry, the admin panel, a br
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
 changed the starter so that it works in WordPress, and only WordPress websites need that.
-Suite: **1169 tests**, plus 94 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+Suite: **1171 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Dev environment (native macOS, since the devcontainer was retired)
@@ -17,7 +17,7 @@ Suite: **1169 tests**, plus 94 embed and 12 admin browser checks each in Firefox
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
 - `_to-delete/` is gitignored and excluded by build/verify-release.
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
-  `embed-resilience.mjs` (`PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `embed-admin.mjs` start their own server and database; run
+  `embed-resilience.mjs` (`BROWSER=firefox` runs one browser, `TRACE=<folder>` saves traces of failures, `PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `embed-admin.mjs` start their own server and database; run
   them after any change to the embed or its notices.
 
 ## Website and docs (docs/)
@@ -65,7 +65,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   starter `templates/embed/starter.js` (limit 8.5 KB, now 8,292 bytes; no `&`, no `<`). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - The starter loads `osf.js` (within one screen height, or on first use; `data-osf-load="focus"` waits for
-  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 28 KB (now 28,596 bytes).
+  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 29 KB (now 29,036 bytes).
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
   customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
   starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
@@ -81,6 +81,9 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   the format changes. `/embed/*.js`: one hour and an ETag, one year with `?v=` (old code). The rules are in
   `public/.htaccess` and, for the fallback and dev, `Routes::embedScript`.
 - osf.js never moves the form or the button while the button is pressed (`released()`): the click would be lost.
+- An answer to one form never takes the focus from someone typing outside it (`elsewhere()`).
+- **`wrap()` must not use `moveBefore` in Firefox:** a field in use then loses the next text, and the page can crash. The
+  "typing while it connects" checks cover this for the current, the 0.6.0 and the old embed code, 60 tries per case.
 - **Turnstile row:** osf.js moves the button into `.osf-row` with the widget and reserves the widget's space at the
   token reply. Flex wrapping stacks them by the form's width. Starters put panels after the button, inside the
   row; osf.js's CSS gives them their own line. Below 300px the compact widget is used. `data-osf-layout="none"` opts out.
@@ -212,8 +215,7 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 
 ## Open items
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
-- **0.7.0 waits for a ruling:** in Firefox a typed letter can be lost while osf.js wraps the form (also in 0.6.0), and
-  the Firefox embed suite fails at random. QUESTIONS.md, AI integration 6 and 7. Also embed polish.
+- QUESTIONS.md, AI integration 6 (on-screen keyboard of a phone not tested), 9 (dead keys not tested); embed polish.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.
 - QUESTIONS.md, docs site and 0.5.4: npm audit, favicon, document roots forced into `public_html`, alert timing.

@@ -840,16 +840,24 @@ Found by installing the release zip and causing each failure. The app was not ch
 4. **Other languages:** the built-in messages are English only. The file says to use `data-osf-ui="none"` for others.
 5. **"Copy AI instructions" sends the form's name and allowed origins** to whatever tool the user pastes them into,
    as ordered. The guide says so.
-6. **RULING NEEDED before 0.7.0 is merged: in Firefox, one typed letter can be lost.** osf.js wraps the form when it
-   connects. If a visitor is typing in a single-line field at that moment, Firefox can drop one letter, because its
-   `moveBefore` leaves the keyboard on the page for a moment. osf.js is the same as in v0.6.0, so released versions have
-   this too; the new starter did not cause it. Measured with the unchanged osf.js and very fast typing through the
-   moment of wrapping: a letter lost in 45 of 60 runs in the email field (set to type=text), 0 of 60 in the message
-   field, none in Chromium.
-   Tested proposal, one line in `wrap()`, before "Firefox's moveBefore still takes the focus": `if (inside) {
-   active.blur(); }`. 0 of 20 runs lost a letter. Not applied, because the ruling was not to change osf.js. It still
-   needs the whole suites, the size limit and a check of the on-screen keyboard on a phone.
-   (a) add it to 0.7.0, or (b) release 0.7.0 as it is and fix this in the next version?
-7. **The Firefox half of the embed suite fails at random**, at most a few checks per run, and not the same ones. The
-   typing check fails because of item 6. In others a click did not send, or a panel did not come in time; the cause is
-   not known. Those checks passed when repeated.
+6. **RESOLVED (2026-12-27, 0.7.0). Firefox lost typed text while osf.js wrapped the form.** Also in 0.6.0. After Firefox's
+   `moveBefore`, a single-line field in use loses the next text it gets: a typed letter, or a whole piece that is pasted or
+   filled in. Sometimes the page crashed. *Ruling:* fix it in 0.7.0, osf.js up to 29 KB.
+   *Done:* osf.js no longer uses `moveBefore` in Firefox, but the older way of moving that browsers without it use.
+   The first proposal (`active.blur()`) also worked, but sent an early `change` event to the website's own scripts.
+   **Not tested: the on-screen keyboard of a phone.** No simulator is installed; Joel tries it after the upgrade.
+   Firefox for Android now also moves the older way, which may close the keyboard for a moment.
+7. **RESOLVED (2026-12-27, 0.7.0). Random failures of the Firefox embed suite.** Causes, each with a trace:
+   - *Product, item 6:* the test's text for the email field was lost, so the browser refused to send an empty required
+     field. All failures on a quiet computer were this ("submit answered", "other JSON", "a starter from before", confetti).
+   - *Product, server:* two first submissions in the same moment both made the rate counter's row, and one got a 500. The
+     visitor saw an error and kept the text. Fixed in `RateLimiter`; 3 of 300 failed before, 0 of 600 after.
+   - *Tests, only on an overloaded computer:* `min_seconds` and the length of the confetti were timed by the test instead
+     of the page; "several forms" typed behind a dialog; waits were too short.
+   - *Tests:* each run left about 16 PHP processes behind, thousands in all. Both suites now stop them.
+8. **RESOLVED (2026-12-27, 0.7.0). Two forms on one page.** Found in a trace of item 7. The "Message sent" dialog of one form
+   took the focus from a visitor who had gone on to type in the other form or elsewhere on the page. The next letters were
+   lost, and a space pressed OK. The dialog, and the message at a refused email address, now leave the focus with someone
+   who is typing outside that form.
+9. **Accents typed with a dead key, and Asian input methods,** are not tested at the moment of wrapping: the test tools cannot
+   type that way in Firefox.

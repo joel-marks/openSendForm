@@ -26,7 +26,8 @@ use Psr\Http\Message\ServerRequestInterface;
  *    (deleting an INACTIVE admin is always allowed, even if they were once
  *    the only admin);
  *  - an admin can never deactivate or delete their OWN account.
- * Deletion additionally re-authenticates: the acting admin must re-enter
+ * Adding an admin asks for the acting admin's current password. Deletion does
+ * too: the acting admin must re-enter
  * their own CURRENT password on the confirmation step, and the confirmation
  * screen states plainly that deletion is permanent. Deactivation remains the
  * reversible alternative for retiring an admin without erasing the account.
@@ -60,6 +61,7 @@ final class AdminsController
             // Preserve create-form input on a re-render; blank on first load.
             'newEmail'          => (string) ($formVars['newEmail'] ?? ''),
             'newName'           => (string) ($formVars['newName'] ?? ''),
+            'newPassword'       => (string) ($formVars['newPassword'] ?? ''),
             'error'             => (string) ($formVars['error'] ?? ''),
         ], 'admins', $status);
     }
@@ -87,30 +89,32 @@ final class AdminsController
         $name = trim((string) ($data['name'] ?? ''));
         $password = (string) ($data['password'] ?? '');
 
+        // What was typed comes back. The new admin's password only when nothing was
+        // wrong with it, and the acting admin's own never.
+        $refuse = static fn (string $error, int $status = 422, string $typed = ''): ResponseInterface => self::index($c, $request, $response, $status, [
+            'error'       => $error,
+            'newEmail'    => $email,
+            'newName'     => $name,
+            'newPassword' => $typed,
+        ]);
+
         if (strlen($password) < self::MIN_PASSWORD_LENGTH) {
-            return self::index($c, $request, $response, 422, [
-                'error'    => 'Initial password must be at least ' . self::MIN_PASSWORD_LENGTH . ' characters.',
-                'newEmail' => $email,
-                'newName'  => $name,
-            ]);
+            return $refuse('Initial password must be at least ' . self::MIN_PASSWORD_LENGTH . ' characters.');
         }
 
         if (self::admins($c)->findByEmail($email) !== null) {
-            return self::index($c, $request, $response, 422, [
-                'error'    => 'An admin with that email already exists.',
-                'newEmail' => $email,
-                'newName'  => $name,
-            ]);
+            return $refuse('An admin with that email already exists.');
+        }
+
+        $denied = self::auth($c)->confirmPassword($admin, $data['current_password'] ?? null, self::remoteIp($c, $request));
+        if ($denied !== null) {
+            return $refuse($denied, self::reauthStatus($denied), $password);
         }
 
         try {
             $created = self::admins($c)->createAdmin($email, $name, $password);
         } catch (InvalidArgumentException $e) {
-            return self::index($c, $request, $response, 422, [
-                'error'    => $e->getMessage(),
-                'newEmail' => $email,
-                'newName'  => $name,
-            ]);
+            return $refuse($e->getMessage());
         }
 
         self::flash($c)->success('Admin "' . $created['email'] . '" created. Ask them to change their password after first sign-in.');

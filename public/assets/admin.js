@@ -13,6 +13,8 @@
  *                                  the server remembers which embed code was copied.
  *   [data-embed-settings]        — say beside a setting that saving it changes the
  *                                  embed code.
+ *   [data-confirm-password]      — show the password field once one of the named
+ *                                  settings is edited.
  *   [data-totp-code]             — replace a plain 6-digit input with six boxes.
  *   [data-totp-recovery-toggle]  — also add a link that swaps the boxes for
  *                                  the plain input, for a recovery code.
@@ -227,6 +229,40 @@
 
         form.addEventListener('input', update);
         form.addEventListener('change', update);
+        update();
+    }
+
+    // --- Password for certain settings --------------------------------
+    // Hidden until needed. The server decides; this only saves a second press of
+    // Save. A field that the server already shows is left alone.
+    function initConfirmPassword() {
+        var field = document.querySelector('[data-confirm-password][hidden]');
+        if (!field) {
+            return;
+        }
+        var password = field.querySelector('input');
+        var form = password.form;
+        var names = field.getAttribute('data-confirm-password').split(' ');
+
+        function edited(input) {
+            if (input.options) {
+                return !input.options[input.selectedIndex].defaultSelected;
+            }
+            return input.value.trim() !== input.defaultValue.trim();
+        }
+
+        function update() {
+            var needed = names.some(function (name) {
+                return edited(form.elements[name]);
+            });
+            field.hidden = !needed;
+            password.disabled = !needed;
+        }
+
+        // A click may fill in fields, which sends no input event.
+        ['input', 'change', 'click'].forEach(function (type) {
+            form.addEventListener(type, update);
+        });
         update();
     }
 
@@ -596,6 +632,7 @@
         initThemeToggle();
         initCopyButtons();
         initEmbedSettings();
+        initConfirmPassword();
         initSubmitOnce();
         initTotpBoxes();
         initQr();

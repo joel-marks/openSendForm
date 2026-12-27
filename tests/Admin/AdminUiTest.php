@@ -301,6 +301,7 @@ final class AdminUiTest extends TestCase
             '_csrf'          => $this->csrfFrom($edit),
             'name'           => 'Contact Renamed',
             'recipient'      => 'newowner@example.com',
+            'current_password' => self::PASSWORD,
             'origins'        => 'https://example.com',
             'retention_days' => '4',
             'is_active'      => '1',

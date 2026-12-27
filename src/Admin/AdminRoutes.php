@@ -50,9 +50,10 @@ final class AdminRoutes
             $group->get('/totp', self::handler($container, [AdminController::class, 'totpForm']));
             $group->post('/totp', self::handler($container, [AdminController::class, 'totp']));
 
+            // Not behind $auth: that would first sign a remembered device in again.
+            $group->post('/logout', self::handler($container, [AdminController::class, 'logout']));
+
             // Authenticated routes.
-            $group->post('/logout', self::handler($container, [AdminController::class, 'logout']))
-                ->add($auth);
             $group->get('/totp/setup', self::handler($container, [AdminController::class, 'totpSetupForm']))
                 ->add($auth);
             $group->post('/totp/setup', self::handler($container, [AdminController::class, 'totpSetup']))
@@ -76,6 +77,11 @@ final class AdminRoutes
             $group->post('/account/email', self::handler($container, [AccountController::class, 'updateEmail']))
                 ->add($auth);
             $group->post('/account/password', self::handler($container, [AccountController::class, 'updatePassword']))
+                ->add($auth);
+
+            $group->post('/account/devices/remove-all', self::handler($container, [AccountController::class, 'removeAllDevices']))
+                ->add($auth);
+            $group->post('/account/devices/{id}/remove', self::handlerWithArgs($container, [AccountController::class, 'removeDevice']))
                 ->add($auth);
 
             // Admins management.
@@ -197,7 +203,7 @@ final class AdminRoutes
             // Dashboard is the group root: /admin.
             $group->get('', self::handler($container, [AdminController::class, 'dashboard']))
                 ->add($auth);
-        })->add(new SecurityHeadersMiddleware());
+        })->add(new DeviceCookieMiddleware($container))->add(new SecurityHeadersMiddleware());
     }
 
     /**

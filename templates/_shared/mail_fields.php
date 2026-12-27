@@ -21,6 +21,7 @@ use OpenSendForm\Mail\MailSettingsForm;
  * @var bool   $passwordSet   A password is already stored (write-only field).
  * @var string $fromAddress
  * @var string $fromName
+ * @var string $typedPassword Admin page only: a new password, as typed.
  * @var bool   $passwordError Re-render after a failed save (password cleared).
  * @var bool   $mailpitPrefill Show the dev-only "fill with Mailpit settings"
  *                             link (non-production only; never set in prod).
@@ -49,7 +50,7 @@ $mailpitPrefill = $mailpitPrefill ?? false;
     <label for="smtp_pass">Password</label>
     <div class="osf-password">
         <input type="password" id="smtp_pass" name="smtp_pass" autocomplete="new-password"
-               data-password-input
+               data-password-input value="<?= h($typedPassword ?? '') ?>"
                placeholder="<?= $passwordSet ? '••••••••  (leave blank to keep the saved password)' : '' ?>">
         <button type="button" class="secondary outline osf-password-toggle"
                 data-password-toggle="smtp_pass" aria-label="Show password">

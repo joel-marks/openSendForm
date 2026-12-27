@@ -1,16 +1,17 @@
 # openSendForm — current state
 
-Last updated: 2026-12-27 (data protection guide, version 0.8.0, Claude Code)
+Last updated: 2026-12-27 (remembered devices, version 0.9.0, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end, **v0.8.0** (tagged when `feature/data-protection-docs` is merged; before that v0.7.0): a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, **v0.9.0** (tagged when `feature/remember-device` is merged; before that v0.8.0): a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
 changed the starter so that it works in WordPress, and only WordPress websites need that.
-0.8.0 brings the data protection rules below (migration 015) and the guide about them.
-Suite: **1224 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+0.8.0 brought the data protection rules below (migration 015) and the guide about them. 0.9.0: longer sessions, remembered
+devices (migration 016), the current password for more changes.
+Suite: **1309 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Data protection (rules: top of CLAUDE.md; table for users: README)
@@ -18,7 +19,8 @@ Suite: **1224 tests**, plus 114 embed and 12 admin browser checks each in Firefo
 - **Messages:** `submissions.content` is emptied on delivery. Undelivered ones have `expires_at`, 1 to 5 days per form
   (`forms.retention_days`, default 3); changing the period moves it. At expiry: content deleted, row `dead`.
 - **`Privacy\Sweep` does every timed deletion:** expired content, records 30 days after delivery or expiry, the monitor's own
-  rows (`MONITOR_RETENTION_DAYS`, 2, at most 30), rate limit rows after their window, database copies after 30 days. One part
+  rows (`MONITOR_RETENTION_DAYS`, 2, at most 30), rate limit rows after their window, remembered devices after 30 days,
+  session files 2 hours after their last use, database copies after 30 days. One part
   that fails does not stop the others. Runs from `monitor:run` and `mail:retry`; without cron after a submission's reply
   (`Http\AfterResponse`) and on the dashboard, once an hour (`app_state.last_sweep`).
 - **`Update\DatabaseCopies`** touches only names that openSendForm gives (`Ymd-His[-before-rollback].sqlite`), no links.
@@ -41,7 +43,7 @@ Suite: **1224 tests**, plus 114 embed and 12 admin browser checks each in Firefo
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
 - `_to-delete/` is gitignored and excluded by build/verify-release.
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
-  `embed-resilience.mjs` (`BROWSER=firefox` runs one browser, `TRACE=<folder>` saves traces of failures, `PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `embed-admin.mjs` start their own server and database; run
+  `embed-resilience.mjs` (`BROWSER=firefox` runs one browser, `TRACE=<folder>` saves traces of failures, `PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `embed-admin.mjs`, `remember-device.mjs` start their own server and database; run
   them after any change to the embed or its notices.
 
 ## Website and docs (docs/)
@@ -224,20 +226,39 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 - Re-entering a password or code (`AuthService::reauthenticate()`, `reauthenticatePassword()`) shares
   login's rate-limit buckets, message and 15-minute window.
 
+- **The current password is also needed for** a form's recipient, the SMTP and From settings (`AuthService::confirmPassword()`),
+  but only when the value really changes, and always for adding an admin. An empty field is not counted as an attempt.
+  `templates/admin/_confirm_password.php` is hidden until admin.js or the server needs it. A secret typed in the same form
+  is shown again only when that password was the one thing wrong.
+
+## Sessions and remembered devices
+- 2 hours idle, 12 hours at most (`AuthService::IDLE_SECONDS`, `ABSOLUTE_SECONDS`). Files in `var/sessions/` (0700, files 0600,
+  named after a hash of the id) through `Auth\SessionFiles`, our own save handler, so that no host setting or clean-up applies.
+  If the folder cannot be made (installer's hosting check), PHP's own way is used.
+- `NativeSession::adoptOlder()` copies a session that 0.8.0 left in PHP's folder, once, for 12 hours after `var/sessions` was
+  made. The original stays, so a rollback also keeps the admin signed in. Can go in a later version.
+- `Auth\RememberedDevices` (table, tokens), `Auth\DeviceSignIn` (cookie, session), `Admin\DeviceCookieMiddleware` (sends the
+  cookie). Cookie `osf_device`, `__Host-osf_device` over HTTPS. The validator is replaced by one conditional UPDATE; the
+  previous one works for 60 seconds and gets no new cookie; any older one removes the device.
+- **`AdminRepository` removes the devices** on a change of password or email, 2FA on/off/reset, deactivation and deletion, so that
+  the panel and bin/osf agree. Removing a device ends the sessions it started; the session making the change goes on.
+- The new code runs on the old database during an upgrade and after a rollback: everything here works without migration 016.
+
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.8.0). Top-level folder `osf-php/`,
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.9.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
-1.5 MB** (verified; now about 995,000 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
+1.5 MB** (verified; now about 1,011,000 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
 installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app never loads.
 
 ## Known gaps / not built (by design)
 - No automatic updates; a by-hand upgrade still needs `bin/osf migrate` (+ banner).
 - Password reset by email, roles, audit log, file uploads, redirect success URLs.
-- Not unit-tested (behind seams): live MySQL, NativeSession, real SMTP/DNS/HTTP
+- Not unit-tested (behind seams): live MySQL, real SMTP/DNS/HTTP
   sockets. The browser checks (admin UI, embed) are non-CI.
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
+- QUESTIONS.md, remembered devices: decisions to confirm.
 - QUESTIONS.md, data protection core and data protection guide: decisions to confirm. Among them: `monitor_checks` has no deletion time.
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
 - **Rate limiter:** it should count a request before it checks the limit, so that simultaneous admin sign-in attempts

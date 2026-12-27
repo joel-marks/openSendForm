@@ -318,6 +318,7 @@ final class AccountAdminsHttpTest extends TestCase
             'email'    => 'New@Example.com',
             'name'     => 'New Admin',
             'password' => 'a-strong-initial-pw',
+            'current_password' => self::PASSWORD,
         ]);
 
         self::assertSame(302, $response->getStatusCode());

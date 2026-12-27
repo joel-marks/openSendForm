@@ -18,6 +18,7 @@
          data-totp-recovery-toggle in admin.js. */ ?>
 <form method="post" action="/admin/totp" data-submit-once>
     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
+    <?php require __DIR__ . '/_remember.php'; ?>
     <div class="osf-field">
         <label for="code">Authentication code</label>
         <input type="text" id="code" name="code" autocomplete="one-time-code"

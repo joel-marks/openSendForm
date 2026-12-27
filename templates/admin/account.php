@@ -1,5 +1,6 @@
 <?php
 use function OpenSendForm\Admin\h;
+use function OpenSendForm\Admin\icon;
 
 /**
  * @var string $email
@@ -7,6 +8,8 @@ use function OpenSendForm\Admin\h;
  * @var bool   $totpEnabled
  * @var int    $minPasswordLength
  * @var string $csrf
+ * @var list<array{id: int, selector: string, label: string, created_at: string, last_used_at: string, expires_at: string}> $devices
+ * @var string|null $thisDevice The selector of the device this session belongs to.
  */
 ?>
 <h1>Your account</h1>
@@ -71,4 +74,55 @@ use function OpenSendForm\Admin\h;
         </div>
         <button type="submit">Change password</button>
     </form>
+</section>
+
+<section id="devices">
+    <h2>Remembered devices</h2>
+    <?php if ($devices === []): ?>
+        <p>No device is remembered. To add one, tick <strong>Keep me signed in on this device</strong>
+            when you sign in.</p>
+    <?php else: ?>
+        <p>These devices sign in without a password or code. Remove any that you do not know or no
+            longer use: it is then signed out. They are all removed when you change your password or
+            email, or turn two-factor authentication on or off.</p>
+        <div class="osf-table-wrap">
+            <table class="osf-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Device</th>
+                        <th scope="col">Added (UTC)</th>
+                        <th scope="col">Last used (UTC)</th>
+                        <th scope="col">Ends (UTC)</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($devices as $device): ?>
+                    <tr>
+                        <td data-label="Device">
+                            <?= h($device['label']) ?>
+                            <?php if ($device['selector'] === $thisDevice): ?><span class="osf-badge osf-badge--info">this device</span><?php endif; ?>
+                        </td>
+                        <td data-label="Added (UTC)"><?= h(substr($device['created_at'], 0, 16)) ?></td>
+                        <td data-label="Last used (UTC)"><?= h(substr($device['last_used_at'], 0, 16)) ?></td>
+                        <td data-label="Ends (UTC)"><?= h(substr($device['expires_at'], 0, 16)) ?></td>
+                        <td data-label="Actions">
+                            <form class="osf-inline-form" method="post" action="/admin/account/devices/<?= $device['id'] ?>/remove">
+                                <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
+                                <button type="submit" class="osf-danger osf-btn-sm"
+                                        aria-label="Remove <?= h($device['label']) ?>, added <?= h(substr($device['created_at'], 0, 16)) ?>"><?= icon('trash-2') ?> Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <form method="post" action="/admin/account/devices/remove-all">
+            <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
+            <div class="osf-actions">
+                <button type="submit" class="osf-danger"><?= icon('trash-2') ?> Remove all</button>
+            </div>
+        </form>
+    <?php endif; ?>
 </section>

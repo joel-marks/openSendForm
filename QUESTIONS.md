@@ -917,3 +917,22 @@ Nothing blocks. Please confirm or correct:
 7. **MySQL** is not mentioned in the guide, because it cannot be installed. The page describes SQLite.
 8. **The sample texts** were not read by a lawyer.
 9. **Wide tables scroll sideways on a phone,** as in the other guides.
+
+## Remembered devices (2026-12-27, feature/remember-device)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Removing a device also ends the sessions it started.** The prompt only says that the device is removed. Otherwise a stolen device
+   could go on for up to 12 hours. The session in which you press Remove, or change your password, goes on.
+2. **Sessions without a remembered device are not ended by a password change,** as before. Ending them too would be a new rule.
+3. **Rollback to 0.8.0** restores the old database, so remembered devices are gone. Rolling back a later version restores its copy of
+   the database, and with it devices that were removed after that upgrade, if their 30 days are not over. The same is true of an old
+   password.
+4. **If the answer with the new validator is lost** (connection drops) and the browser comes back after more than 60 seconds, it looks
+   like a stolen validator: the device is removed and a full login is needed. This follows from the rule in the prompt.
+5. **Typed secrets come back in the page** (new SMTP password, Turnstile secret, the new admin's password) when only the current password
+   was wrong, because the prompt says to keep all other input. In all other refusals they are still cleared. Stored ones are never shown.
+6. **An empty password field does not count as an attempt.** Without JavaScript the first press of Save is how the page asks.
+7. **Turning email sending on or off does not ask,** nor does creating a form or changing its Turnstile keys or websites.
+8. **Behind a proxy that ends HTTPS** and does not set `HTTPS` for PHP, the cookie has no `Secure`, like the session cookie so far.
+9. **The README table now has sessions and devices.** Administrator accounts and settings are still only in the guide.

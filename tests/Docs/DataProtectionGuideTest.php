@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenSendForm\Tests\Docs;
 
 use OpenSendForm\Auth\AuthService;
+use OpenSendForm\Auth\RememberedDevices;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Privacy\Sweep;
@@ -70,8 +71,9 @@ final class DataProtectionGuideTest extends TestCase
         [$ip, $form] = self::sendingWindows();
         $ip = self::whole($ip, 60);
         $form = self::whole($form, 3600);
-        $idle = self::whole(self::sessionDefault('idleTimeoutSeconds'), 60);
-        $session = self::whole(self::sessionDefault('absoluteTimeoutSeconds'), 3600);
+        $idle = self::whole(AuthService::IDLE_SECONDS, 3600);
+        $session = self::whole(AuthService::ABSOLUTE_SECONDS, 3600);
+        $device = RememberedDevices::DAYS;
         $sweep = self::whole(Sweep::INTERVAL_SECONDS, 3600);
         $update = self::whole(UpdateChecker::INTERVAL_SECONDS, 3600);
 
@@ -89,7 +91,8 @@ final class DataProtectionGuideTest extends TestCase
             "| After {$ip} minute for the IP address and {$form} hour for the form, at the next clean-up |" => 1,
             "| After {$copy} days. An upgrade also deletes all but the {$copies} newest |" => 1,
             "| After {$login} minutes, at the next clean-up |" => 1,
-            "after {$idle} minutes without use, and after {$session} hours in any case" => 1,
+            "| {$device} days after the sign-in, or sooner" => 1,
+            "after {$idle} hours without use, and after {$session} hours in any case" => 1,
             "the record after {$test} days |" => 1,
             "if it has not run for {$sweep} hour." => 1,
             // Third parties
@@ -156,22 +159,10 @@ final class DataProtectionGuideTest extends TestCase
         return [$windows[0], $windows[1]];
     }
 
-    /** AppFactory passes the same values; see testTheSessionTimesAreTheOnesInUse. */
-    private static function sessionDefault(string $name): int
-    {
-        foreach ((new \ReflectionMethod(AuthService::class, '__construct'))->getParameters() as $parameter) {
-            if ($parameter->getName() === $name) {
-                return (int) $parameter->getDefaultValue();
-            }
-        }
-        self::fail("AuthService has no {$name}");
-    }
-
     public function testTheSessionTimesAreTheOnesInUse(): void
     {
         self::assertMatchesRegularExpression(
-            '/rateLoginWindowSeconds\(\),(?:\s*\/\/[^\n]*)*\s*' . self::sessionDefault('idleTimeoutSeconds')
-                . ',\s*' . self::sessionDefault('absoluteTimeoutSeconds') . ',/',
+            '/rateLoginWindowSeconds\(\),\s*AuthService::IDLE_SECONDS,\s*AuthService::ABSOLUTE_SECONDS,/',
             (string) file_get_contents(dirname(__DIR__, 2) . '/src/AppFactory.php')
         );
     }
@@ -192,6 +183,7 @@ final class DataProtectionGuideTest extends TestCase
             'README.md', 'docs/src/content/docs/index.mdx', 'docs/src/content/docs/guides/index.mdx',
             'docs/src/content/docs/guides/data-protection.mdx', 'docs/src/components/DataFlow.astro',
             'templates/admin/form_edit.php', '.github/release-notes/v0.8.0.md',
+            '.github/release-notes/v0.9.0.md',
         ];
         foreach ($files as $file) {
             self::assertDoesNotMatchRegularExpression(

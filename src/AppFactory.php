@@ -11,9 +11,11 @@ use OpenSendForm\Admin\TemplateRenderer;
 use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
+use OpenSendForm\Auth\DeviceSignIn;
 use OpenSendForm\Auth\NativeSession;
 use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
+use OpenSendForm\Auth\RememberedDevices;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Auth\Totp;
 use OpenSendForm\Auth\TotpVerifier;
@@ -143,7 +145,6 @@ final class AppFactory
         $dns ??= BoundedDnsChecker::fromSystem();
         $clock ??= new SystemClock();
         $turnstile ??= new CurlTurnstileVerifier();
-        $session ??= new NativeSession();
         $mailDns ??= new SystemDnsResolver();
         $mailerFactory ??= new PhpMailerFactory();
         $updateHttp ??= new CurlHttpClient(UpdateChecker::TIMEOUT_SECONDS);
@@ -151,13 +152,20 @@ final class AppFactory
         // Gating is opt-in: enabled only when explicit install paths are given.
         $gateInstall = $installPaths !== null;
         $installPaths ??= Paths::production();
+        $session ??= new NativeSession($installPaths->sessionsDir());
 
         $upgrader ??= new Upgrader($installPaths, $config, $db, $clock, dirname(__DIR__));
 
         $container = self::buildContainer($config, $db, $dns, $clock, $mailer, $turnstile, $session, $installPaths, $mailDns, $mailerFactory, $updateHttp, $upgrader, $smtpSession ?? new PhpMailerSmtpSession());
         $container->set(AfterResponse::class, new AfterResponse());
         // Without real install paths (tests) no files are deleted.
-        $container->set(Sweep::class, new Sweep($db, $clock, $config, $gateInstall ? $installPaths->backupsDir() : null));
+        $container->set(Sweep::class, new Sweep(
+            $db,
+            $clock,
+            $config,
+            $gateInstall ? $installPaths->backupsDir() : null,
+            $gateInstall ? $installPaths->sessionsDir() : null
+        ));
 
         SlimAppFactory::setContainer($container);
         $app = SlimAppFactory::create();
@@ -301,27 +309,27 @@ final class AppFactory
         $container->set(AdminRepository::class, $adminRepo);
         $container->set(Csrf::class, new Csrf($session));
         $container->set(Flash::class, new Flash($session));
-        $container->set(
-            AuthService::class,
-            new AuthService(
-                $adminRepo,
-                $hasher,
-                $totpVerifier,
-                $session,
-                $limiter,
-                $clock,
-                $config->rateLoginPerIp(),
-                $config->rateLoginPerEmail(),
-                $config->rateLoginWindowSeconds(),
-                // Session idle/absolute lifetimes are timeouts, not rate limits;
-                // keep the constructor defaults (30 min / 12 h).
-                1800,
-                43200,
-                null,
-                $config->rateTotpPerAdmin(),
-                $config->rateTotpPerIp()
-            )
+        $devices = new RememberedDevices($db, $clock);
+        $container->set(RememberedDevices::class, $devices);
+        $auth = new AuthService(
+            $adminRepo,
+            $hasher,
+            $totpVerifier,
+            $session,
+            $limiter,
+            $clock,
+            $config->rateLoginPerIp(),
+            $config->rateLoginPerEmail(),
+            $config->rateLoginWindowSeconds(),
+            AuthService::IDLE_SECONDS,
+            AuthService::ABSOLUTE_SECONDS,
+            null,
+            $config->rateTotpPerAdmin(),
+            $config->rateTotpPerIp(),
+            $devices
         );
+        $container->set(AuthService::class, $auth);
+        $container->set(DeviceSignIn::class, new DeviceSignIn($auth, $devices, $clock));
         $container->set(
             TemplateRenderer::class,
             new TemplateRenderer(dirname(__DIR__) . '/templates/admin')

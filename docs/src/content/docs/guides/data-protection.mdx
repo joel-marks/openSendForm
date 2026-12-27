@@ -8,7 +8,7 @@ import DataFlow from '../../../components/DataFlow.astro';
 This page is for the people who decide about a website's forms and answer for them under data protection law (data controllers), and for their advisers.
 
 :::note[Information, not legal advice]
-openSendForm is designed to support GDPR compliance. Software alone cannot achieve that: it also depends on how you set it up, on your suppliers, and on what you do with the messages. This page is information, not legal advice. It describes version 0.8.0.
+openSendForm is designed to support GDPR compliance. Software alone cannot achieve that: it also depends on how you set it up, on your suppliers, and on what you do with the messages. This page is information, not legal advice. It describes version 0.9.0.
 :::
 
 ## In short
@@ -67,7 +67,8 @@ A keyed hash is a code made with a secret of your server. The address cannot be 
 | --- | --- | --- | --- |
 | Administrator accounts: name, email address, password (hashed), two-factor secret, recovery codes (hashed), and when the account was made, changed and last used | To sign in | Database | When another administrator deletes the account under **Admins** |
 | Sign-in limits: a keyed hash of the IP address and of the email address that was tried, or of the account | To stop people from guessing passwords and codes | Database | After 15 minutes, at the next clean-up |
-| Sign-in session, with one cookie in the administrator's browser | To stay signed in | PHP's session folder on your web host | It stops working after 30 minutes without use, and after 12 hours in any case. PHP removes the file later |
+| Sign-in session, with one cookie in the administrator's browser | To stay signed in while working | `var/sessions/`. In 0.8.0 and older: PHP's session folder on your web host | It stops working after 2 hours without use, and after 12 hours in any case. The file is deleted at the next clean-up |
+| Remembered devices, only if an administrator ticks **Keep me signed in on this device**: a short name such as "Firefox on macOS", when it was added and last used, when it ends, and a hash of the key in another cookie in the administrator's browser | To sign in on that device without a password or code | Database | 30 days after the sign-in, or sooner when it is removed under **Account**, at log out, or when the administrator's password, email address or two-factor sign-in changes |
 | Light or dark theme | To remember the choice | The administrator's browser | When the browser's data is cleared |
 | Form settings: name, recipient address, contact address, allowed websites, Turnstile keys, the state of the last delivery | To run the form | Database | When you delete the form |
 | Test messages of the hourly check. They contain the recipient address of one form, and go to the From address | To find faults before your visitors do | Database | The text once it is sent or has failed, the record after 2 days |
@@ -141,6 +142,8 @@ The other spam protection stays on: the hidden trap field, signed tokens, the li
 - It keeps little, and deletes it on time.
 - Its database, settings and copies are outside the folder that the web shows, if the address points to `public/` as [the installation guide](/guides/install/) says.
 - Administrators sign in with a password of which only a hash is stored. They can add two-factor sign-in. The number of attempts is limited.
+- An administrator can choose to stay signed in on a device. A copied key of such a device stops working once the real device uses its key again, and using an old copy removes the device. The full browser details and the IP address of the device are not stored.
+- The current password is needed to change who a form's messages go to, to change the mail server or From details, and to add an administrator.
 - The admin panel never shows the text of a message.
 - A form refuses messages from websites that are not on its list.
 - What a visitor types cannot change who the email goes to. Only the email address goes into the email's headers, as the reply address, and only if it is valid.

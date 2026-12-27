@@ -8,6 +8,7 @@ use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
 use OpenSendForm\Auth\SessionInterface;
 use OpenSendForm\Config;
+use OpenSendForm\Http\ClientIpResolver;
 use OpenSendForm\Install\ConfigWriter;
 use OpenSendForm\Install\CronCommands;
 use OpenSendForm\Mail\MailboxChecker;
@@ -28,7 +29,8 @@ use Throwable;
  *   1. Edit the SMTP settings and the From identity, persisted to var/config.php
  *      via the atomic ConfigWriter. The password is write-only (blank keeps the
  *      stored one, same rule as the Turnstile secret), and when an environment
- *      variable is shadowing a stored value a notice names the setting.
+ *      variable is shadowing a stored value a notice names the setting. Changing
+ *      any of them needs the current password; the on/off switch does not.
  *   2. Send a test email through the currently SAVED settings; a success offers
  *      a one-click "turn sending on" when it is still off.
  *   3. Check the sending domain's SPF / DKIM / DMARC records and, for anything
@@ -80,6 +82,8 @@ final class MailController
         }
 
         $data = self::formData($request);
+        unset($data['keep_password']);
+        $data['ask_password'] = self::changedSettings($c, $data) !== [];
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             return self::renderMail($c, $response, $data, 'Your session expired. Please try again.', 400);
         }
@@ -111,6 +115,15 @@ final class MailController
         // cannot be used, so reject that combination plainly.
         if ($user === '' && $passwordInput !== '') {
             return self::invalid($c, $response, $data, 'Enter a username to use with that password - or leave both the username and password blank if your server sends without a login.');
+        }
+
+        if ($data['ask_password']) {
+            $denied = self::confirmPassword($c, $request, $data);
+            if ($denied !== null) {
+                $status = $denied === AuthService::RATE_LIMITED_MESSAGE ? 429 : 401;
+
+                return self::renderMail($c, $response, ['keep_password' => true] + $data, $denied, $status);
+            }
         }
 
         $changes = [
@@ -145,6 +158,59 @@ final class MailController
         }
 
         return self::redirect($response, '/admin/email/settings');
+    }
+
+    /**
+     * The SMTP and From settings that saving would really change. A value that is
+     * already stored, or already in use through an environment variable, is no change.
+     *
+     * @param array<string, mixed> $data
+     *
+     * @return list<string> Config keys.
+     */
+    private static function changedSettings(ContainerInterface $c, array $data): array
+    {
+        $text = static fn (string $field): string => trim((string) ($data[$field] ?? ''));
+        $submitted = [
+            'SMTP_HOST'         => $text('smtp_host'),
+            'SMTP_PORT'         => $text('smtp_port'),
+            'SMTP_ENCRYPTION'   => MailSettingsForm::normaliseEncryption($text('smtp_encryption')),
+            'SMTP_USER'         => $text('smtp_user'),
+            'MAIL_FROM_ADDRESS' => $text('mail_from_address'),
+            'MAIL_FROM_NAME'    => $text('mail_from_name'),
+        ];
+        // Left blank, the password stays as it is.
+        if ((string) ($data['smtp_pass'] ?? '') !== '') {
+            $submitted['SMTP_PASS'] = (string) $data['smtp_pass'];
+        }
+
+        $stored = self::configWriter($c)->currentFileValues();
+        $defaults = Config::defaults();
+        $changed = [];
+        foreach ($submitted as $key => $value) {
+            if (!in_array($value, [$stored[$key] ?? $defaults[$key], self::config($c)->get($key)], true)) {
+                $changed[] = $key;
+            }
+        }
+
+        return $changed;
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function confirmPassword(ContainerInterface $c, ServerRequestInterface $request, array $data): ?string
+    {
+        /** @var ClientIpResolver $resolver */
+        $resolver = $c->get(ClientIpResolver::class);
+        $forwardedFor = $request->getHeaderLine('X-Forwarded-For');
+        $ip = $resolver->resolve(
+            (string) ($request->getServerParams()['REMOTE_ADDR'] ?? ''),
+            $forwardedFor === '' ? null : $forwardedFor
+        );
+        $admin = self::auth($c)->currentAdmin();
+
+        return $admin === null
+            ? 'Your session expired. Please try again.'
+            : self::auth($c)->confirmPassword($admin, $data['current_password'] ?? null, $ip);
     }
 
     /**
@@ -364,7 +430,11 @@ final class MailController
         $vars = [
             'title'          => 'Email settings',
             'error'          => $error,
-            // Form field values (submitted-on-error take precedence; never the password).
+            'askPassword'    => ($data['ask_password'] ?? false) === true,
+            // Form field values (submitted-on-error take precedence). An SMTP password that
+            // was just typed comes back only when the admin's own one was wrong; the
+            // stored one never does.
+            'typedPassword'  => ($data['keep_password'] ?? false) === true ? (string) ($data['smtp_pass'] ?? '') : '',
             'smtpHost'       => $useSubmitted ? (string) ($data['smtp_host'] ?? '') : ($mailConfigured ? $config->smtpHost() : ''),
             'smtpPort'       => $port,
             'smtpEncryption' => $encryption,

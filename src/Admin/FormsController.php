@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace OpenSendForm\Admin;
 
 use InvalidArgumentException;
+use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
+use OpenSendForm\Http\ClientIpResolver;
 use OpenSendForm\Embed\AiInstructions;
 use OpenSendForm\Embed\EmbedCode;
 use OpenSendForm\Embed\EmbedStatus;
@@ -24,8 +26,11 @@ use Psr\Http\Message\ServerRequestInterface;
  * All validation and normalisation is delegated to FormRepository — the
  * controller only marshals request input, decides the Turnstile pairing, and
  * re-renders inline on failure with the submitted values preserved. The
- * Turnstile secret is write-only: it is never echoed back; the edit screen
+ * Turnstile secret is write-only: a stored one is never shown; the edit screen
  * shows a set/not-set indicator instead.
+ *
+ * A new recipient for an existing form needs the current password: whoever gets the
+ * messages is what a stolen session would change.
  */
 final class FormsController
 {
@@ -146,6 +151,15 @@ final class FormsController
 
         $input = self::readInput($data);
 
+        if (self::recipientChanges($form, $data)) {
+            $denied = self::confirmPassword($c, $request, $data);
+            if ($denied !== null) {
+                $status = $denied === AuthService::RATE_LIMITED_MESSAGE ? 429 : 401;
+
+                return self::renderInvalid($c, $request, $response, $form, $data, $denied, $status, true);
+            }
+        }
+
         try {
             $pair = self::resolveTurnstile($input['tsSitekey'], $input['tsSecret'], $form['turnstile_secret']);
             $checked = $pair[1] === null
@@ -184,6 +198,34 @@ final class FormsController
         }
 
         return self::redirect($response, '/admin/forms/' . (int) $form['id'] . '/edit');
+    }
+
+    /**
+     * @param array<string, mixed> $form
+     * @param array<string, mixed> $data
+     */
+    private static function recipientChanges(array $form, array $data): bool
+    {
+        return trim((string) ($data['recipient'] ?? '')) !== $form['recipient_email'];
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function confirmPassword(ContainerInterface $c, ServerRequestInterface $request, array $data): ?string
+    {
+        /** @var AuthService $auth */
+        $auth = $c->get(AuthService::class);
+        /** @var ClientIpResolver $resolver */
+        $resolver = $c->get(ClientIpResolver::class);
+        $forwardedFor = $request->getHeaderLine('X-Forwarded-For');
+        $ip = $resolver->resolve(
+            (string) ($request->getServerParams()['REMOTE_ADDR'] ?? ''),
+            $forwardedFor === '' ? null : $forwardedFor
+        );
+        $admin = $auth->currentAdmin();
+
+        return $admin === null
+            ? 'Your session expired. Please try again.'
+            : $auth->confirmPassword($admin, $data['current_password'] ?? null, $ip);
     }
 
     // --- Embed code: what the website has ---------------------------------
@@ -529,7 +571,9 @@ final class FormsController
 
     /**
      * Re-render the edit form after a validation failure, preserving the
-     * submitted values (never the secret) and showing the message inline.
+     * submitted values and showing the message inline. With $keepSecret a
+     * Turnstile secret that was just typed comes back too: when only the password was
+     * wrong, nothing else should have to be typed again. A stored one never does.
      *
      * @param array<string, mixed>|null $form Existing form on edit, null on create.
      * @param array<string, mixed>      $data Raw posted data.
@@ -541,7 +585,8 @@ final class FormsController
         ?array $form,
         array $data,
         string $message,
-        int $status
+        int $status,
+        bool $keepSecret = false
     ): ResponseInterface {
         $vars = [
             'title'              => $form === null ? 'New form' : 'Edit form',
@@ -557,7 +602,8 @@ final class FormsController
             'contact'            => (string) ($data['contact_email'] ?? ''),
             'confetti'           => isset($data['confetti']),
             'turnstileSitekey'   => (string) ($data['turnstile_sitekey'] ?? ''),
-            // Never echo the secret; keep the existing set/not-set state.
+            'typedSecret'        => $keepSecret ? (string) ($data['turnstile_secret'] ?? '') : '',
+            'askPassword'        => $form !== null && self::recipientChanges($form, $data),
             'turnstileSecretSet' => $form !== null && ($form['turnstile_secret'] ?? null) !== null,
             'turnstileFault'     => $form === null ? null : self::turnstileFault($c, $form),
             'error'              => $message,

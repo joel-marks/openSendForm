@@ -247,7 +247,7 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 ## Packaging
 `bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.9.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
-1.5 MB** (verified; now about 995,000 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
+1.5 MB** (verified; now about 1,011,000 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
 installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app never loads.
 
 ## Known gaps / not built (by design)

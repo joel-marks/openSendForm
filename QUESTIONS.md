@@ -851,7 +851,7 @@ Found by installing the release zip and causing each failure. The app was not ch
    - *Product, item 6:* the test's text for the email field was lost, so the browser refused to send an empty required
      field. All failures on a quiet computer were this ("submit answered", "other JSON", "a starter from before", confetti).
    - *Product, server:* two first submissions in the same moment both made the rate counter's row, and one got a 500. The
-     visitor saw an error and kept the text. Fixed in `RateLimiter`; 3 of 300 failed before, 0 of 600 after.
+     visitor saw an error and kept the text. Fixed in `RateLimiter`; see item 10.
    - *Tests, only on an overloaded computer:* `min_seconds` and the length of the confetti were timed by the test instead
      of the page; "several forms" typed behind a dialog; waits were too short.
    - *Tests:* each run left about 16 PHP processes behind, thousands in all. Both suites now stop them.
@@ -859,5 +859,15 @@ Found by installing the release zip and causing each failure. The app was not ch
    took the focus from a visitor who had gone on to type in the other form or elsewhere on the page. The next letters were
    lost, and a space pressed OK. The dialog, and the message at a refused email address, now leave the focus with someone
    who is typing outside that form.
+   Commit a962003.
 9. **Accents typed with a dead key, and Asian input methods,** are not tested at the moment of wrapping: the test tools cannot
    type that way in Firefox.
+10. **REVIEW NEEDED before 0.7.0 is merged: the fix for simultaneous messages** (commit 2affe2b, `RateLimiter::hit`).
+   - *Cause:* the limiter looks for the counter row and then makes it. Two requests that are first in a window (one minute
+     per address, one hour per form) can both find none; the second INSERT breaks the primary key and gives a 500.
+   - *Before the fix, also in v0.6.0:* the refused message was not stored or sent. With JavaScript the visitor saw an error,
+     never a success, and kept the text. Without JavaScript (allow_nojs) the browser shows an error reply instead.
+   - *Fix:* when the INSERT fails, count on the existing row; if there is none, the error is passed on as before.
+   - *To judge:* that request counts itself as the second, also if more came in between, so a limit can be passed by a few
+     in the same moment. The limiter already allowed that by design. The admin login uses the same limiter.
+   - *Not tested:* MySQL, which cannot be installed yet, and its handling of a failed INSERT.

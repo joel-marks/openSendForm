@@ -215,6 +215,7 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 
 ## Open items
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
+- **0.7.0 waits for the architect's review** of the RateLimiter fix. QUESTIONS.md, AI integration 10.
 - QUESTIONS.md, AI integration 6 (on-screen keyboard of a phone not tested), 9 (dead keys not tested); embed polish.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.

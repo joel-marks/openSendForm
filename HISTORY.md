@@ -3077,3 +3077,21 @@ and operator-approved.
 - Found: Firefox can lose a typed letter while osf.js wraps the form, also in 0.6.0 (QUESTIONS.md, AI integration 6).
 - Deviations: not merged and not released, because the Firefox suite does not pass reliably and the fix is in osf.js,
   which was not to be changed.
+
+
+## 2026-12-27 - 0.7.0: typing in Firefox, simultaneous messages, focus
+- Branch: feature/ai-integration (pull request 62, not merged)
+- Product faults fixed, all also in v0.6.0:
+  1. ecf492b: Firefox lost typed or pasted text, or crashed the page, when osf.js wrapped a form in use. No `moveBefore`
+     in Firefox any more. 12 of 12 single-line cases failed before; all 18 pass now, 60 tries each.
+  2. 2affe2b: two first submissions in the same moment made the same rate counter row; one got a 500 and was not stored.
+     Groups of 12 at once: v0.6.0 refused 7 of 1,200, this version 0 of 1,200, all stored.
+  3. a962003: the dialog of one form took the focus from someone typing outside it.
+- Tests: "typing while it connects" (current, 0.6.0 and old embed code; email, text, textarea; caret at the end and in the
+  middle; three speeds and pasting), keys on the button while it moves into the Turnstile row, focus with two forms, two
+  RateLimiter tests. `BROWSER=` and `TRACE=` options. Random failures classed in QUESTIONS.md, AI integration 7.
+- Test results: `embed-resilience.mjs` five times in a row in each browser, one at a time: 114 of 114 every time. An earlier
+  set of five also passed (113 checks), and was repeated because fix 3 changed osf.js. PHPUnit 1171 tests OK.
+  `embed-admin.mjs` 12 of 12 in both browsers. osf.js 29,036 bytes (limit 29 KB).
+- Not tested: the on-screen keyboard of a phone; simultaneous messages with MySQL.
+- Deviations: not merged and not released, by Joel's instruction: the architect reviews fix 2 first.

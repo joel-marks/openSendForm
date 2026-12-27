@@ -14,6 +14,11 @@ submission, filters abuse programmatically, and relays it by authenticated
 email to the site owner. No third-party form service, no subscriptions, no Node
 or Docker on the server, and nothing for end clients to maintain.
 
+**Data protection:** openSendForm passes messages on and does not keep them. A message is
+deleted as soon as it is delivered. It is designed to support GDPR compliance. See
+[Data protection and GDPR](https://opensendform.com/guides/data-protection/) for what is
+stored, for how long, and who receives data.
+
 The short name **`osf-php`** is used for the release zip (`osf-php-vX.Y.Z.zip`)
 and the package metadata, so the project is never mistaken for an unrelated,
 general-purpose "OSF".

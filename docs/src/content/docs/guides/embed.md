@@ -126,21 +126,32 @@ If the form uses Turnstile, the button moves into one row with the Turnstile box
 
 ## WordPress and page builders
 
-Some systems change scripts when they save or show a page. Then the form does not work: it keeps saying "This form needs JavaScript."
+### WordPress
 
-**WordPress** does this to scripts in pages, posts and Custom HTML blocks. Split the code:
+1. Sign in to WordPress as an administrator. WordPress removes forms from the text of some other users.
+2. Open the page and add a **Custom HTML** block.
+3. Paste the whole embed code into it, in one piece. If the block has tabs, use **HTML**, also for the script.
+4. Publish the page.
 
-1. Put the first part, from `<form` to `</form>`, in a **Custom HTML** block. Do this as an administrator, because WordPress removes forms from the text of some other users.
-2. Put the second part, from `<script>` to `</script>`, in the footer of the website. Many themes have a setting for footer code, and there are plugins for it. A developer can also add it to a child theme.
+In the classic editor, paste the whole code on the **Code** tab. Older versions call it **Text**. Do not paste it on the **Visual** tab.
 
-**In other page builders,** use the element for HTML or custom code, and paste the whole code. Do not use a text element.
+:::caution[Code from before version 0.7.0]
+WordPress breaks the script of older embed code, and the form keeps saying "This form needs JavaScript." Upgrade openSendForm, press **Copy embed code** again and replace the whole code. If you changed the fields, keep them and replace only the script.
+:::
 
-Then check the published page, not the preview:
+### Page builders
 
-1. Open the page and view its source.
-2. Find the script. It must be the same as in the admin panel, with no added `<p>` or `<br>`, and with every `&` as it was.
+Use the element for HTML or custom code, and paste the whole code. Do not use a text element.
 
-Plugins that combine, delay or shorten JavaScript can break the script too. Exclude it there if the form does not work.
+### If it does not work
+
+Some plugins and page builders change scripts, for example to combine, delay or shorten them. Then the form keeps saying "This form needs JavaScript."
+
+1. Open the published page and view its source.
+2. Find the script. It must be the same as in the admin panel.
+3. If it is not, exclude it in the plugin that changes it.
+
+If you cannot exclude it, split the code. Leave the part from `<form` to `</form>` in the page, and put the part from `<script>` to `</script>` in the footer of the website. Many themes have a setting for footer code.
 
 If your website has a Content Security Policy, see [the list of entries](/osf-integration.md) under "Content Security Policy".
 
@@ -173,7 +184,7 @@ The form's page remembers the code you last copied, and tells you where you stan
 | Notice | What to do |
 | --- | --- |
 | "The embed code on your website is out of date." | Replace the parts that the notice shows. Your own fields can stay |
-| "Newer embed code is available. Your current code keeps working." | Nothing, unless you want the improvements |
+| "Newer embed code is available. Your current code keeps working." | Nothing, unless you want the improvements or your website runs on WordPress. See [WordPress](#wordpress) |
 | "Embed code was improved in version 0.6.0." | Copy the code again. Older code cannot protect visitors when the connection fails |
 
 openSendForm cannot see your website. It only knows what you copied. **Copy AI instructions** counts as well, because it contains the same code.

@@ -7,7 +7,8 @@ openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel ho
 install serves many websites. End-to-end, current release **v0.6.0**, next 0.7.0: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0 does not change it.
+with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
+changed the starter so that it works in WordPress, and only WordPress websites need that.
 Suite: **1168 tests**, plus 94 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
@@ -16,7 +17,7 @@ Suite: **1168 tests**, plus 94 embed and 12 admin browser checks each in Firefox
   `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
 - `_to-delete/` is gitignored and excluded by build/verify-release.
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
-  `embed-resilience.mjs` (`PART=1/2` splits it) and `embed-admin.mjs` start their own server and database; run
+  `embed-resilience.mjs` (`PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `embed-admin.mjs` start their own server and database; run
   them after any change to the embed or its notices.
 
 ## Website and docs (docs/)
@@ -61,7 +62,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **allow_nojs with Turnstile** generates the default code, so toggling Turnstile then changes the embed code.
 
 - `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
-  starter `templates/embed/starter.js` (limit 8 KB, now 8,006 bytes). The README and `tests/embed-manual.html`
+  starter `templates/embed/starter.js` (limit 8.5 KB, now 8,292 bytes; no `&`, no `<`). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - The starter loads `osf.js` (within one screen height, or on first use; `data-osf-load="focus"` waits for
   use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 28 KB (now 28,596 bytes).
@@ -87,14 +88,15 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`.
 
 ## Instructions for AI coding tools (0.7.0)
-- **One master: `templates/embed/osf-integration.md`** (limit 16 KB, now 14,739 bytes, ASCII). Ships in the zip; the
+- **One master: `templates/embed/osf-integration.md`** (limit 16 KB, now 14,809 bytes, ASCII). Ships in the zip; the
   website publishes it at build time. Raise its version and date when it changes; that alone redeploys the site.
 - `Embed\AiInstructions::forForm` puts the form's public details and exact embed code above it, from named values
   only: never the recipient, the Turnstile keys or other settings. Copying it counts as copying the embed code.
 - `AiInstructionsTest`: every attribute, event, code and variable in the file exists in the code, and the reverse
   for events and variables. The framework examples were run in real projects, which are not kept.
-- **WordPress breaks the starter in page content** (`wptexturize` turns `&&` into `&#038;&#038;`; confirmed on 7.2,
-  block and classic themes). Documented way: form in a Custom HTML block, script in the footer. QUESTIONS.md.
+- **WordPress alters scripts in page content** (`wptexturize` escapes `&` between `<` and `>`, `wpautop` adds tags), so
+  the starter has neither `&` nor `<` (EmbedCodeTest). Tested by hand in a real 7.2 (Custom HTML block in a block and
+  a classic theme, classic editor). Code from 0.6.0 does not work there.
 
 ## Embed code notices (admin)
 - `Embed\EmbedStatus` compares the current code with the last copied code (`forms.embed_copied`, JSON: fingerprint,
@@ -210,7 +212,7 @@ installs older than 0.5.1 on such hosts. `osf_prune_vendor` drops what the app n
 
 ## Open items
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.
-- QUESTIONS.md, AI integration 1: change the starter so that WordPress cannot break it? QUESTIONS.md, embed polish.
+- QUESTIONS.md, AI integration and embed polish.
 - Hero illustration: under 50rem, and on very tall screens, its top passes under the header before the
   movement ends. QUESTIONS.md, hero illustration.
 - QUESTIONS.md, docs site and 0.5.4: npm audit, favicon, document roots forced into `public_html`, alert timing.

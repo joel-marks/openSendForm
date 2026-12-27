@@ -825,14 +825,16 @@ Found by installing the release zip and causing each failure. The app was not ch
 
 ## AI integration (feature/ai-integration, 2026-12-27)
 
-1. **RULING NEEDED: WordPress breaks the 0.6.0 embed code in page content.** Found while checking the examples. In a
+1. **RESOLVED (2026-12-27, 0.7.0).** **WordPress breaks the 0.6.0 embed code in page content.** Found while checking the examples. In a
    Custom HTML block, WordPress 7.2 (block theme and classic theme) reads `tries < 10 ... >` in the starter as a tag
    and turns `&&` into `&#038;&#038;`. The script then has a syntax error, and the form stays off with "This form needs
    JavaScript." Nothing is lost, but the form never works. The code was frozen for this sprint, so only the
    documentation changed: form in the block, script in the footer (tested in both themes). A later starter could avoid
    `<` before `&`, at the cost of new embed code: forms show the neutral "newer code" notice. Wanted?
    Client websites on WordPress that are being updated now should be checked.
-2. **Classic editor:** WordPress also adds `<p>` and `<br>` there. The guides name only the Custom HTML block.
+   *Ruling:* fix it in 0.7.0. The starter has no `&` and no `<` any more. Pasted in one piece, it works in a Custom HTML
+   block (block and classic theme) and in the classic editor.
+2. **Classic editor:** WordPress adds `<p>` and `<br>` between the fields there, but leaves the script alone. It works.
 3. **Online version check:** the file asks the AI to compare its version online. Until the site is
    deployed with this branch, that address gives 404, which the test sessions reported and handled.
 4. **Other languages:** the built-in messages are English only. The file says to use `data-osf-ui="none"` for others.

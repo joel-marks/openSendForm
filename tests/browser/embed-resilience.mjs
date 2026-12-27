@@ -27,6 +27,7 @@
  *   node tests/browser/embed-resilience.mjs --screenshots <folder>
  *   PART=1/3 node tests/browser/embed-resilience.mjs    one third of the tests, to
  *                                                       run the parts side by side
+ *   STARTER=v0.6.0 node tests/browser/embed-resilience.mjs   with the starter of that release
  *
  * About a minute and a half in one go. EXIT CODE: 0 iff every check passed in both browsers.
  */
@@ -75,6 +76,11 @@ const forms = JSON.parse(php(`
     $out[$name] = ['id' => $form['id'], 'key' => $form['form_key'], 'code' => EmbedCode::forForm($form, '${OSF}')];
   }
   echo json_encode($out);`));
+// The code that is on websites already, against this version of the server and osf.js.
+if (process.env.STARTER) {
+  const old = readFileSync(join(ROOT, `tests/browser/fixtures/starter-${process.env.STARTER}.js`), 'utf8');
+  for (const form of Object.values(forms)) form.code = form.code.replace(/<script>[^]*<\/script>/, () => `<script>\n${old}</script>`);
+}
 const servers = [];
 async function serve(at, extra = {}) {
   servers.push(spawn('php', ['-S', `127.0.0.1:${at}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env: { ...env, ...extra }, stdio: 'ignore' }));

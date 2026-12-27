@@ -105,11 +105,7 @@ If nothing may load before the visitor acts, add `data-osf-load="focus"` to the 
 
 `hugo --minify` shortens the script. It still works, but its hash for a CSP changes.
 
-**WordPress:** do not put the script in a page, post or Custom HTML block. WordPress changes `&` in it, and the form then never works. As an administrator, put only the `<form>` part in a Custom HTML block. Save the `<script>` part, with its tags, as `osf-script.html` in a child theme or small plugin, and print it in the footer from that theme's or plugin's PHP file:
-
-```php
-add_action('wp_footer', function () { readfile(__DIR__ . '/osf-script.html'); });
-```
+**WordPress:** as an administrator, paste the complete code in one piece into one **Custom HTML** block, on its HTML tab. In the classic editor, use the Code tab (Text in older versions). Only code copied from OSF 0.7.0 or newer works there: WordPress breaks the script of older code. If a plugin or page builder still alters the script, exclude it there. Only if that is impossible, put the `<form>` part in the page and the complete `<script>` part in the website's footer code.
 
 **React:** scripts inserted by React or `innerHTML` may not run. Save the code as `contact-form.html` and run an exact copy of the script. Do not turn the form into JSX. With Vite:
 
@@ -216,7 +212,7 @@ curl -i -H "Origin: https://www.example.com" https://forms.example.com/v1/form/F
 | the same, and the origin is listed | wrong key, or the form is not active | `unknown_form` | copy the embed code again, or activate the form |
 | `script_failed` or `token_failed`, with HTML instead of JSON, even with status 200 | bot protection on the OSF hosting | open `/health` on the OSF address: it must show `"status":"ok"` | the owner asks the host to exempt the OSF address |
 | only some visitors fail | a VPN or privacy tool, or the host blocks their network | try without it, or on another network | exempt the OSF address; set a contact email |
-| "This form needs JavaScript." stays | the script is missing, changed or blocked by CSP | a console error; compare the script | paste it again unchanged; allow it in the CSP |
+| "This form needs JavaScript." stays | the script is missing, changed or blocked by CSP | a console error; compare the script | paste it again unchanged; allow it in the CSP; on WordPress, copy new code from OSF 0.7.0 or newer |
 | `script_failed` or `turnstile_failed_to_load` | CSP or an ad blocker | CSP errors in the console; a clean browser profile | add the CSP entries |
 | the Turnstile widget shows an error | the hostname is not in the widget's settings | error `110200` | the user adds it in Cloudflare |
 | "Message sent", but nothing is stored | the hidden field was filled in, so it counted as spam | the value and visibility of `_osf_hp` | restore the field; keep it hidden |

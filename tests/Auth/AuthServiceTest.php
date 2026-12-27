@@ -69,8 +69,8 @@ final class AuthServiceTest extends TestCase
             $maxPerIp,
             $maxPerEmail,
             $rateWindowSeconds,
-            1800,
-            43200,
+            AuthService::IDLE_SECONDS,
+            AuthService::ABSOLUTE_SECONDS,
             null,
             $maxTotpPerAdmin,
             $maxTotpPerIp
@@ -349,8 +349,10 @@ final class AuthServiceTest extends TestCase
         $service = $this->service();
         $service->attemptLogin('boss@example.com', self::PASSWORD, self::IP);
 
-        // 30 minutes + 1 second of inactivity.
-        $this->clock->advance(1800 + 1);
+        self::assertSame(2 * 3600, AuthService::IDLE_SECONDS);
+        $this->clock->advance(2 * 3600);
+        self::assertNotNull($service->currentAdmin());
+        $this->clock->advance(2 * 3600 + 1);
 
         self::assertNull($service->currentAdmin());
         self::assertSame(1, $this->session->destroyCount());
@@ -362,7 +364,7 @@ final class AuthServiceTest extends TestCase
         $service = $this->service();
         $service->attemptLogin('boss@example.com', self::PASSWORD, self::IP);
 
-        // Touch the session every 15 minutes so the idle timeout (30 min)
+        // Touch the session every 15 minutes so the idle timeout (2 hours)
         // never trips; only the 12-hour absolute cap should end the session.
         // 48 steps of 900s reach exactly T0+43200 (still valid).
         for ($step = 1; $step <= 48; $step++) {

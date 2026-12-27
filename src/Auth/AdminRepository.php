@@ -15,18 +15,24 @@ use OpenSendForm\Storage\Database;
  * prepared statements on the Database wrapper. Recovery-code consumption is
  * delegated to RecoveryCodes but the read/verify/write cycle lives here so
  * callers deal in "consume code X for admin Y" terms.
+ *
+ * A change to how an admin signs in also removes their remembered devices. That is
+ * done here, so that the panel and bin/osf cannot differ, and before the change
+ * itself: if something fails in between, the devices are gone and not the reverse.
  */
 final class AdminRepository
 {
     private Database $db;
     private PasswordHasher $hasher;
     private RecoveryCodes $recoveryCodes;
+    private RememberedDevices $devices;
 
     public function __construct(Database $db, PasswordHasher $hasher, RecoveryCodes $recoveryCodes)
     {
         $this->db = $db;
         $this->hasher = $hasher;
         $this->recoveryCodes = $recoveryCodes;
+        $this->devices = new RememberedDevices($db);
     }
 
     /**
@@ -109,6 +115,9 @@ final class AdminRepository
      */
     public function setActive(int $id, bool $active): bool
     {
+        if (!$active) {
+            $this->devices->removeAll($id);
+        }
         $this->db->execute(
             'UPDATE admins SET is_active = :active, updated_at = :now WHERE id = :id',
             ['active' => $active ? 1 : 0, 'now' => self::now(), 'id' => $id]
@@ -149,6 +158,9 @@ final class AdminRepository
             throw new InvalidArgumentException("Invalid admin email: {$email}");
         }
 
+        if (($this->findById($id)['email'] ?? null) !== $email) {
+            $this->devices->removeAll($id);
+        }
         $this->db->execute(
             'UPDATE admins SET email = :email, updated_at = :now WHERE id = :id',
             ['email' => $email, 'now' => self::now(), 'id' => $id]
@@ -202,6 +214,7 @@ final class AdminRepository
      */
     public function updatePassword(int $id, string $newPassword): void
     {
+        $this->devices->removeAll($id);
         $this->updatePasswordHash($id, $this->hasher->hash($newPassword));
     }
 
@@ -233,6 +246,7 @@ final class AdminRepository
      */
     public function enableTotp(int $id): void
     {
+        $this->devices->removeAll($id);
         $this->db->execute(
             'UPDATE admins SET totp_enabled = 1, updated_at = :now WHERE id = :id',
             ['now' => self::now(), 'id' => $id]
@@ -247,6 +261,7 @@ final class AdminRepository
      */
     public function disableTotp(int $id): void
     {
+        $this->devices->removeAll($id);
         $this->db->execute(
             'UPDATE admins
                 SET totp_enabled = 0, totp_secret = NULL, recovery_codes = NULL,
@@ -339,6 +354,7 @@ final class AdminRepository
      */
     public function deleteAdmin(int $id): bool
     {
+        $this->devices->removeAll($id);
         $stmt = $this->db->execute('DELETE FROM admins WHERE id = :id', ['id' => $id]);
 
         return $stmt->rowCount() > 0;

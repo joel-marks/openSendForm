@@ -30,6 +30,14 @@ final class AuthService
     public const SESSION_LOGIN_AT = 'auth.login_at';
     public const SESSION_LAST_SEEN = 'auth.last_seen';
 
+    /** The remembered device that this session belongs to, and when that ends. */
+    private const SESSION_DEVICE = 'auth.device';
+    private const SESSION_DEVICE_ENDS = 'auth.device_ends';
+
+    /** A session ends after this long without use, and after this long in any case. */
+    public const IDLE_SECONDS = 7200;
+    public const ABSOLUTE_SECONDS = 43200;
+
     /** How long a password-verified-but-not-yet-2FA'd login stays parked. */
     private const PENDING_TOTP_TTL_SECONDS = 300;
 
@@ -38,6 +46,8 @@ final class AuthService
 
     /** Same wording as a login/TOTP lockout, for a shared-counter re-auth refusal. */
     public const RATE_LIMITED_MESSAGE = 'Too many attempts. Please try again later.';
+
+    public const PASSWORD_NEEDED_MESSAGE = 'Enter your current password to save this change.';
 
     private AdminRepository $admins;
     private PasswordHasher $hasher;
@@ -66,11 +76,12 @@ final class AuthService
         int $maxPerIp = 10,
         int $maxPerEmail = 5,
         int $rateWindowSeconds = 900,
-        int $idleTimeoutSeconds = 1800,
-        int $absoluteTimeoutSeconds = 43200,
+        int $idleTimeoutSeconds = self::IDLE_SECONDS,
+        int $absoluteTimeoutSeconds = self::ABSOLUTE_SECONDS,
         ?string $dummyHash = null,
         int $maxTotpPerAdmin = 5,
-        int $maxTotpPerIp = 10
+        int $maxTotpPerIp = 10,
+        private ?RememberedDevices $devices = null
     ) {
         $this->admins = $admins;
         $this->hasher = $hasher;
@@ -245,6 +256,20 @@ final class AuthService
     }
 
     /**
+     * As reauthenticatePassword(), for a form that asks for the password only when
+     * certain settings change. An empty field is a question not answered yet, not a
+     * wrong password, so it does not count as an attempt.
+     *
+     * @param array<string, mixed> $admin
+     */
+    public function confirmPassword(array $admin, mixed $password, string $ip): ?string
+    {
+        return is_string($password) && $password !== ''
+            ? $this->reauthenticatePassword($admin, $password, $ip)
+            : self::PASSWORD_NEEDED_MESSAGE;
+    }
+
+    /**
      * Ask an admin again who they are before a sensitive action: the current
      * password, plus an authenticator code when two-factor authentication is on.
      * Returns the reason to refuse, or null when proven. The password goes first,
@@ -303,6 +328,15 @@ final class AuthService
             return null;
         }
 
+        // Removing a device also ends the session that it has open.
+        $device = $this->deviceSelector();
+        if ($device !== null && $now < (int) $this->session->get(self::SESSION_DEVICE_ENDS, 0)
+            && $this->devices?->isRemoved($device, $id) === true) {
+            $this->logout();
+
+            return null;
+        }
+
         $admin = $this->admins->findById($id);
         if ($admin === null || (int) $admin['is_active'] !== 1) {
             // Account removed or deactivated underneath the session: a live
@@ -326,6 +360,34 @@ final class AuthService
         $this->session->destroy();
     }
 
+    // --- Remembered devices (see DeviceSignIn) ----------------------------
+
+    /** A new session for a device that has proven itself, without password or code. */
+    public function startFromDevice(int $adminId, string $selector, int $ends): void
+    {
+        $this->completeLogin($adminId);
+        $this->attachDevice($selector, $ends);
+    }
+
+    public function attachDevice(string $selector, int $ends): void
+    {
+        $this->session->set(self::SESSION_DEVICE, $selector);
+        $this->session->set(self::SESSION_DEVICE_ENDS, $ends);
+    }
+
+    public function detachDevice(): void
+    {
+        $this->session->remove(self::SESSION_DEVICE);
+        $this->session->remove(self::SESSION_DEVICE_ENDS);
+    }
+
+    public function deviceSelector(): ?string
+    {
+        $selector = $this->session->get(self::SESSION_DEVICE);
+
+        return is_string($selector) ? $selector : null;
+    }
+
     /**
      * Mark the session as fully authenticated for an admin: rotate the id,
      * clear the pending marker, set the login/idle anchors and stamp the DB.
@@ -335,6 +397,7 @@ final class AuthService
         $this->session->regenerate();
         $this->session->remove(self::SESSION_PENDING_TOTP);
         $this->session->remove(self::SESSION_PENDING_TOTP_AT);
+        $this->detachDevice();
 
         $now = $this->clock->now();
         $this->session->set(self::SESSION_ADMIN_ID, $adminId);

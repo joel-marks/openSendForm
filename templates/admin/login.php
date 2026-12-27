@@ -20,5 +20,6 @@ use function OpenSendForm\Admin\icon;
         <input type="password" id="password" name="password"
                autocomplete="current-password" required>
     </div>
+    <?php require __DIR__ . '/_remember.php'; ?>
     <button type="submit">Sign in</button>
 </form>

@@ -566,7 +566,7 @@ function cmdAdminResetTotp(Database $db, array $args): int
     $repo->disableTotp((int) $id);
 
     fwrite(STDOUT, "Reset two-factor authentication for admin #{$id} <{$target['email']}> ({$target['display_name']}).\n");
-    fwrite(STDOUT, "They can sign in with just their password and will be prompted to set up 2FA again.\n");
+    fwrite(STDOUT, "They can sign in with just their password and will be prompted to set up 2FA again.\nTheir remembered devices were removed.\n");
 
     return 0;
 }
@@ -1358,7 +1358,7 @@ function buildUpdateChecker(Config $config, Paths $paths): UpdateChecker
  */
 function runSweep(Database $db, Config $config, Paths $paths): array
 {
-    $result = (new Sweep($db, new SystemClock(), $config, $paths->backupsDir()))->run();
+    $result = (new Sweep($db, new SystemClock(), $config, $paths->backupsDir(), $paths->sessionsDir()))->run();
     foreach ($result['errors'] as $error) {
         fwrite(STDERR, "Could not clean up {$error}\n");
     }

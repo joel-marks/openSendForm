@@ -7,6 +7,7 @@ namespace OpenSendForm\Tests\Cli;
 use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
+use OpenSendForm\Auth\RememberedDevices;
 use OpenSendForm\Storage\Database;
 use PHPUnit\Framework\TestCase;
 
@@ -207,6 +208,25 @@ final class CliAdminTest extends TestCase
         self::assertNull($after['totp_secret']);
         self::assertNull($after['recovery_codes']);
         self::assertNull($after['totp_last_timestep']);
+    }
+
+    public function testResetTotpAndDeleteRemoveTheRememberedDevices(): void
+    {
+        $repo = $this->repo();
+        $db = Database::connect('sqlite:' . $this->dbPath);
+        foreach (['admin:reset-2fa', 'admin:delete'] as $i => $command) {
+            $admin = $repo->createAdmin("admin{$i}@example.com", 'Admin', 'a-strong-password');
+            $other = $repo->createAdmin("other{$i}@example.com", 'Other', 'a-strong-password');
+            $devices = new RememberedDevices($db);
+            $devices->create($admin['id'], 'Firefox on macOS');
+            $devices->create($other['id'], 'Firefox on macOS');
+
+            $result = $this->osf([$command, (string) $admin['id']], "yes\ny\n");
+
+            self::assertSame(0, $result['code'], $result['stderr']);
+            self::assertSame([], $devices->listFor($admin['id']), $command);
+            self::assertCount(1, $devices->listFor($other['id']));
+        }
     }
 
     public function testResetTotpMakesOldRecoveryCodesStopWorking(): void

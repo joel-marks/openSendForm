@@ -11,10 +11,18 @@ namespace OpenSendForm\Auth;
  * which never read or write session state, do not emit a session cookie. When
  * it does start, the cookie is hardened: HttpOnly, SameSite=Strict, Secure
  * whenever the request arrived over HTTPS, and path-scoped to the site root.
+ *
+ * The data is in var/sessions/ (see SessionFiles). Before that folder can be made,
+ * during the hosting check of the installer, PHP's own way is used.
  */
 final class NativeSession implements SessionInterface
 {
     private bool $started = false;
+
+    /** @param string|null $dir Where to keep the sessions; null for PHP's own way. */
+    public function __construct(private ?string $dir = null)
+    {
+    }
 
     public function get(string $key, mixed $default = null): mixed
     {
@@ -70,8 +78,8 @@ final class NativeSession implements SessionInterface
     }
 
     /**
-     * Start the session once, with hardened cookie parameters. A no-op if a
-     * session is already active (e.g. started by another component).
+     * Start the session once, with hardened cookie parameters. One that PHP
+     * started by itself (session.auto_start) is closed first: it is not in our folder.
      */
     private function ensureStarted(): void
     {
@@ -80,9 +88,18 @@ final class NativeSession implements SessionInterface
         }
 
         if (session_status() === PHP_SESSION_ACTIVE) {
-            $this->started = true;
+            session_abort();
+        }
 
-            return;
+        // Refuse attacker-supplied session ids: without strict mode PHP will
+        // happily adopt whatever id arrives in the cookie, enabling session
+        // fixation.
+        ini_set('session.use_strict_mode', '1');
+
+        $files = $this->dir === null ? null : new SessionFiles($this->dir);
+        if ($files !== null && $files->prepare()) {
+            $this->adoptOlder($files);
+            session_set_save_handler($files, true);
         }
 
         session_set_cookie_params([
@@ -90,25 +107,55 @@ final class NativeSession implements SessionInterface
             'path'     => '/',
             'httponly' => true,
             'samesite' => 'Strict',
-            'secure'   => self::isHttps(),
+            'secure'   => self::isHttps($_SERVER),
         ]);
-
-        // Refuse attacker-supplied session ids: without strict mode PHP will
-        // happily adopt whatever id arrives in the cookie, enabling session
-        // fixation.
-        ini_set('session.use_strict_mode', '1');
         session_start();
         $this->started = true;
+    }
+
+    /**
+     * Until 0.8.0 the sessions were in PHP's own folder. Copy the one that this
+     * browser has there, so that upgrading does not sign anybody out. The original
+     * stays, for when the upgrade is undone, but is copied only once: it must not
+     * come back after a log out. Only for as long as such a session can last.
+     */
+    private function adoptOlder(SessionFiles $files): void
+    {
+        $id = $_COOKIE[session_name()] ?? null;
+        if (!is_string($id) || preg_match('/\A[A-Za-z0-9,-]{22,256}\z/', $id) !== 1
+            || $files->validateId($id) || $files->validateId('adopted-' . $id)
+            || time() - $files->since() > AuthService::ABSOLUTE_SECONDS) {
+            return;
+        }
+
+        // Without cookies: this must not change what the browser has.
+        ini_set('session.use_cookies', '0');
+        session_id($id);
+        if (@session_start()) {
+            $data = session_id() === $id ? (string) session_encode() : '';
+            // Strict mode gives an unknown id a new, empty session: leave no file of it.
+            session_id() === $id ? session_abort() : session_destroy();
+            if ($data !== '') {
+                $files->write($id, $data);
+                $files->write('adopted-' . $id, '');
+                $files->close();
+            }
+        }
+        $_SESSION = [];
+        session_id($id); // our folder decides whether it is known
+        ini_set('session.use_cookies', '1');
     }
 
     /**
      * Detect a direct HTTPS request. Trusting a proxy's forwarded proto is a
      * deliberate future configuration concern, consistent with how the rest
      * of the app treats REMOTE_ADDR.
+     *
+     * @param array<string, mixed> $server
      */
-    private static function isHttps(): bool
+    public static function isHttps(array $server): bool
     {
-        $https = $_SERVER['HTTPS'] ?? '';
+        $https = $server['HTTPS'] ?? '';
 
         return $https !== '' && strtolower((string) $https) !== 'off';
     }

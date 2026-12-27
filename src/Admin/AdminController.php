@@ -7,6 +7,7 @@ namespace OpenSendForm\Admin;
 use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\AuthService;
 use OpenSendForm\Auth\Csrf;
+use OpenSendForm\Auth\DeviceSignIn;
 use OpenSendForm\Auth\LoginOutcome;
 use OpenSendForm\Auth\RecoveryCodes;
 use OpenSendForm\Auth\SessionInterface;
@@ -38,6 +39,9 @@ final class AdminController
     /** Session flag: the per-session dismissal of the email-setup nudge. */
     private const SESSION_MAIL_NUDGE_DISMISSED = 'admin.mail_nudge_dismissed';
 
+    /** Session flag: "keep me signed in" was ticked with the password; the code step goes on with it. */
+    private const SESSION_REMEMBER = 'auth.pending_remember';
+
     // --- Login ------------------------------------------------------------
 
     /**
@@ -49,7 +53,7 @@ final class AdminController
         ServerRequestInterface $request,
         ResponseInterface $response
     ): ResponseInterface {
-        if (self::auth($c)->currentAdmin() !== null) {
+        if (self::auth($c)->currentAdmin() !== null || self::devices($c)->resume($request)) {
             return self::redirect($response, '/admin');
         }
 
@@ -70,9 +74,11 @@ final class AdminController
         ResponseInterface $response
     ): ResponseInterface {
         $data = self::formData($request);
+        $remember = isset($data['remember']);
 
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             return self::render($c, $response, 'login', [
+                'remember' => $remember,
                 'title' => 'Sign in',
                 'csrf'  => self::csrf($c)->token(),
                 'email' => (string) ($data['email'] ?? ''),
@@ -88,11 +94,16 @@ final class AdminController
 
         switch ($outcome) {
             case LoginOutcome::Success:
+                self::devices($c)->afterLogin($request, $remember);
+
                 return self::redirect($response, '/admin');
             case LoginOutcome::NeedsTotp:
+                self::session($c)->set(self::SESSION_REMEMBER, $remember);
+
                 return self::redirect($response, '/admin/totp');
             case LoginOutcome::RateLimited:
                 return self::render($c, $response, 'login', [
+                    'remember' => $remember,
                     'title' => 'Sign in',
                     'csrf'  => self::csrf($c)->token(),
                     'email' => $email,
@@ -103,6 +114,7 @@ final class AdminController
                 // Same message whether the email is unknown or the password
                 // is wrong — no user enumeration.
                 return self::render($c, $response, 'login', [
+                    'remember' => $remember,
                     'title' => 'Sign in',
                     'csrf'  => self::csrf($c)->token(),
                     'email' => $email,
@@ -133,6 +145,7 @@ final class AdminController
             'title' => 'Two-factor authentication',
             'csrf'  => self::csrf($c)->token(),
             'error' => '',
+            'remember' => self::session($c)->get(self::SESSION_REMEMBER) === true,
         ]);
     }
 
@@ -147,12 +160,14 @@ final class AdminController
         $auth = self::auth($c);
         $data = self::formData($request);
 
+        $remember = isset($data['remember']);
         if ($auth->pendingTotpAdminId() === null) {
             return self::redirect($response, '/admin/login');
         }
 
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             return self::render($c, $response, 'totp', [
+                'remember' => $remember,
                 'title' => 'Two-factor authentication',
                 'csrf'  => self::csrf($c)->token(),
                 'error' => 'Your session expired. Please try again.',
@@ -163,15 +178,20 @@ final class AdminController
 
         switch ($outcome) {
             case TotpOutcome::Success:
+                self::session($c)->remove(self::SESSION_REMEMBER);
+                self::devices($c)->afterLogin($request, $remember);
+
                 return self::redirect($response, '/admin');
             case TotpOutcome::RateLimited:
                 return self::render($c, $response, 'totp', [
+                    'remember' => $remember,
                     'title' => 'Two-factor authentication',
                     'csrf'  => self::csrf($c)->token(),
                     'error' => 'Too many attempts. Please try again later.',
                 ], 429);
             case TotpOutcome::AlreadyUsed:
                 return self::render($c, $response, 'totp', [
+                    'remember' => $remember,
                     'title' => 'Two-factor authentication',
                     'csrf'  => self::csrf($c)->token(),
                     'error' => TotpCheck::AlreadyUsed->message(),
@@ -179,6 +199,7 @@ final class AdminController
             case TotpOutcome::Invalid:
             default:
                 return self::render($c, $response, 'totp', [
+                    'remember' => $remember,
                     'title' => 'Two-factor authentication',
                     'csrf'  => self::csrf($c)->token(),
                     'error' => TotpCheck::Incorrect->message(),
@@ -189,7 +210,7 @@ final class AdminController
     // --- Logout -----------------------------------------------------------
 
     /**
-     * POST /admin/logout — destroy the session.
+     * POST /admin/logout — destroy the session and remove this remembered device.
      */
     public static function logout(
         ContainerInterface $c,
@@ -199,12 +220,14 @@ final class AdminController
         $data = self::formData($request);
 
         // A forged logout is low-impact, but still require the token; on a
-        // bad token do nothing and return to the dashboard.
-        if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
+        // bad token do nothing and return to the dashboard. Without a session there
+        // is no token, and a remembered device must be able to log out all the same;
+        // its cookie is only sent with requests from this site.
+        if (self::auth($c)->currentAdmin() !== null && !self::csrf($c)->validate($data['_csrf'] ?? null)) {
             return self::redirect($response, '/admin');
         }
 
-        self::auth($c)->logout();
+        self::devices($c)->logout($request);
 
         return self::redirect($response, '/admin/login');
     }
@@ -481,6 +504,7 @@ final class AdminController
         $admins = self::admins($c);
         $admins->setTotp($admin['id'], $secret);
         $admins->enableTotp($admin['id']);
+        self::devices($c)->release($request);
         $session->remove(self::SESSION_SETUP_SECRET);
 
         return self::issueRecoveryCodes($c, $response, $admin['id']);
@@ -564,6 +588,7 @@ final class AdminController
         }
 
         self::admins($c)->disableTotp($admin['id']);
+        self::devices($c)->release($request);
         // Re-arm the dashboard nudge: 2FA is off again, so prompt for it.
         self::session($c)->remove(self::SESSION_NUDGE_DISMISSED);
         self::flash($c)->success('Two-factor authentication has been disabled.');
@@ -746,6 +771,14 @@ final class AdminController
     {
         /** @var AuthService $s */
         $s = $c->get(AuthService::class);
+
+        return $s;
+    }
+
+    private static function devices(ContainerInterface $c): DeviceSignIn
+    {
+        /** @var DeviceSignIn $s */
+        $s = $c->get(DeviceSignIn::class);
 
         return $s;
     }

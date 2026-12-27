@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Privacy;
 
+use OpenSendForm\Auth\AuthService;
+use OpenSendForm\Auth\RememberedDevices;
+use OpenSendForm\Auth\SessionFiles;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
@@ -23,6 +26,8 @@ use Throwable;
  *   the monitor's submissions  after MONITOR_RETENTION_DAYS, at most 30 days
  *   database copies            30 days after an upgrade or rollback made them
  *   rate limit rows            when their window has passed
+ *   remembered devices         30 days after the login
+ *   sign-in sessions           2 hours after they were last used
  *
  * (A delivered message is deleted by the delivery itself, at once.)
  *
@@ -40,13 +45,15 @@ final class Sweep
     private AppState $state;
 
     /**
-     * @param string|null $copiesDir Where the database copies are; null for nowhere.
+     * @param string|null $copiesDir   Where the database copies are; null for nowhere.
+     * @param string|null $sessionsDir Where the sessions are; null for nowhere.
      */
     public function __construct(
         private Database $db,
         private Clock $clock,
         private Config $config,
-        private ?string $copiesDir
+        private ?string $copiesDir,
+        private ?string $sessionsDir = null
     ) {
         $this->state = new AppState($db);
     }
@@ -98,6 +105,15 @@ final class Sweep
             },
             'rate limit rows' => function () use ($now): void {
                 RateLimiter::deleteExpired($this->db, $now);
+            },
+            'remembered devices' => function (): void {
+                (new RememberedDevices($this->db, $this->clock))->deleteExpired();
+            },
+            'sessions in var/sessions' => function () use ($now): void {
+                if ($this->sessionsDir !== null
+                    && SessionFiles::deleteOlderThan($this->sessionsDir, $now - AuthService::IDLE_SECONDS) > 0) {
+                    throw new \RuntimeException('the files could not be deleted; check their permissions');
+                }
             },
             'database copies in var/backups' => function () use ($now): void {
                 $copies = $this->copiesDir === null ? null : new DatabaseCopies($this->copiesDir);

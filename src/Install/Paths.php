@@ -95,6 +95,14 @@ final class Paths
     }
 
     /**
+     * Where the admin panel's sessions are kept.
+     */
+    public function sessionsDir(): string
+    {
+        return $this->varDir . '/sessions';
+    }
+
+    /**
      * Installed iff BOTH the config file and the lock file are present.
      * Deleting either (via the host's file manager) reopens the installer.
      */

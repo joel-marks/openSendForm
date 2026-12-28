@@ -764,3 +764,10 @@ Tests: PHPUnit 1514 passed. Preview tried once (both forms sent to Mailpit, sign
 remember-device.mjs passed in both browsers. Form page and embed suites run on GitHub.
 
 Deviation: the preview is in Node, not PHP (no pcntl for Ctrl+C).
+
+## 2026-12-28 - Form page check: wait for the saved page (follow-up to the sprint above)
+
+Branch: fix/form-page-load-wait. The first full run on GitHub (run 52322516314 on main, 14 minutes) passed 20 of 21
+jobs, every old starter among them. "new code: stays until Mark as done" failed in Chromium: it read the bar's buttons
+before admin.js had run. `bar()` and `barButtons()` now wait for the page to load. Test change only.
+Form page suite in Chromium: 27 of 27.

@@ -55,7 +55,7 @@
     <p id="mount-status"><em>Enter a form key above (or add <code>?key=osf_…</code>
       to the URL) to mount the embed.</em></p>
 
-    <form id="osf-manual" data-osf-key="" data-osf-url="" data-osf-embed="2" data-osf-load="focus">
+    <form id="osf-manual" data-osf-key="" data-osf-url="" data-osf-embed="3" data-osf-load="focus">
       <label>Your email
         <input type="email" name="email" required>
       </label>
@@ -64,7 +64,7 @@
       </label>
       <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">
       <label class="tick"><input type="checkbox" name="consent" value="yes" required> I agree that Example Ltd may use my details to respond to my message.</label>
-      <p data-osf-notice>Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. <a href="https://example.com/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
+      <p data-osf-notice><small>Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. <a href="https://example.com/privacy" target="_blank" rel="noopener">Privacy policy</a></small></p>
       <p data-osf-note>This form needs JavaScript.</p>
       <button type="submit" disabled>Send</button>
     </form>
@@ -79,16 +79,16 @@
 
 <h2>Checklist</h2>
 <ol class="checklist">
-  <li><strong>Sending:</strong> fill in the form and send it. The button shows a spinner, then a
-    "Message sent" overlay covers the form; OK (or <kbd>Esc</kbd>) leads to "Send another", which
-    gives an empty form. The message is in Mailpit.</li>
+  <li><strong>Sending:</strong> fill in the form and send it. The button shows a spinner, then the
+    message "Message sent" takes the place of the form, and nothing below it moves. <em>Send another</em>
+    gives an empty form with the cursor in the first field. The message is in Mailpit.</li>
   <li><strong>Sending at once:</strong> tick <em>Wait for focus</em>, let the browser autofill the
     form and press Send immediately. The button says "Connecting", then the message is sent. It must
     be in the admin panel's submissions.</li>
   <li><strong>Before focus:</strong> with <em>Wait for focus</em> ticked, the Network tab shows no
     request for <code>osf.js</code> or <code>/token</code> until the form is used. Opening
     <em>Privacy policy</em> in the form makes no request to openSendForm either.</li>
-  <li><strong>The notice:</strong> it is above the button and readable, also with JavaScript off. The link
+  <li><strong>The notice:</strong> it is above the button, a little smaller than other text, and readable, also with JavaScript off. The link
     opens in a new tab, and what you typed is still there.</li>
   <li><strong>Consent:</strong> the box is not ticked. Send without it: the browser asks for it and nothing
     is sent. Tick it and send: the email says "Consent: yes".</li>
@@ -111,20 +111,20 @@
     appears at the email field only, and the text stays.</li>
   <li><strong>token_expired (invisible retry):</strong> lower <code>TOKEN_MAX_AGE_SECONDS</code> to
     a few seconds, load the form, wait past it, then send. It still succeeds without an error.</li>
-  <li><strong>Turnstile (optional):</strong> for a form with Turnstile, tick <em>Room for Turnstile</em>. The
-    button is on the left and an empty box on the right of one row, and the widget appears in the box. Make
-    the window narrow: the box is above the button, which fills the line. Try both themes. Block <code>/submit</code> and send: the panel is below the row, at full width.
+  <li><strong>Turnstile (optional):</strong> for a form with Turnstile, tick <em>Room for Turnstile</em>. An
+    empty, square box is on the left and the button on the right of one row, with their bottom edges in line,
+    and the widget appears in the box. Make the window narrow: the button is below the box and fills the line. Try both themes. Block <code>/submit</code> and send: the panel is below the row, at full width.
     Send before the widget is done: after 10 seconds the form asks you to complete it.</li>
-  <li><strong>Button left alone:</strong> with <em>No Turnstile row</em> ticked, the widget is above the
-    button, which stays where it was.</li>
+  <li><strong>The button:</strong> without Turnstile, it is at the right edge of the form.</li>
+  <li><strong>Button left alone:</strong> with <em>Leave the button alone</em> ticked, the button is where the page
+    puts it, and the widget is above it.</li>
   <li><strong>Confetti:</strong> turn on <em>Celebrate with confetti when a message is sent</em> for the
-    form, reload and send. One burst comes from the button, above the "Message sent" dialog. OK works at
-    once. Nothing happens with reduced motion turned on in your system.</li>
+    form, reload and send. One burst comes from <em>Send another</em>, which works at once. Nothing happens with reduced motion turned on in your system.</li>
   <li><strong>Keyboard and screen reader:</strong> do the two failure checks with the keyboard only.
     Panels are announced, and focus is never lost.</li>
   <li><strong>JavaScript off:</strong> disable JavaScript and reload. The form says that it needs
     JavaScript, and neither the button nor <kbd>Enter</kbd> does anything.</li>
-  <li><strong>UI suppressed:</strong> tick <em>No built-in UI</em>. No panels, overlay or spinner, but
+  <li><strong>UI suppressed:</strong> tick <em>No built-in UI</em>. No panels, message or spinner, but
     the events still fire.</li>
 </ol>
 
@@ -149,7 +149,7 @@
     tick('Room for Turnstile (data-osf-turnstile)', 'turnstile', 'on'),
     text('Turnstile theme: light, dark or system', 'theme'),
     tick('No built-in UI (data-osf-ui="none")', 'ui', 'none'),
-    tick('No Turnstile row (data-osf-layout="none")', 'layout', 'none'),
+    tick('Leave the button alone (data-osf-layout="none")', 'layout', 'none'),
     Object.assign(document.createElement('button'), { textContent: 'Mount form' })
   );
   document.getElementById('config').append(config);
@@ -298,7 +298,7 @@ const adopt = (form) => {
 		clearTimeout(timer);
 		try {
 			await load(`${osfUrl}/embed/osf.js${fault ? '?retry=' + Date.now() : ''}`);
-			if (row) if (!api.box) {
+			if (cell) if (!api.box) {
 				// An older osf.js makes its own.
 				await released();
 				row.firstChild.remove();
@@ -352,21 +352,23 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
-	// Room for Turnstile. osf.js has the same CSS.
-	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
+	// The last row: room for Turnstile, then the button. osf.js has the same CSS.
+	const free = osfLayout !== 'none', check = 'osfTurnstile' in form.dataset;
+	if (button.isConnected) if (osfUi !== 'none') if (free || check) {
 		const { marginBlock } = getComputedStyle(button);
-		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });
-		row = make('div', { className: 'osf-row' });
-		row.append(make('style', { textContent: `.osf-row{display:flex;flex-flow:row-reverse wrap;justify-content:start;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
-.osf-row>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:center!important}
-.osf-row>:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content;margin-inline-end:auto!important}
-.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8}
+		row = make('div', { className: 'osf-bar' });
+		row.append(make('style', { textContent: `.osf-bar{display:flex;flex-wrap:wrap;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
+.osf-bar>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:flex-end!important}
+.osf-bar>:is(button,[type]){flex:0 1 auto;margin-inline-start:auto!important}
+.osf-bar>.osf-cf~:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content}
+.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8;border-radius:0!important}
 @container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}
 @media(prefers-color-scheme:dark){form:not([data-osf-theme=light]) .osf-cf{background:#313131}}
-[data-osf-theme=dark] .osf-cf{background:#313131}` }), cell);
+[data-osf-theme=dark] .osf-cf{background:#313131}` }));
+		if (check) row.append(cell = make('div', { className: 'osf-cf', ariaHidden: 'true' }));
 		button.before(row);
 		row.style.marginBottom = '1em';
-		if (osfLayout !== 'none') {
+		if (free) {
 			row.append(button);
 			row.style = `margin-block:${marginBlock};--_osf:${Math.max(480, button.offsetWidth + 340)}px`;
 		}

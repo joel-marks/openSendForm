@@ -95,7 +95,7 @@ final class EmbedStatus
             ['The consent tick box, above the notice', $consent($copied['consent']), $consent($now['consent'])],
             [
                 'The notice about personal details, above the button',
-                $copied['notice'] ? EmbedCode::notice($copied['owner'], $copied['privacy']) : null,
+                $copied['notice'] ? self::oldNotice($copied) : null,
                 EmbedCode::notice($now['owner'], $now['privacy']),
             ],
             [
@@ -121,19 +121,34 @@ final class EmbedStatus
 
     /**
      * The opening form tag as the version of that time made it. Up to 0.9 it had
-     * format 1, and up to 0.10 it could have the public contact email.
+     * format 1, up to 0.11 format 2, and up to 0.10 it could have the public contact email.
      *
      * @param array<string, mixed> $copied From copied().
      */
     private static function oldFormTag(array $copied, string $formKey): string
     {
         $tag = EmbedCode::formTag($copied['url'], $formKey, $copied['nojs'], $copied['format'] > 1 && $copied['turnstile']);
-        if ($copied['format'] === 1) {
-            $tag = str_replace(' data-osf-embed="2" data-osf-load="focus"', ' data-osf-embed="1"', $tag);
-        }
+        $format = ' data-osf-embed="' . $copied['format'] . '"';
+        $tag = str_replace(
+            ' data-osf-embed="' . EmbedCode::FORMAT . '" data-osf-load="focus"',
+            $format . ($copied['format'] === 1 ? '' : ' data-osf-load="focus"'),
+            $tag
+        );
 
         return $copied['contact'] === '' ? $tag : substr($tag, 0, -1) . "\n      data-osf-contact=\""
             . htmlspecialchars($copied['contact'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
+    }
+
+    /**
+     * The notice as the version of that time made it: without <small> before format 3.
+     *
+     * @param array<string, mixed> $copied From copied().
+     */
+    private static function oldNotice(array $copied): string
+    {
+        $notice = EmbedCode::notice($copied['owner'], $copied['privacy']);
+
+        return $copied['format'] < 3 ? str_replace(['<p data-osf-notice><small>', '</small></p>'], ['<p data-osf-notice>', '</p>'], $notice) : $notice;
     }
 
     /**
@@ -142,7 +157,7 @@ final class EmbedStatus
      * neither, because the settings changed in the meantime.
      *
      * @param array<string, mixed> $form
-     * @return array{fingerprint: string, url: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string, script: string}|null
+     * @return array{fingerprint: string, url: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string, script: string, format: int}|null
      */
     public static function recordFor(array $form, string $baseUrl, string $fingerprint): ?array
     {
@@ -150,7 +165,7 @@ final class EmbedStatus
             if ($url !== '' && hash_equals(self::fingerprint($form, $url), $fingerprint)) {
                 return ['fingerprint' => $fingerprint, 'url' => $url]
                     + EmbedCode::settings($form)
-                    + ['script' => self::hash(EmbedCode::script())];
+                    + ['script' => self::hash(EmbedCode::script()), 'format' => EmbedCode::FORMAT];
             }
         }
 
@@ -200,7 +215,7 @@ final class EmbedStatus
             'consent'     => (string) ($record['consent'] ?? ''),
             'script'      => (string) ($record['script'] ?? ''),
             // Only to show the old lines.
-            'format'      => isset($record['turnstile']) ? 2 : 1,
+            'format'      => (int) ($record['format'] ?? (isset($record['turnstile']) ? 2 : 1)),
             'notice'      => isset($record['owner']),
             'contact'     => (string) ($record['contact'] ?? ''),
         ];

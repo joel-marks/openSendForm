@@ -61,12 +61,22 @@ final class EmbedCodeTest extends TestCase
         self::assertDoesNotMatchRegularExpression('/the-(site|secret)/', EmbedCode::forForm($form, 'https://f.example'));
     }
 
+    /** Always square, whatever a website once set for it. */
+    public function testTheBoxIsSquare(): void
+    {
+        foreach ([EmbedCode::starter(), self::read('public/embed/osf.js')] as $script) {
+            self::assertStringContainsString('background:#f8f8f8;border-radius:0!important}', $script);
+            // The rows of older starters bring their own rules; osf.js must not reach them.
+            self::assertDoesNotMatchRegularExpression('/\.osf-row[>{]/', $script);
+        }
+    }
+
     /** The box must be the same whether the starter or osf.js makes it. */
     public function testBothScriptsHaveTheSameRulesForTheTurnstileRow(): void
     {
-        self::assertSame(1, preg_match('/textContent: `(\.osf-row\{.*?)` \}/s', EmbedCode::starter(), $m));
+        self::assertSame(1, preg_match('/textContent: `(\.osf-bar\{.*?)` \}/s', EmbedCode::starter(), $m));
         $rules = explode("\n", $m[1]);
-        self::assertCount(7, $rules);
+        self::assertCount(8, $rules);
         foreach ($rules as $rule) {
             self::assertStringContainsString("'{$rule}',", self::read('public/embed/osf.js'));
         }
@@ -96,10 +106,10 @@ final class EmbedCodeTest extends TestCase
         ], 'https://f.example');
         $form = self::formPart($code);
 
-        $notice = '  <p data-osf-notice>' . ($owner === '' ? 'We' : 'Example Ltd') . ' will use your details to respond to your message.'
+        $notice = '  <p data-osf-notice><small>' . ($owner === '' ? 'We' : 'Example Ltd') . ' will use your details to respond to your message.'
             . ' Our form system normally deletes its copy once the message has been delivered.'
             . ($url === '' ? '' : ' <a href="https://example.com/privacy" target="_blank" rel="noopener">Privacy policy</a>')
-            . "</p>\n";
+            . "</small></p>\n";
         $text = $label !== '' ? 'I say yes.'
             : 'I agree that ' . ($owner === '' ? 'you' : 'Example Ltd') . ' may use my details to respond to my message.';
         $box = $consent ? "  <label><input type=\"checkbox\" name=\"consent\" value=\"yes\" required> {$text}</label>\n" : '';
@@ -149,7 +159,7 @@ final class EmbedCodeTest extends TestCase
         self::assertSame(0, $xpath->query('//script | //*[@onclick]')->length);
         self::assertStringStartsWith($evil . ' will use your details', $xpath->query('//p[@data-osf-notice]')->item(0)->textContent);
         self::assertSame(' ' . $evil, $xpath->query('//label[input[@name="consent"]]')->item(0)->textContent);
-        self::assertSame("https://example.com/?a=1&b='onclick=x", $xpath->query('//p/a/@href')->item(0)->nodeValue);
+        self::assertSame("https://example.com/?a=1&b='onclick=x", $xpath->query('//p/small/a/@href')->item(0)->nodeValue);
     }
 
     public function testTheStarterIsSmallAndSafeToInline(): void
@@ -243,7 +253,7 @@ final class EmbedCodeTest extends TestCase
     {
         $code = EmbedCode::build('https://forms.example.com', 'osf_KEY');
 
-        self::assertStringContainsString(' data-osf-embed="2" data-osf-load="focus"', $code);
+        self::assertStringContainsString(' data-osf-embed="3" data-osf-load="focus"', $code);
         self::assertStringNotContainsString('data-osf-v', $code);
         self::assertStringNotContainsString(Version::STRING, $code);
         self::assertStringContainsString("/embed/osf.js\${fault ? '?retry=' + Date.now() : ''}`", $code);

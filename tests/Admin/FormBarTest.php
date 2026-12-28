@@ -384,8 +384,8 @@ final class FormBarTest extends TestCase
         $box = '<label><input type="checkbox" name="consent" value="yes" required> ';
         $boxName = 'The consent tick box, above the notice';
         $notice = 'The notice about personal details, above the button';
-        $ltd = '<p data-osf-notice>Example Ltd will use';
-        $we = '<p data-osf-notice>We will use';
+        $ltd = '<p data-osf-notice><small>Example Ltd will use';
+        $we = '<p data-osf-notice><small>We will use';
 
         return [
             'owner'          => [[], $owner, [$notice => [$we, $ltd]]],
@@ -482,7 +482,7 @@ final class FormBarTest extends TestCase
         $this->edit();
         $this->copiedBeforeAnUpgrade();
         $record = $this->form()['embed_copied'];
-        unset($record['turnstile']);
+        unset($record['turnstile'], $record['format']);
         $this->forms->setEmbedCopied($this->id, $record);
 
         $this->assertBar($this->edit(), self::NEWER);
@@ -492,6 +492,29 @@ final class FormBarTest extends TestCase
         );
         $this->forms->setTurnstile($this->id, 'site', 'secret');
         $this->assertBar($this->edit(), self::NEWER);
+    }
+
+    /** Copied in 0.10.0 or 0.11.0: newer code, not needed, and the old lines are as they were. */
+    public function testCodeOfFormatTwoIsNewerAndItsOldLinesAreRight(): void
+    {
+        $this->copy();
+        $this->edit();
+        $this->copiedBeforeAnUpgrade();
+        $record = $this->form()['embed_copied'];
+        self::assertSame(3, $record['format']);
+        unset($record['format']);
+        $this->forms->setEmbedCopied($this->id, $record);
+
+        $this->assertBar($this->edit(), self::NEWER);
+        $changes = $this->changes($this->edit());
+        self::assertSame(['The opening form tag', 'The notice about personal details, above the button', 'The script'], array_keys($changes));
+        [$old, $new] = $changes['The opening form tag'];
+        self::assertStringEndsWith(' data-osf-embed="2" data-osf-load="focus">', $old);
+        self::assertSame(str_replace('embed="2"', 'embed="3"', $old), $new);
+        [$old, $new] = $changes['The notice about personal details, above the button'];
+        self::assertStringStartsWith('<p data-osf-notice>We will use', trim($old));
+        self::assertStringEndsWith('delivered.</p>', trim($old));
+        self::assertSame(str_replace(['notice>', '</p>'], ['notice><small>', '</small></p>'], $old), $new);
     }
 
     /**

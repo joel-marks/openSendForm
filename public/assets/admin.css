@@ -1033,8 +1033,48 @@ input[type="checkbox"].osf-switch:focus-visible {
 
 .osf-flash > form { margin-bottom: 0; }
 
-.osf-ai-instructions summary { cursor: pointer; }
-.osf-ai-instructions pre { max-height: 24rem; }
+.osf-flash > form,
+.osf-nudge > div > form { margin-top: var(--osf-space-2); }
+
+/* --- Code box: the copy button inside it, and a short version ----------- */
+
+.osf-code { position: relative; }
+.osf-code pre { margin: 0 0 var(--osf-space-2); }
+
+/* The switch is made by admin.js, so that all code shows without JavaScript. */
+.osf-code--short pre {
+    max-height: calc(16em + var(--osf-space-4));   /* 10 lines */
+    overflow-y: hidden;
+}
+
+.osf-code--short::after {
+    content: '';
+    position: absolute;
+    inset: auto 1px 1px;
+    height: 5rem;
+    border-radius: var(--osf-radius);
+    background: linear-gradient(transparent, var(--osf-bg-inset));
+    pointer-events: none;
+}
+
+.osf-code-copy {
+    position: absolute;
+    top: var(--osf-space-2);
+    right: var(--osf-space-2);
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#embed button[hidden] { display: none; }
+
+@media (hover: hover) {
+    .osf-code-copy { opacity: 0; transition: opacity 0.15s ease; }
+    .osf-code:hover .osf-code-copy,
+    .osf-code-copy:focus-visible { opacity: 1; }
+}
+
+/* A setting that another setting switches off. */
+.osf-field--off label { color: var(--osf-text-subtle); cursor: not-allowed; }
 
 /* --- Click-to-copy key ------------------------------------------------ */
 
@@ -1090,7 +1130,8 @@ input[type="checkbox"].osf-switch:focus-visible {
     flex-wrap: nowrap;
 }
 
-.osf-nudge > span {
+.osf-nudge > span,
+.osf-nudge > div {
     flex: 1 1 auto;
     min-width: 0;
 }

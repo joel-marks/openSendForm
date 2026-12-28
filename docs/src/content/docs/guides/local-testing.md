@@ -10,7 +10,7 @@ You can try a form on your own computer before you publish your website. This gu
 
 ## Allow your local address
 
-openSendForm only accepts submissions from addresses that you list. An address like this is called an **origin**. It is the first part of a web address: `http://localhost:5173`, without a page name.
+openSendForm only accepts submissions from addresses that you list. Only the first part of the web address counts: `http://localhost:5173`, without a page name.
 
 The safest way is a separate form for testing. Then your live form never has to change.
 
@@ -18,22 +18,22 @@ The safest way is a separate form for testing. Then your live form never has to 
 2. Open your page in the browser and look at the address bar. Copy everything before the first single `/`, for example `http://localhost:5173`.
 3. In the openSendForm admin panel, open **Forms** and press **New form**.
 4. Enter a name, such as "Local test", and your own address as **Recipient email**.
-5. Paste the origin into **Allowed origins (one per line)**.
+5. Paste the address into **Website addresses**.
 6. Press **Create form**.
-7. Press **Copy embed code** and paste the code into your local page.
+7. Copy the embed code and paste the code into your local page.
 8. Reload the page, fill in the form and send it. Use a real email address.
 
-To use an existing form instead, add your local origin on a new line and press **Save changes**. [Remove it](#remove-local-origins-afterwards) when you are done.
+To use an existing form instead, add your local address on a new line and press **Save changes**. [Remove it](#remove-local-addresses-afterwards) when you are done.
 
 :::note
 These are real submissions. The email goes to the form's recipient.
 :::
 
-### The origin must match exactly
+### The address must match exactly
 
 Every part counts: `http` or `https`, the name and the port.
 
-| Allowed origin | Your page | Accepted? |
+| Website address | Your page | Accepted? |
 | --- | --- | --- |
 | `http://localhost:5173` | `http://localhost:5173/contact` | Yes |
 | `http://localhost:5173` | `http://localhost:3000` | No, another port |
@@ -48,7 +48,7 @@ There are no wildcards. If you use several ports, add one line for each. Some to
 
 If you double-click an HTML file, the address starts with `file://`. The form does not work there.
 
-A page opened from disk has no origin, so there is nothing to put in the list. Turnstile does not support `file://` pages either.
+A page opened from disk has no web address, so there is nothing to put in the list. Turnstile does not support `file://` pages either.
 
 Use a small web server instead. Many editors have one, such as a "live server" extension. If you have PHP or Python, go to your website's folder in a terminal and run one of these:
 
@@ -81,12 +81,12 @@ You can also add `localhost` to your widget's hostnames in Cloudflare. Cloudflar
 
 See [Add Cloudflare Turnstile](/guides/turnstile/) for the rest.
 
-## Remove local origins afterwards
+## Remove local addresses afterwards
 
-A local origin in a live form lets a page on anybody's own computer use that form. Remove it when you have finished.
+A local address in a live form lets a page on anybody's own computer use that form. Remove it when you have finished.
 
 1. Open **Forms** and press **Edit** beside the form.
-2. Delete the lines with `localhost` or `127.0.0.1` from **Allowed origins (one per line)**.
+2. Delete the lines with `localhost` or `127.0.0.1` from **Website addresses**.
 3. Check that your live website is still in the list.
 4. Press **Save changes**.
 
@@ -125,7 +125,7 @@ Do not use these settings on your hosting. Your forms would accept messages, but
 ## Troubleshooting
 
 **"This form is not available right now", or "This form cannot send right now"**
-The form could not connect. On local addresses the message goes on: "This form is not connected. Add http://localhost:5173 to Allowed origins in openSendForm." Add exactly that address to the form, then press **Try again**.
+The form could not connect. On local addresses the message goes on: "This form is not connected. Add http://localhost:5173 to Website addresses in openSendForm." Add exactly that address to the form, then press **Try again**.
 
 If the address is already in the list, open the developer tools, look at the **Network** tab and find the request that ends in `/token`. The console has a line that starts with `openSendForm:` and names the problem.
 
@@ -138,7 +138,7 @@ The script part of the embed code is missing or blocked. Paste the whole code ag
 **"Origin is not allowed for this form."**
 The same problem. Check the port, and `localhost` against `127.0.0.1`.
 
-**"Origin must not contain a path"**
+**"A website address must not contain a page name"**
 Remove the page name. Use `http://localhost:5173`, not `http://localhost:5173/contact`.
 
 **It says "Message sent", but no email arrives.**

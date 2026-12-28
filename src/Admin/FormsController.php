@@ -66,7 +66,7 @@ final class FormsController
         ServerRequestInterface $request,
         ResponseInterface $response
     ): ResponseInterface {
-        return AdminView::renderPage($c, $response, 'form_edit', self::blankFormVars($c) + ['installUrl' => self::installUrl($request)], 'forms');
+        return AdminView::renderPage($c, $response, 'form_edit', self::blankFormVars($c), 'forms');
     }
 
     public static function create(
@@ -237,7 +237,7 @@ final class FormsController
 
     /**
      * Remember that the shown embed code was copied: sent by admin.js after a
-     * press of Copy, or by the "I have copied it" button. The fingerprint says
+     * copy, or by the "My website is up to date" button. The fingerprint says
      * which code the page showed; if it is not the current one any more, nothing
      * is recorded.
      */
@@ -641,8 +641,7 @@ final class FormsController
             'error'              => $message,
         ];
         // The embed panel only renders for an existing form (it needs a key).
-        $installUrl = self::installUrl($request);
-        $vars += $form === null ? ['installUrl' => $installUrl] : self::embedVars($form, $installUrl);
+        $vars += $form === null ? [] : self::embedVars($form, self::installUrl($request));
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms', $status);
     }

@@ -216,7 +216,7 @@ final class EmbedCodeTest extends TestCase
             'Connected again. ',
             'We could not confirm your last message. Press Send to send it again.',
             'Your message has not been sent yet. Press Send to try again.',
-            'to Allowed origins in openSendForm.',
+            'to Website addresses in openSendForm.',
             'This form is working again.',
             'https://opensendform.com/guides/',
         ] as $text) {

@@ -72,7 +72,7 @@ const adopt = (form) => {
 			+ ' Everything you typed is still here.';
 		if (empty ? code !== 'maintenance' : 0) text += ' If you use a VPN or privacy tool, that may be why.';
 		if (local ? code === 'token_failed' : 0) {
-			text += `\n\nThis form is not connected. Add ${origin} to Allowed origins in openSendForm.`;
+			text += `\n\nThis form is not connected. Add ${origin} to Website addresses in openSendForm.`;
 		}
 		const news = code !== fault || pending || asked;
 		if (code !== fault) console.warn(`openSendForm: ${code} on ${origin}. Help: https://opensendform.com/guides/${

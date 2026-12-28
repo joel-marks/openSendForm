@@ -24,8 +24,8 @@ First inspect the website and any form details above. Ask the user only for what
 
 - Is OSF installed, and at what address? If not, stop and point to the [installation guide](https://opensendform.com/guides/install/).
 - Does the form exist in the OSF admin panel? If not, the user creates it: **Forms > New form**.
-- What is the embed code? The user gets it with **Copy embed code** or **Copy AI instructions** on the form's page.
-- What are the live and local addresses of the website? Each must be in the form's **Allowed origins**: scheme, host and port, no path. `https://example.com` and `https://www.example.com` are two origins. So are `http://localhost:4321` and `http://127.0.0.1:4321`.
+- What is the embed code? The user copies it on the form's page, or uses **Copy AI instructions** there.
+- What are the live and local addresses of the website? Each must be in the form's **Website addresses**: scheme, host and port, no path. `https://example.com` and `https://www.example.com` are two addresses. So are `http://localhost:4321` and `http://127.0.0.1:4321`.
 - Which fields are wanted? The default is email and message.
 - Is Turnstile (a spam check by Cloudflare) on for this form? If so, the `<form>` tag has `data-osf-turnstile`.
 - Is a public contact email wanted, for when the form cannot connect? The user sets it as **Contact email** in OSF. It is visible in the page's code. Changing it changes the embed code.
@@ -198,11 +198,11 @@ style-src   'unsafe-inline'
 - Remove the notice, hide it, or tick the consent box in advance.
 - Say that a message was sent without `osf:success`.
 - Send a test message without permission. It is a real email to a real person.
-- Change the allowed origins, or any other OSF setting, yourself. Tell the user what to change.
+- Change the website addresses, or any other OSF setting, yourself. Tell the user what to change.
 
 ## Tests
 
-Run these in a real browser before you call the work finished. Use an address that is in Allowed origins, never `file://`.
+Run these in a real browser before you call the work finished. Use an address that is in Website addresses, never `file://`.
 
 1. **Before use:** open the page and touch nothing. The "needs JavaScript" line is gone and the button is enabled. With `focus`, there is no request to OSF or Cloudflare.
 2. **Connected:** click in a field. `osf:ready` fires. The request that ends in `/token` answers with JSON that has `"ok":true`.
@@ -226,8 +226,8 @@ curl -i -H "Origin: https://www.example.com" https://forms.example.com/v1/form/F
 
 | Symptom | Likely cause | Check | Fix |
 | --- | --- | --- | --- |
-| "This form is not available right now", `token_failed` | the address is not in Allowed origins, often a local one | the command above answers `origin_not_allowed` | the user adds the exact origin in OSF |
-| the same, and the origin is listed | wrong key, or the form is not active | `unknown_form` | copy the embed code again, or activate the form |
+| "This form is not available right now", `token_failed` | the address is not in Website addresses, often a local one | the command above answers `origin_not_allowed` | the user adds the exact address in OSF |
+| the same, and the address is listed | wrong key, or the form is not active | `unknown_form` | copy the embed code again, or activate the form |
 | `script_failed` or `token_failed`, with HTML instead of JSON, even with status 200 | bot protection on the OSF hosting | open `/health` on the OSF address: it must show `"status":"ok"` | the owner asks the host to exempt the OSF address |
 | only some visitors fail | a VPN or privacy tool, or the host blocks their network | try without it, or on another network | exempt the OSF address; set a contact email |
 | "This form needs JavaScript." stays | the script is missing, changed or blocked by CSP | a console error; compare the script | paste it again unchanged; allow it in the CSP; on WordPress, copy new code from OSF 0.7.0 or newer |

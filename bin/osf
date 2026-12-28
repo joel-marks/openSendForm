@@ -1527,7 +1527,7 @@ function usage(): string
       bin/osf version
 
     Notes:
-      --origin may be repeated to allow more than one origin.
+      --origin is a website address. Repeat it to allow more than one.
       An origin is scheme+host+optional port, e.g. https://example.com
       form:keep-days and --keep-days set how long a message that cannot be
         delivered is kept: 1 to 5 days, 3 by default. We keep trying to deliver

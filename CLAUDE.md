@@ -54,11 +54,34 @@ site owner.
   Node comes from nvm. Do not run sudo; if a system package is missing, stop
   and give Joel the MacPorts command.
 - Sessions run in auto mode, never with permission checks skipped.
-- Reports and temporary files for Joel go in `_to-delete/` in the repo (it is
-  gitignored and excluded from the release zip), never on the Desktop.
+- Reports for Joel are written only when he asks for them, and go in `_to-delete/`
+  in the repo (it is gitignored and excluded from the release zip), never on the
+  Desktop.
 - `composer serve` serves http://localhost:8080; `mailpit` gives SMTP on
   localhost:1025 and the inbox on http://localhost:8025. CI still tests on
   PHP 8.1 and 8.2.
+
+## Testing
+Testing matches the risk of the change. Say at the start of a sprint which level
+applies. A task prompt can ask for more, and it is the only thing that can.
+- **Small change** (look, wording, layout, admin pages, guides): while working,
+  only the tests for what changed. Before the pull request, PHPUnit once and the
+  affected browser checks in one browser.
+- **Risky change** (form script, submit pipeline, sign-in, sessions, database,
+  upgrade): PHPUnit, the matching browser suite once in both browsers, and one run
+  with old website code (`STARTER=v0.11.0`).
+- **Release:** the full browser suites once, on GitHub, before the tag:
+  `gh workflow run browser.yml --ref main`. `release.yml` refuses a tag without it.
+- Never repeat a passing run. If a check fails, rerun only that check, alone. Stop
+  and report if it fails three times.
+- Run nothing else beside browser tests.
+- No screenshots or recordings unless Joel asks for them.
+- Every sprint deletes the files and processes it made.
+
+## Design changes: preview first
+For a design change: make it, start `composer preview`, and wait for Joel. Change
+it until he says approved. Only then write or update tests and open the pull
+request. Several approved changes go into one release.
 
 ## Admin UI design notes
 - The header is two rows (`.osf-appbar`): brand row, then the top tabs. No
@@ -87,6 +110,7 @@ site owner.
 ## Project state files — maintain every sprint
 These files are read by the project architect between sprints. Keeping
 them accurate is part of every task, not optional housekeeping.
+
 - CONTEXT.md — current-state snapshot. Overwrite each sprint: what
   exists, what works, key decisions made, known gaps, open items.
   Keep it under ~150 lines; it is a snapshot, not a log.
@@ -95,13 +119,19 @@ them accurate is part of every task, not optional housekeeping.
   task prompt and why. Never rewrite past entries.
 - QUESTIONS.md — open questions for the architect (see below).
 
+A sprint reads only CLAUDE.md, CONTEXT.md and, in `docs-internal/DECISIONS.md`, the
+subjects for the part it changes. It does not read HISTORY.md, QUESTIONS.md or the
+archives in `docs-internal/` in full. `docs-internal/` stays out of the release zip
+and the website. A new ruling that stays in force goes into DECISIONS.md under its
+subject; a resolved question moves to `docs-internal/QUESTIONS-RESOLVED.md`.
+
 ## Workflow rules
 - NEVER commit to main. Work on the branch named in the task prompt; if
   none is named, create feature/<short-task-name>.
 - NEVER push to main or force-push anything.
 - Commit in small logical units with clear messages.
-- Every increment must include tests (PHPUnit). Run the full test suite
-  before considering any task complete; all tests must pass.
+- Every increment must include tests (PHPUnit). For a design change, after Joel's
+  approval. All tests run for the change's level must pass (see Testing).
 - Do not add a Composer dependency unless the task prompt authorises it.
   If you believe one is needed, record the case in QUESTIONS.md and
   implement without it or stop.
@@ -114,7 +144,7 @@ them accurate is part of every task, not optional housekeeping.
 
 ## Definition of done for any task
 1. Acceptance criteria in the task prompt met.
-2. Test suite green.
+2. The tests for the change's level are green (see Testing).
 3. CONTEXT.md updated, HISTORY.md entry appended, any open questions
    in QUESTIONS.md.
 4. Code committed to the correct branch.

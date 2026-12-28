@@ -25,7 +25,7 @@ final class SchemaMigrationsTest extends TestCase
         self::assertContains('002_create_forms.sql', $applied);
         self::assertContains('003_create_submissions.sql', $applied);
         self::assertContains('004_create_rate_counters.sql', $applied);
-        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], $runner->appliedVersions());
+        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], $runner->appliedVersions());
 
         // All tables now exist and are queryable.
         self::assertTableExists($db, 'forms');
@@ -42,7 +42,7 @@ final class SchemaMigrationsTest extends TestCase
         $secondRun = $runner->migrate();
 
         self::assertSame([], $secondRun);
-        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], $runner->appliedVersions());
+        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], $runner->appliedVersions());
     }
 
     public function testSubmissionsIndexExists(): void
@@ -127,5 +127,31 @@ final class SchemaMigrationsTest extends TestCase
         );
 
         self::assertNotNull($row, "Expected table '{$table}' to exist.");
+    }
+
+    /** Migration 018 deletes the public contact addresses, and keeps the column for an older version. */
+    public function testTheContactEmailsAreDeleted(): void
+    {
+        $db = Database::connect('sqlite::memory:');
+        $old = sys_get_temp_dir() . '/osf_before18_' . bin2hex(random_bytes(6));
+        mkdir($old);
+        foreach (glob($this->migrationsPath() . '/0*.sql') ?: [] as $file) {
+            if ((int) basename($file) < 18) {
+                copy($file, $old . '/' . basename($file));
+            }
+        }
+        (new MigrationRunner($db, $old))->migrate();
+        exec('rm -rf ' . escapeshellarg($old));
+        $db->execute(
+            "INSERT INTO forms (form_key, name, recipient_email, allowed_origins, contact_email, created_at, updated_at)
+             VALUES ('osf_a', 'A', 'a@example.com', '[]', 'public@example.com', '2026-01-01', '2026-01-01')"
+        );
+
+        (new MigrationRunner($db, $this->migrationsPath()))->migrate();
+
+        $row = $db->fetchOne('SELECT * FROM forms');
+        self::assertArrayHasKey('contact_email', $row);
+        self::assertNull($row['contact_email']);
+        self::assertSame('a@example.com', $row['recipient_email']);
     }
 }

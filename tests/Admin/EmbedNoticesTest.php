@@ -77,7 +77,6 @@ final class EmbedNoticesTest extends TestCase
         $page = $this->edit();
 
         self::assertSame(1, substr_count($this->text($page), 'Only settings marked changes embed code need new code on your website.'));
-        self::assertMatchesRegularExpression('#Contact email \(optional\) <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Allow submissions without JavaScript <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Website owner \(optional\) <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Privacy policy address \(optional\) <span[^>]*>changes embed code</span>#', $page);
@@ -124,8 +123,6 @@ final class EmbedNoticesTest extends TestCase
 
         return [
             'name and confetti'              => [[], ['name' => 'Other', 'confetti' => '1'], false],
-            'contact email'                  => [[], ['contact_email' => 'hi@example.com'], true],
-            'contact email removed'          => [['contact_email' => 'hi@example.com'], [], true],
             'without JavaScript'             => [[], ['allow_nojs' => '1'], true],
             'without JavaScript, Turnstile'  => [['turnstile' => '1'] + $keep, $keep + ['allow_nojs' => '1'], false],
             'Turnstile off'                  => [['turnstile' => '1'] + $keep, [], true],
@@ -147,7 +144,7 @@ final class EmbedNoticesTest extends TestCase
     public function testANewFormThatWasNeverCopiedGetsNoWarning(): void
     {
         $this->assertNotices($this->edit(), []);
-        $this->save(['contact_email' => 'hi@example.com']);
+        $this->save(['website_owner' => 'Example Ltd']);
         $this->edit();
         $this->assertNotices($this->edit(), []);
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
@@ -159,14 +156,13 @@ final class EmbedNoticesTest extends TestCase
         self::assertStringContainsString('Noted.', $this->edit());
         $this->assertNotices($this->edit(), []);
 
-        $this->save(['contact_email' => 'hi@example.com']);
+        $this->save(['website_owner' => 'Example Ltd']);
         $this->edit();
         $page = $this->edit();
         $this->assertNotices($page, [self::AMBER]);
         $notice = $this->notice($page);
-        self::assertStringContainsString('The opening form tag', $notice);
-        self::assertStringContainsString('(contact email)', $notice);
-        self::assertStringContainsString('data-osf-contact=&quot;hi@example.com&quot;&gt;"', $notice);
+        self::assertStringContainsString('(website owner)', $notice);
+        self::assertStringContainsString('Example Ltd will use', $notice);
         self::assertStringContainsString('would overwrite your own fields', $notice);
         // Nothing else changed, so nothing else is offered.
         self::assertSame(1, substr_count($notice, 'data-copied-part'));
@@ -179,7 +175,7 @@ final class EmbedNoticesTest extends TestCase
         self::assertStringContainsString(self::UNCHANGED, $page);
         $this->assertNotices($page, []);
 
-        $this->save(['contact_email' => 'hi@example.com']);
+        $this->save(['website_owner' => 'Example Ltd']);
         $this->copy('embed-up-to-date');
         $this->edit();
         $this->assertNotices($this->edit(), []);
@@ -198,9 +194,9 @@ final class EmbedNoticesTest extends TestCase
         self::assertStringContainsString('This form needs JavaScript.', $notice);
 
         $this->copy('embed-up-to-date');
-        $this->save(['contact_email' => 'hi@example.com']);
+        $this->save(['website_owner' => 'Example Ltd']);
         $notice = $this->notice($this->edit());
-        self::assertStringContainsString('(contact email, sending without JavaScript)', $notice);
+        self::assertStringContainsString('(website owner)', $notice);
         self::assertStringContainsString('A new line above the button', $notice);
         self::assertStringContainsString('&lt;button type=&quot;submit&quot; disabled&gt;', $notice);
         self::assertStringNotContainsString('Remove this line', $notice);
@@ -361,14 +357,14 @@ final class EmbedNoticesTest extends TestCase
         self::assertNull($this->form()['embed_copied']);
 
         // Changed in another tab after this page was opened.
-        $this->save(['contact_email' => 'hi@example.com']);
+        $this->save(['website_owner' => 'Example Ltd']);
         self::assertSame(409, $this->post($url, ['fingerprint' => $old], $json)->getStatusCode());
         $this->post($url, ['fingerprint' => $old]);
         self::assertStringContainsString('has changed since you opened this page', $this->edit());
         self::assertNull($this->form()['embed_copied']);
 
         self::assertSame(204, $this->post($url, ['fingerprint' => $this->fingerprint($this->edit())], $json)->getStatusCode());
-        self::assertSame('hi@example.com', $this->form()['embed_copied']['contact']);
+        self::assertSame('Example Ltd', $this->form()['embed_copied']['owner']);
         self::assertSame(self::HOST, $this->form()['embed_copied']['url']);
     }
 
@@ -383,7 +379,7 @@ final class EmbedNoticesTest extends TestCase
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
 
         // Together with a changed setting, the script is one of the parts.
-        $this->save(['contact_email' => 'hi@example.com']);
+        $this->save(['website_owner' => 'Example Ltd']);
         $page = $this->edit();
         $this->assertNotices($page, [self::AMBER]);
         self::assertStringContainsString('The script', $this->notice($page));
@@ -392,6 +388,21 @@ final class EmbedNoticesTest extends TestCase
         $this->save([]);
         $this->copy();
         $this->assertNotices($this->edit(), []);
+    }
+
+    /** The address is in the website's code and works on, so new code is only an improvement. */
+    public function testAFormThatHadAContactEmailHasNewerCodeAndNoWarning(): void
+    {
+        $this->copy();
+        $record = $this->form()['embed_copied'];
+        self::assertArrayNotHasKey('contact', $record);
+        $this->forms->setEmbedCopied($this->id, ['contact' => 'hi@example.com', 'fingerprint' => str_repeat('0', 64)] + $record);
+        $this->edit();
+
+        $this->assertNotices($this->edit(), [self::NEWER]);
+        self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
+        $this->save(['name' => 'Other']);
+        $this->assertNotices($this->edit(), [self::NEWER]);
     }
 
     // --- g. Forms from before 0.6.0 --------------------------------------------
@@ -424,7 +435,7 @@ final class EmbedNoticesTest extends TestCase
         $states = [
             self::LEGACY => fn () => $this->db->execute('UPDATE forms SET embed_notice = 1'),
             self::NEWER => fn () => $this->copiedBeforeAnUpgrade(),
-            self::AMBER => fn () => $this->save(['contact_email' => 'hi@example.com']),
+            self::AMBER => fn () => $this->save(['website_owner' => 'Example Ltd']),
         ];
         foreach ($states as $notice => $make) {
             $make();
@@ -485,10 +496,9 @@ final class EmbedNoticesTest extends TestCase
         self::assertStringNotContainsString('You opened this page at', $this->text($this->edit()));
 
         // A real change is still noticed there, for the address that the website uses.
-        $this->save(['contact_email' => 'hi@example.com'], self::OTHER);
+        $this->save(['website_owner' => 'Example Ltd'], self::OTHER);
         $page = $this->edit(self::OTHER);
         $this->assertNotices($page, [self::AMBER]);
-        self::assertStringContainsString('data-osf-url=&quot;' . self::HOST . '&quot;', $this->notice($page));
         self::assertStringNotContainsString(self::OTHER, $this->notice($page));
 
         // Copying the parts keeps the address; copying the full code takes the new one.

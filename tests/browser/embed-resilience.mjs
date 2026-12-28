@@ -48,8 +48,9 @@ const ROOT = join(import.meta.dirname, '../..');
 const SITE = 'https://shop.example.net';
 const OSF = 'https://forms.example.org';
 const EMAIL = 'visitor@example.com';
-/** Starters from before 0.10.0 use the old name of the setting. */
-const ADDRESSES = process.env.STARTER ? 'Allowed origins' : 'Website addresses';
+/** Starters from before 0.10.0 use the old name of the setting, and make no box. */
+const OLD_BOX = process.env.STARTER && process.env.STARTER !== 'v0.10.0';
+const ADDRESSES = OLD_BOX ? 'Allowed origins' : 'Website addresses';
 const PARALLEL = Number(process.env.PARALLEL ?? 10);
 
 // --- The scratch installation -------------------------------------------------
@@ -77,8 +78,8 @@ const forms = JSON.parse(php(`
   use OpenSendForm\\Embed\\EmbedCode; use OpenSendForm\\Form\\FormRepository; use OpenSendForm\\Storage\\{Database, MigrationRunner};
   $db = Database::connect(getenv('DB_DSN')); (new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   $repo = new FormRepository($db); $out = [];
-  foreach (['plain' => [false, null], 'second' => [false, null], 'contact' => [false, 'hello@shop.example.net'], 'nojs' => [true, null], 'nojsTurnstile' => [true, null], 'party' => [false, null], 'shield' => [false, null], 'told' => [false, null], 'toldShield' => [false, null]] as $name => [$nojs, $contact]) {
-    $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], 3, true, $nojs, $contact, $name === 'party');
+  foreach (['plain', 'second', 'third', 'nojs', 'nojsTurnstile', 'party', 'shield', 'told', 'toldShield'] as $name) {
+    $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], 3, true, str_starts_with($name, 'nojs'), $name === 'party');
     if (in_array($name, ['nojsTurnstile', 'shield', 'toldShield'], true)) { $repo->setTurnstile($form['id'], 'site', 'secret'); $form = $repo->findById($form['id']); }
     if (str_starts_with($name, 'told')) {
       $repo->setPrivacy($form['id'], OpenSendForm\\Form\\PrivacySettings::fromInput('Example Ltd', '${SITE}/privacy', true, ''));
@@ -278,7 +279,7 @@ async function shows(page, [heading, text], buttons) {
   equal('panel buttons', await panel(page).locator('button,a').allInnerTexts(), buttons);
 }
 
-const { plain, second, contact, nojs, nojsTurnstile, party, shield, told, toldShield } = forms;
+const { plain, second, third, nojs, nojsTurnstile, party, shield, told, toldShield } = forms;
 const focusMode = (form) => form.generated;
 const silent = (form) => form.code.replace('data-osf-embed=', 'data-osf-ui="none" data-osf-embed=');
 const oldCode = (form) => `<form action="${OSF}/v1/form/${form.key}/submit" method="post"
@@ -554,61 +555,53 @@ const tests = {
     await connected(t);
     await t.context.close();
   },
-  async 'contact email: link with the labelled values, nothing hidden'(b) {
-    const code = contact.code.replace('<p data-osf-note>', `<label>Topic <select name="topic"><option>Sales</option><option>Help</option></select></label>
+  async 'Copy message: the labelled values, nothing hidden, and copying can fail'(b) {
+    const code = plain.code.replace('<p data-osf-note>', `<label>Topic <select name="topic"><option>Sales</option><option>Help</option></select></label>
       <label><input type="checkbox" name="news" value="yes"> Newsletter</label><label><input type="checkbox" name="other" value="yes"> Other</label>
       <input type="hidden" name="campaign" value="SECRET1"><input name="trap" value="SECRET2" style="display:none"><p data-osf-note>`);
-    const t = await open(b, code, { fault: { token: html(200) } });
-    await shows(t.page, TEXT.b, ['Try again', 'Email us instead']);
-    await t.page.evaluate(() => document.addEventListener('click', (e) => {
-      if (e.target.href) { window.clicked = e.target.href; e.preventDefault(); }
-    }));
-    await t.page.getByRole('link', { name: 'Email us instead' }).click();
-    ok('address', (await t.page.evaluate(() => window.clicked)).startsWith('mailto:hello@shop.example.net?'));
-    t.fault = { submit: html(200) };
-    await press(t.page, 'Try again');
-    await fill(t.page, 'Hello & goodbye\nsecond line');
-    await t.page.selectOption('select', 'Help');
-    await t.page.check('[name=news]');
-    await button(t.page).click();
-    await shows(t.page, TEXT.d, ['Try again', 'Send by email', 'Copy message']);
-    await t.page.getByRole('link', { name: 'Send by email' }).click();
-    const link = new URL(await t.page.evaluate(() => window.clicked));
-    equal('body', link.searchParams.get('body').split('\r\n'),
-      [`Your email: ${EMAIL}`, 'Message: Hello & goodbye', 'second line', 'Topic: Help', 'news: yes']);
-    equal('subject', link.searchParams.get('subject'), 'Message from shop.example.net');
-    await t.stayed();
-    await t.context.close();
-  },
-  async 'a long message is copied, and copying can fail'(b) {
-    const t = await open(b, contact.code, { fault: { submit: html(200) }, init: () => {
-      window.opened = [];
-      window.navigation?.addEventListener('navigate', (e) => window.opened.push(e.destination.url));
+    const t = await open(b, code, { fault: { submit: html(200) }, init: () => {
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => {
         if (window.refuse) throw new Error('no');
         window.copied = text;
       } } });
     } });
-    const long = 'word '.repeat(500).trim();
+    const long = 'Hello & goodbye\n' + 'word '.repeat(500).trim();
     await fill(t.page, long);
+    await t.page.selectOption('select', 'Help');
+    await t.page.check('[name=news]');
     await button(t.page).click();
-    await panel(t.page).waitFor();
+    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
     await press(t.page, 'Copy message');
     await t.page.getByText('Message copied.').waitFor();
-    equal('copied', await t.page.evaluate(() => window.copied), `Your email: ${EMAIL}\nMessage: ${long}`);
-    await t.page.evaluate(() => { window.copied = ''; window.refuse = true; });
-    await t.page.getByRole('link', { name: 'Send by email' }).click();
+    equal('copied', await t.page.evaluate(() => window.copied), `Your email: ${EMAIL}\nMessage: ${long}\nTopic: Help\nnews: yes`);
+    await t.page.evaluate(() => { window.refuse = true; });
+    await press(t.page, 'Copy message');
     await t.page.getByText('Could not copy your message.').waitFor();
-    equal('no email without the copy', await t.page.evaluate(() => window.opened), []);
-    await t.page.evaluate(() => { window.refuse = false; });
-    await t.page.getByRole('link', { name: 'Send by email' }).click();
-    await t.page.getByText('Message copied.').waitFor();
-    equal('copied for the email', (await t.page.evaluate(() => window.copied)).length, long.length + `Your email: ${EMAIL}\nMessage: `.length);
-    await t.page.waitForTimeout(200);
-    const opened = await t.page.evaluate(() => window.navigation && window.opened);
-    if (opened?.length) ok('the email says to paste', opened[0].length < 300 && opened[0].includes('Paste%20it%20here'));
     equal('text kept', await t.page.inputValue('[name=message]'), long);
+    await t.stayed();
     await t.context.close();
+  },
+  async 'code with a contact email: older starters keep their email button, the new one has none'(b) {
+    for (const file of ['starter-v0.6.0.js', 'starter-v0.7.0.js', 'starter-v0.10.0.js', null]) {
+      const old = readFileSync(join(ROOT, file ? `tests/browser/fixtures/${file}` : 'templates/embed/starter.js'), 'utf8');
+      const code = plain.code.replace(' data-osf-load=', ' data-osf-contact="hello@shop.example.net" data-osf-load=')
+        .replace(/<script>[^]*<\/script>/, () => `<script>\n${old}</script>`);
+      const t = await open(b, code, { fault: { submit: html(200) } });
+      await fill(t.page, 'hello');
+      await button(t.page).click();
+      await shows(t.page, TEXT.d, file ? ['Try again', 'Send by email', 'Copy message'] : ['Try again', 'Copy message']);
+      if (file) {
+        await t.page.evaluate(() => document.addEventListener('click', (e) => {
+          if (e.target.href) { window.clicked = e.target.href; e.preventDefault(); }
+        }));
+        await t.page.getByRole('link', { name: 'Send by email' }).click();
+        ok(`${file}: address`, (await t.page.evaluate(() => window.clicked)).startsWith('mailto:hello@shop.example.net?'));
+      }
+      t.fault = {};
+      await press(t.page, 'Try again');
+      await sent(t.page);
+      await t.context.close();
+    }
   },
   async 'Turnstile: a widget that does not load is a failure'(b) {
     const t = await open(b, plain.code, { turnstile: true, fault: { turnstile: html(200) } });
@@ -691,7 +684,7 @@ const tests = {
     await t.context.close();
   },
   async 'several forms, and an old one, on one page'(b) {
-    const t = await open(b, `<div id="a">${plain.code}</div><div id="b" style="margin:300px 0">${second.code}</div><div id="c">${oldCode(contact)}</div>`);
+    const t = await open(b, `<div id="a">${plain.code}</div><div id="b" style="margin:300px 0">${second.code}</div><div id="c">${oldCode(third)}</div>`);
     await until('three tokens', () => t.count('token') === 3);
     const texts = ['a', 'b', 'c'].map((id) => unique(`multi-${id}`));
     for (const [i, id] of ['a', 'b', 'c'].entries()) {
@@ -701,7 +694,7 @@ const tests = {
     // After all the filling: a dialog that opens takes the focus.
     for (const id of ['a', 'b', 'c']) await t.page.click(`#${id} [type=submit]`);
     await until('three successes', async () => (await t.events()).filter((e) => e === 'success').length === 3);
-    equal('stored', texts.map((text) => stored(text).map((r) => r.form_id)), [[plain.id], [second.id], [contact.id]]);
+    equal('stored', texts.map((text) => stored(text).map((r) => r.form_id)), [[plain.id], [second.id], [third.id]]);
     equal('submits', t.count('submit'), 3);
     await t.stayed();
     await t.context.close();
@@ -748,14 +741,14 @@ const tests = {
     }
   },
   async 'panels: 280px wide, site font and colours, no shadow, keyboard'(b) {
-    const t = await open(b, contact.code, {
+    const t = await open(b, plain.code, {
       context: { viewport: { width: 280, height: 700 }, reducedMotion: 'reduce' }, fault: { submit: html(200) },
       head: '<style>body{margin:8px;font:18px Georgia;color:rgb(10,60,90);--osf-border:rgb(1,2,3);--osf-radius:9px}input,textarea{width:100%;box-sizing:border-box}</style>',
     });
     await fill(t.page, 'hello');
     await button(t.page).focus();
     await t.page.keyboard.press('Enter');
-    await shows(t.page, TEXT.d, ['Try again', 'Send by email', 'Copy message']);
+    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
     ok('nothing wider than the screen', await t.page.evaluate(() => document.documentElement.scrollWidth <= 280));
     equal('look', await panel(t.page).evaluate((p) => {
       const s = getComputedStyle(p), c = getComputedStyle(p.querySelector('button'));
@@ -794,9 +787,9 @@ const tests = {
   async 'the manual test page, over a real connection'(b) {
     const context = await b.newContext();
     const page = await context.newPage();
-    await page.goto(`${LOCAL}/embed/manual.html?key=${plain.key}&contact=a@example.com`);
+    await page.goto(`${LOCAL}/embed/manual.html?key=${plain.key}`);
     await panel(page).getByText(`Add ${LOCAL} to Website addresses`).waitFor();
-    equal('buttons', await panel(page).locator('button,a').allInnerTexts(), ['Try again', 'Email us instead']);
+    equal('buttons', await panel(page).locator('button,a').allInnerTexts(), ['Try again']);
     await page.getByText('osf:error').first().waitFor();
     await page.goto(`${LOCAL}/embed/manual.html`);
     ok('without a key the form stays off', !(await page.locator('#osf-manual [type=submit]').isEnabled()));
@@ -1096,6 +1089,7 @@ const SPEEDS = [['fast', 0], ['quick', 15], ['normal', 60], ['paste', 5]];
 const STARTERS = {
   'the current starter': readFileSync(join(ROOT, 'templates/embed/starter.js'), 'utf8'),
   'the current starter with its box': readFileSync(join(ROOT, 'templates/embed/starter.js'), 'utf8'),
+  'the 0.10.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.10.0.js'), 'utf8'),
   'the 0.9.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.9.0.js'), 'utf8'),
   'the 0.6.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.6.0.js'), 'utf8'),
   'code without a starter': null,
@@ -1694,7 +1688,7 @@ Object.assign(tests, {
     }
   },
   async 'box: old starters work with the new attributes and the new osf.js'(b) {
-    for (const file of ['starter-3d52d87.js', 'starter-v0.6.0.js', 'starter-v0.9.0.js']) {
+    for (const file of ['starter-3d52d87.js', 'starter-v0.6.0.js', 'starter-v0.9.0.js', 'starter-v0.10.0.js']) {
       const old = readFileSync(join(ROOT, 'tests/browser/fixtures', file), 'utf8');
       const code = attribute(shield.generated, 'data-osf-theme="dark" data-osf-v="0.5.4"').replace(/<script>[^]*<\/script>/, () => `<script>\n${old}</script>`);
       for (const width of [280, 375, 1280]) {
@@ -1931,7 +1925,7 @@ async function screenshots(folder) {
       // D to F: back by itself, after an unsent, an unconfirmed and no message.
       for (const state of ['A', 'B', 'C', 'D', 'E', 'F']) {
         jobs.push(async () => {
-          const code = 'DF'.includes(state) ? focusMode(contact) : contact.code;
+          const code = 'DF'.includes(state) ? focusMode(plain) : plain.code;
           const fault = state === 'A' ? { token: () => {} } : 'CE'.includes(state) ? { submit: html(200) } : { token: html(200) };
           const t = await open(b, `<h1>Contact us</h1>${code}`, { head, context: { viewport, colorScheme, deviceScaleFactor: 2 }, fault });
           if (state !== 'B') {
@@ -1956,7 +1950,7 @@ async function screenshots(folder) {
     for (const [device, viewport] of [['desktop', { width: 1000, height: 640 }], ['phone', { width: 360, height: 700 }]]) {
       for (const state of ['G', 'H', 'I']) {
         jobs.push(async () => {
-          const t = await open(b, `<h1>Contact us</h1>${state === 'I' ? party.code : contact.code}`, {
+          const t = await open(b, `<h1>Contact us</h1>${state === 'I' ? party.code : plain.code}`, {
             head: `${head}<style>:root{--osf-accent:#b5452c;--osf-surface:light-dark(#fff,#2a2825);--osf-overlay-bg:light-dark(#fbfaf7eb,#1b1a18eb)}form [type=submit]{background:#b5452c;color:#fff;border:0;border-radius:8px}</style>`,
             context: { viewport, colorScheme, deviceScaleFactor: 2 }, turnstile: state === 'I' ? 'party' : true, fault: state === 'H' ? { submit: html(200) } : {},
           });
@@ -2085,7 +2079,7 @@ try {
     const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
     const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? ''))
       // Older starters make no box. That they work without one is checked in the normal run.
-      .filter(([name]) => !process.env.STARTER || !name.startsWith('box:')).filter((_, i) => i % parts === part - 1);
+      .filter(([name]) => !OLD_BOX || !name.startsWith('box:')).filter((_, i) => i % parts === part - 1);
     const { BROWSER, TRACE } = process.env;
     await Promise.all((BROWSER ?? 'firefox,chromium').split(',').map(async (name) => {
       const engine = playwright[name];

@@ -12,7 +12,7 @@ const load = (src) => new Promise((resolve, reject) => {
 	doc.head.append(make('script', { src, onload: done, onerror: done }));
 });
 const adopt = (form) => {
-	const { osfUrl, osfLoad, osfUi, osfContact, osfLayout } = form.dataset;
+	const { osfUrl, osfLoad, osfUi, osfLayout } = form.dataset;
 	const button = form.querySelector('[type=submit],button:not([type])') || make('button');
 	const live = make('div');
 	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line, row, cell;
@@ -31,14 +31,6 @@ const adopt = (form) => {
 	const copy = async () => {
 		const ok = await navigator.clipboard?.writeText(message()).then(() => 1, () => 0);
 		panel.lastChild.textContent = ok ? 'Message copied.' : 'Could not copy your message.';
-		return ok;
-	};
-	const mail = async (event) => {
-		const link = (body) => `mailto:${osfContact}?subject=Message%20from%20${location.hostname}\x26body=${encodeURIComponent(body)}`;
-		const href = event.target.href = link(message().replace(/\r?\n/g, '\r\n'));
-		if (1800 >= href.length) return;
-		event.preventDefault();
-		if (await copy()) location.href = link('Your message is copied. Paste it here.');
 	};
 	// Moving a pressed button loses the click.
 	const released = async () => { while (button.matches('button:active,input:active')) await new Promise((go) => setTimeout(go, 50)); };
@@ -98,17 +90,15 @@ const adopt = (form) => {
 			return node;
 		};
 		add('style', `.osf-panel{margin:1em 0;padding:1em;white-space:pre-line;overflow-wrap:anywhere}
-.osf-panel,.osf-panel :is(button,a){border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
-.osf-panel :is(button,a){display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}`);
+.osf-panel,.osf-panel button{border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
+.osf-panel button{display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}`);
 		add('strong', heading);
 		add('p', text);
 		again = add('button', 'Try again', 'type', 'button');
-		if (osfContact) add('a', empty ? 'Email us instead' : 'Send by email', 'href', 'mailto:');
 		if (!empty) add('button', 'Copy message', 'type', 'button');
 		add('div', '', 'role', 'status');
 		panel.onclick = (event) => {
-			const { href, type } = event.target;
-			if (event.target !== again) return href ? mail(event) : type ? copy() : 0;
+			if (event.target !== again) return event.target.type ? copy() : 0;
 			tries = 0;
 			if (tried) return button.click();
 			asked = 1;

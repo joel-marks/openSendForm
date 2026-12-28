@@ -527,7 +527,7 @@ the left (above the content on narrow screens). Bookmarks from before version
   delivery problems, each linking through to the filtered submissions view.
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
-  recipient, an optional public contact email, the website owner and privacy policy address
+  recipient, the website owner and privacy policy address
   for the notice in the form, an optional consent tick box, website addresses (one per line),
   how many days undelivered messages are kept, active state and the optional Turnstile
   key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
@@ -858,7 +858,7 @@ const load = (src) => new Promise((resolve, reject) => {
 	doc.head.append(make('script', { src, onload: done, onerror: done }));
 });
 const adopt = (form) => {
-	const { osfUrl, osfLoad, osfUi, osfContact, osfLayout } = form.dataset;
+	const { osfUrl, osfLoad, osfUi, osfLayout } = form.dataset;
 	const button = form.querySelector('[type=submit],button:not([type])') || make('button');
 	const live = make('div');
 	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line, row, cell;
@@ -877,14 +877,6 @@ const adopt = (form) => {
 	const copy = async () => {
 		const ok = await navigator.clipboard?.writeText(message()).then(() => 1, () => 0);
 		panel.lastChild.textContent = ok ? 'Message copied.' : 'Could not copy your message.';
-		return ok;
-	};
-	const mail = async (event) => {
-		const link = (body) => `mailto:${osfContact}?subject=Message%20from%20${location.hostname}\x26body=${encodeURIComponent(body)}`;
-		const href = event.target.href = link(message().replace(/\r?\n/g, '\r\n'));
-		if (1800 >= href.length) return;
-		event.preventDefault();
-		if (await copy()) location.href = link('Your message is copied. Paste it here.');
 	};
 	// Moving a pressed button loses the click.
 	const released = async () => { while (button.matches('button:active,input:active')) await new Promise((go) => setTimeout(go, 50)); };
@@ -944,17 +936,15 @@ const adopt = (form) => {
 			return node;
 		};
 		add('style', `.osf-panel{margin:1em 0;padding:1em;white-space:pre-line;overflow-wrap:anywhere}
-.osf-panel,.osf-panel :is(button,a){border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
-.osf-panel :is(button,a){display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}`);
+.osf-panel,.osf-panel button{border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
+.osf-panel button{display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}`);
 		add('strong', heading);
 		add('p', text);
 		again = add('button', 'Try again', 'type', 'button');
-		if (osfContact) add('a', empty ? 'Email us instead' : 'Send by email', 'href', 'mailto:');
 		if (!empty) add('button', 'Copy message', 'type', 'button');
 		add('div', '', 'role', 'status');
 		panel.onclick = (event) => {
-			const { href, type } = event.target;
-			if (event.target !== again) return href ? mail(event) : type ? copy() : 0;
+			if (event.target !== again) return event.target.type ? copy() : 0;
 			tries = 0;
 			if (tried) return button.click();
 			asked = 1;
@@ -1085,7 +1075,7 @@ unticked box named `consent`, with a text that you can change. The email then sa
 stop working. So a missing line in the email means that no consent was given there.
 
 **When to copy it again.** An upgrade never forces you to. These settings are part of the code:
-*Contact email*, *Website owner*, *Privacy policy address*, the consent tick box and its text, *Allow
+*Website owner*, *Privacy policy address*, the consent tick box and its text, *Allow
 submissions without JavaScript*, and turning Turnstile on or off. They are marked on the form's page. The page remembers the code that you last copied,
 says when your website needs new code, and offers the changed lines separately, so that you can keep
 your own fields. A copy counts when a button is used or when all of the code is selected and copied by hand.
@@ -1119,10 +1109,6 @@ a line by the button, which stays until the next send or the next failure:
 | The message left and no answer came back | Connected again. We could not confirm your last message. Press Send to send it again. |
 | Any other failure | This form is working again. |
 
-If the form has a **Contact email**, the panels have a
-button that opens an email with the message in it. That address is visible in your website's code, so
-it may attract spam.
-
 `"Message sent"` is only ever shown when openSendForm confirmed it. The server silently drops
 submissions faster than `MIN_SUBMIT_SECONDS` (3 by default), so the script waits until the token is
 at least 4 seconds old, or one second more than that setting if this is longer. While sending there is a spinner; then
@@ -1135,7 +1121,6 @@ input, and an expired token is replaced invisibly.
 | --- | --- |
 | `data-osf-key`, `data-osf-url` | the form and the installation; filled in for you |
 | `data-osf-embed` | the format of the embed code, now `2`; filled in for you |
-| `data-osf-contact` | the public contact email for the panels; leave it out for no email buttons |
 | `data-osf-turnstile` | the form uses Turnstile, so the starter keeps a place free for the widget; filled in for you |
 | `data-osf-load` | `focus`, as in the generated code: no request at all until someone uses the form. `near`, or no attribute: connect when the form is near the screen |
 | `data-osf-theme` | `light`, `dark` or `system` (default) for the Turnstile widget. Read when the form connects |

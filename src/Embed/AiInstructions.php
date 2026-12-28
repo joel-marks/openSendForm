@@ -42,9 +42,6 @@ final class AiInstructions
                 default => 'off',
             },
         ];
-        if ($settings['contact'] !== '') {
-            $details['Public contact email'] = $settings['contact'];
-        }
         $details += [
             'Website owner' => $settings['owner'] === '' ? 'not set' : self::line($settings['owner']),
             'Privacy policy address' => $settings['privacy'] === '' ? 'not set' : self::line($settings['privacy']),

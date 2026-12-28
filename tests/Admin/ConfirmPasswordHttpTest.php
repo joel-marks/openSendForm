@@ -90,13 +90,13 @@ final class ConfirmPasswordHttpTest extends TestCase
 
     public function testANewRecipientNeedsThePasswordAndNothingElseIsLost(): void
     {
-        $input = ['recipient' => 'thief@example.com', 'name' => 'Renamed', 'contact_email' => 'hello@example.com', 'confetti' => '1'];
+        $input = ['recipient' => 'thief@example.com', 'name' => 'Renamed', 'website_owner' => 'Example Ltd', 'confetti' => '1'];
         foreach ([['', self::NEEDED], ['wrong', self::WRONG]] as [$password, $message]) {
             $response = $this->saveForm($input + ['current_password' => $password, 'turnstile_secret' => '0xTYPED']);
             self::assertSame(401, $response->getStatusCode());
             $body = (string) $response->getBody();
             self::assertStringContainsString($message, $body);
-            foreach (['thief@example.com', 'Renamed', 'hello@example.com', '0xTYPED'] as $typed) {
+            foreach (['thief@example.com', 'Renamed', 'Example Ltd', '0xTYPED'] as $typed) {
                 self::assertStringContainsString('value="' . $typed . '"', $body);
             }
             self::assertMatchesRegularExpression('~name="confetti"[^>]*checked~', $body);

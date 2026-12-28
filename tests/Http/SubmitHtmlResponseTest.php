@@ -267,7 +267,6 @@ final class SubmitHtmlResponseTest extends TestCase
             3,
             true,
             true, // allow_nojs
-            null,
             false
         );
         $mailer = new FakeMailer();
@@ -295,7 +294,6 @@ final class SubmitHtmlResponseTest extends TestCase
             3,
             true,
             true, // allow_nojs
-            null,
             false
         );
         $mailer = new FakeMailer();
@@ -324,7 +322,6 @@ final class SubmitHtmlResponseTest extends TestCase
             3,
             true,
             true, // allow_nojs
-            null,
             false
         );
 
@@ -363,7 +360,6 @@ final class SubmitHtmlResponseTest extends TestCase
             3,
             true,
             true, // allow_nojs
-            null,
             false
         );
 

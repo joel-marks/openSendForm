@@ -128,14 +128,13 @@ The setting is not available while the form uses Turnstile, because Turnstile ne
 
 ## Attributes
 
-These are on the `<form>` tag. The first six are filled in for you.
+These are on the `<form>` tag. The first five are filled in for you.
 
 | Attribute | What it does |
 | --- | --- |
 | `data-osf-key` | Says which form it is |
 | `data-osf-url` | The address of your openSendForm installation |
 | `data-osf-embed` | The format of the embed code |
-| `data-osf-contact` | The **Contact email** of the form, if you have set one |
 | `data-osf-turnstile` | The form uses Turnstile, so the script keeps a place free for it |
 | `data-osf-load="focus"` | Loads nothing until somebody uses the form. You may change it to `near`, see [below](#when-the-form-connects) |
 
@@ -254,9 +253,7 @@ If the connection fails, the visitor stays on your website and keeps the text:
 | "Your message has not been sent" | The visitor pressed the button, but the message did not leave |
 | "We could not confirm that your message was sent" | The message left, but no answer came back. It may have arrived |
 
-There is a **Try again** button, and the form also tries again by itself. When it gets through, a line says that it is connected again. It never sends a message again unless the visitor asks for it.
-
-If you set a **Contact email** for the form, visitors also get a button to write to you by email. That address is visible in your website's code, so it may attract spam.
+There is a **Try again** button, and a **Copy message** button once something is typed. The form also tries again by itself. When it gets through, a line says that it is connected again. It never sends a message again unless the visitor asks for it.
 
 ## When you need new code
 
@@ -265,7 +262,6 @@ An upgrade of openSendForm does not force you to change your website. Only the s
 - **Website owner**
 - **Privacy policy address**
 - **Ask for consent with a tick box**, and its text
-- **Contact email**
 - **Allow submissions without JavaScript**, see [above](#visitors-without-javascript)
 - turning **Cloudflare Turnstile** on or off
 

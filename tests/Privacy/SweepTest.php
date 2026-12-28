@@ -82,7 +82,7 @@ final class SweepTest extends TestCase
         // The next attempt moves along when the new period would end before it.
         $this->forms->setKeepDays($this->form, 1);
         self::assertSame([self::time(self::DAY), self::time(self::DAY - 7200)], $this->times($failed));
-        $this->forms->updateForm($this->form, 'Contact', 'owner@example.com', ['https://example.com'], 5, true, false, null, false);
+        $this->forms->updateForm($this->form, 'Contact', 'owner@example.com', ['https://example.com'], 5, true, false, false);
         self::assertSame([self::time(5 * self::DAY), self::time(self::DAY - 7200)], $this->times($failed));
 
         self::assertSame(self::time(3 * self::DAY), $this->times($sent)[0]);

@@ -26,7 +26,6 @@ use function OpenSendForm\Admin\icon;
  * @var string|null $turnstileFault Why Turnstile cannot work here, if known.
  * @var string      $error
  * @var string      $csrf
- * @var string      $contact    Public contact email, or empty.
  * @var string      $snippet    The embed code; empty hides its panel.
  * @var string      $aiInstructions The embed code with instructions for an AI coding tool.
  * @var string      $embedFingerprint Says which code the page shows.
@@ -36,7 +35,7 @@ use function OpenSendForm\Admin\icon;
  * @var string      $privacyUrl   Address of the privacy policy, or empty.
  * @var bool        $consent      Whether the embed code has a consent tick box.
  * @var string      $consentLabel Its text, or empty for the standard one.
- * @var array{contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: bool, consentLabel: string} $savedForm Existing forms only: as saved.
+ * @var array{nojs: bool, turnstile: bool, owner: string, privacy: string, consent: bool, consentLabel: string} $savedForm Existing forms only: as saved.
  */
 $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 
@@ -84,7 +83,6 @@ $guide = static fn (string $url, string $text): string
 <form method="post" action="<?= h($action) ?>"<?php if ($marks): ?>
 
       data-embed-settings
-      data-saved-contact="<?= h($savedForm['contact']) ?>"
       data-saved-nojs="<?= $savedForm['nojs'] ? '1' : '' ?>"
       data-saved-turnstile="<?= $savedForm['turnstile'] ? '1' : '' ?>"
       data-saved-owner="<?= h($savedForm['owner']) ?>"
@@ -230,14 +228,6 @@ $guide = static fn (string $url, string $text): string
 
     <section aria-labelledby="group-extras">
         <h2 id="group-extras">Extras</h2>
-
-        <div class="osf-field">
-            <label for="contact_email">Contact email (optional) <?= $marks ? $mark : '' ?></label>
-            <input type="email" id="contact_email" name="contact_email" value="<?= h($contact) ?>">
-            <p class="osf-embed-warning" data-embed-warning="contact" role="status"></p>
-            <small>A public address that visitors can write to if the form cannot connect.
-                <?= $guide('https://opensendform.com/guides/embed/#what-visitors-see', 'What visitors see') ?></small>
-        </div>
 
         <div class="osf-field">
             <label for="confetti">

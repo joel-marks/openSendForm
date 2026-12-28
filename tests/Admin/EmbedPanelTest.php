@@ -124,7 +124,7 @@ final class EmbedPanelTest extends TestCase
                 'retention_days_1', 'retention_days_2', 'retention_days_3', 'retention_days_4', 'retention_days_5',
                 'Spam protection', 'allow_nojs_kept', 'allow_nojs', 'turnstile_sitekey', 'turnstile_secret',
                 'Privacy', 'website_owner', 'privacy_url', 'consent', 'consent_label',
-                'Extras', 'contact_email', 'confetti',
+                'Extras', 'confetti',
             ], $names);
             $text = (string) preg_replace('/\s+/', ' ', strip_tags($body));
             foreach ([
@@ -215,35 +215,20 @@ final class EmbedPanelTest extends TestCase
         self::assertStringContainsString('method=&quot;post&quot; data-osf-nojs', $body);
     }
 
-    public function testTheContactEmailIsSavedCheckedAndPutInTheEmbedCode(): void
+    /** The setting is gone; an old page that still sends it changes nothing. */
+    public function testThereIsNoContactEmail(): void
     {
         $this->login();
         $page = $this->get(self::HOST . '/admin/forms/new');
-        self::assertStringContainsString('A public address that visitors can write to if the form cannot connect.', (string) $page->getBody());
-        $fields = [
+        self::assertStringNotContainsStringIgnoringCase('contact email', (string) $page->getBody());
+        $this->post('/admin/forms', [
             '_csrf' => $this->csrfFrom($page), 'name' => 'Contact', 'recipient' => 'private@example.com',
-            'origins' => 'https://example.com', 'retention_days' => '4', 'is_active' => '1',
-        ];
+            'origins' => 'https://example.com', 'retention_days' => '4', 'contact_email' => 'hello@example.com',
+        ]);
+        $id = $this->forms->listForms()[0]['id'];
 
-        $bad = $this->post('/admin/forms', ['contact_email' => 'not an address'] + $fields);
-        self::assertSame(422, $bad->getStatusCode());
-        self::assertStringContainsString('Invalid contact email', (string) $bad->getBody());
-        self::assertStringContainsString('value="not an address"', (string) $bad->getBody());
-        self::assertSame([], $this->forms->listForms());
-
-        $created = $this->post('/admin/forms', ['contact_email' => ' hello@example.com '] + $fields);
-        self::assertSame(302, $created->getStatusCode());
-        $form = $this->forms->listForms()[0];
-        self::assertSame('hello@example.com', $form['contact_email']);
-
-        $edit = self::HOST . '/admin/forms/' . $form['id'] . '/edit';
-        $body = (string) $this->get($edit)->getBody();
-        self::assertStringContainsString('data-osf-contact=&quot;hello@example.com&quot;', $body);
-        self::assertStringNotContainsString('private@example.com', (string) strstr($body, 'id="embed"'));
-
-        $this->post('/admin/forms/' . $form['id'], ['contact_email' => ''] + $fields);
-        self::assertNull($this->forms->findById((int) $form['id'])['contact_email']);
-        self::assertStringNotContainsString('data-osf-contact=', (string) $this->get($edit)->getBody());
+        self::assertNull($this->db->fetchOne('SELECT contact_email FROM forms')['contact_email']);
+        self::assertStringNotContainsString('hello@example.com', (string) $this->get(self::HOST . '/admin/forms/' . $id . '/edit')->getBody());
     }
 
     public function testTheAiInstructionsCanBeCopiedButAreNotShown(): void

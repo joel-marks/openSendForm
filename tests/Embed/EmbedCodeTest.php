@@ -32,13 +32,12 @@ final class EmbedCodeTest extends TestCase
         self::assertStringContainsString('<button type="submit" disabled>', $form);
         self::assertStringContainsString('<p data-osf-note>This form needs JavaScript.</p>', $form);
         self::assertStringContainsString('name="_osf_hp"', $form);
-        self::assertStringNotContainsString('data-osf-contact', $form);
         self::assertStringNotContainsString('data-osf-nojs', $form);
     }
 
     public function testAllowNojsKeepsTheNativeForm(): void
     {
-        $form = self::formPart(EmbedCode::build('https://forms.example.com', 'osf_KEY', '', true));
+        $form = self::formPart(EmbedCode::build('https://forms.example.com', 'osf_KEY', true));
 
         self::assertStringContainsString(
             '<form action="https://forms.example.com/v1/form/osf_KEY/submit" method="post" data-osf-nojs',
@@ -51,10 +50,10 @@ final class EmbedCodeTest extends TestCase
     /** The starter can only make room for the widget if the code says that it will come. */
     public function testOnlyAFormWithTurnstileIsMarked(): void
     {
-        $with = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', 'a@example.com', false, true));
-        $without = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', 'a@example.com'));
+        $with = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', false, true));
+        $without = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY'));
 
-        self::assertStringContainsString(' data-osf-load="focus" data-osf-turnstile' . "\n", $with);
+        self::assertStringContainsString(' data-osf-load="focus" data-osf-turnstile>', $with);
         self::assertSame($without, str_replace(' data-osf-turnstile', '', $with));
         self::assertStringNotContainsString('turnstile', $without);
         // The Turnstile keys are not part of the code.
@@ -75,9 +74,9 @@ final class EmbedCodeTest extends TestCase
 
     public function testValuesAreEscaped(): void
     {
-        $form = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', "o'neil@example.com"));
+        $form = self::formPart(EmbedCode::build("https://f.example/?'\"", 'osf_KEY'));
 
-        self::assertStringContainsString('data-osf-contact="o&#039;neil@example.com"', $form);
+        self::assertStringContainsString('data-osf-url="https://f.example/?&#039;&quot;"', $form);
     }
 
     // --- The notice and the consent tick box ----------------------------------------
@@ -88,10 +87,10 @@ final class EmbedCodeTest extends TestCase
      * @dataProvider combinations
      */
     public function testEveryCombinationOfTheSettings(
-        string $owner, string $url, bool $consent, string $label, bool $turnstile, bool $nojs, string $contact
+        string $owner, string $url, bool $consent, string $label, bool $turnstile, bool $nojs
     ): void {
         $code = EmbedCode::forForm([
-            'form_key' => 'osf_KEY', 'contact_email' => $contact, 'allow_nojs' => $nojs ? 1 : 0,
+            'form_key' => 'osf_KEY', 'allow_nojs' => $nojs ? 1 : 0,
             'turnstile_sitekey' => $turnstile ? 'site' : null, 'turnstile_secret' => $turnstile ? 'secret' : null,
             'website_owner' => $owner, 'privacy_url' => $url, 'consent' => $consent ? 1 : 0, 'consent_label' => $label,
         ], 'https://f.example');
@@ -113,10 +112,9 @@ final class EmbedCodeTest extends TestCase
         self::assertStringNotContainsString('checked', $form);
         self::assertSame($turnstile, str_contains($form, 'data-osf-turnstile'));
         self::assertSame($native, str_contains($form, 'data-osf-nojs'));
-        self::assertSame($contact !== '', str_contains($form, 'data-osf-contact="a@example.com"'));
     }
 
-    /** @return iterable<string, array{string, string, bool, string, bool, bool, string}> */
+    /** @return iterable<string, array{string, string, bool, string, bool, bool}> */
     public static function combinations(): iterable
     {
         foreach (['', 'Example Ltd'] as $owner) {
@@ -124,10 +122,8 @@ final class EmbedCodeTest extends TestCase
                 foreach ([[false, ''], [false, 'I say yes.'], [true, ''], [true, 'I say yes.']] as [$consent, $label]) {
                     foreach ([false, true] as $turnstile) {
                         foreach ([false, true] as $nojs) {
-                            foreach (['', 'a@example.com'] as $contact) {
-                                $row = [$owner, $url, $consent, $label, $turnstile, $nojs, $contact];
-                                yield (string) json_encode($row) => $row;
-                            }
+                            $row = [$owner, $url, $consent, $label, $turnstile, $nojs];
+                            yield (string) json_encode($row) => $row;
                         }
                     }
                 }
@@ -225,6 +221,16 @@ final class EmbedCodeTest extends TestCase
         }
     }
 
+    /** The email button is gone, and so is the address, also for a form that had one. */
+    public function testNoEmailAddressOrButtonIsInTheCode(): void
+    {
+        $code = EmbedCode::forForm(['form_key' => 'osf_KEY', 'contact_email' => 'old@example.com'], 'https://f.example');
+
+        self::assertDoesNotMatchRegularExpression('/contact|mailto|old@example\.com|by email/i', $code);
+        self::assertStringContainsString("'Copy message'", $code);
+        self::assertStringContainsString("'Try again'", $code);
+    }
+
     public function testNeitherScriptSubmitsNatively(): void
     {
         foreach ([EmbedCode::starter(), self::read('public/embed/osf.js')] as $script) {
@@ -235,7 +241,7 @@ final class EmbedCodeTest extends TestCase
     /** New embed code for every release would tell every site owner to copy it again. */
     public function testTheCodeHasAFormatNumberAndNotTheAppVersion(): void
     {
-        $code = EmbedCode::build('https://forms.example.com', 'osf_KEY', 'a@example.com');
+        $code = EmbedCode::build('https://forms.example.com', 'osf_KEY');
 
         self::assertStringContainsString(' data-osf-embed="2" data-osf-load="focus"', $code);
         self::assertStringNotContainsString('data-osf-v', $code);

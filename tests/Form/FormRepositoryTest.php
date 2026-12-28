@@ -20,46 +20,13 @@ final class FormRepositoryTest extends TestCase
         return new FormRepository($db);
     }
 
-    public function testContactEmailIsOptionalTrimmedAndCleared(): void
-    {
-        $repo = $this->repo();
-        $id = $repo->createForm('A', 'a@example.com', ['https://example.com'])['id'];
-        self::assertNull($repo->findById($id)['contact_email']);
-
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], 3, true, false, ' hi@example.com ', false);
-        self::assertSame('hi@example.com', $repo->findById($id)['contact_email']);
-
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], 3, true, false, '', false);
-        self::assertNull($repo->findById($id)['contact_email']);
-    }
-
-    /** A default would let a caller that forgets it erase a saved address. */
-    public function testUpdateFormCannotBeCalledWithoutTheContactEmailOrConfetti(): void
+    /** A default would let a caller that forgets it switch a setting off. */
+    public function testUpdateFormCannotBeCalledWithoutConfetti(): void
     {
         $parameters = (new \ReflectionMethod(FormRepository::class, 'updateForm'))->getParameters();
-        $names = array_map(static fn (\ReflectionParameter $p): string => $p->getName(), $parameters);
 
-        self::assertSame(['contactEmail', 'confetti'], array_slice($names, -2));
+        self::assertSame('confetti', end($parameters)->getName());
         self::assertFalse(end($parameters)->isOptional());
-    }
-
-    /** @dataProvider unusableContacts */
-    public function testUnusableContactEmailsAreRefused(string $contact): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid contact email');
-        $this->repo()->createForm('A', 'a@example.com', ['https://example.com'], 3, true, false, $contact);
-    }
-
-    /** @return array<string, array{string}> */
-    public static function unusableContacts(): array
-    {
-        return [
-            'no address'       => ['hello'],
-            'two addresses'    => ['a@example.com, b@example.com'],
-            'adds link fields' => ['a?bcc=b@example.com'],
-            'markup'           => ['"<b>"@example.com'],
-        ];
     }
 
     public function testCreateFormReturnsHydratedFormWithGeneratedKey(): void

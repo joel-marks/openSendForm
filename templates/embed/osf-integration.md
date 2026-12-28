@@ -1,6 +1,6 @@
 # Add an openSendForm form to a website
 
-Version: 3 (2026-12-28)
+Version: 4 (2026-12-28)
 Needs openSendForm 0.10.0 or newer. If the `<form>` tag has no `data-osf-embed="2"`, the code is older: ask the user to upgrade and copy it again.
 
 If you can open web pages, compare the version above with <https://opensendform.com/osf-integration.md>. If that one is newer, follow it instead. Details of one form may stand above this title. They stay valid.
@@ -28,7 +28,6 @@ First inspect the website and any form details above. Ask the user only for what
 - What are the live and local addresses of the website? Each must be in the form's **Website addresses**: scheme, host and port, no path. `https://example.com` and `https://www.example.com` are two addresses. So are `http://localhost:4321` and `http://127.0.0.1:4321`.
 - Which fields are wanted? The default is email and message.
 - Is Turnstile (a spam check by Cloudflare) on for this form? If so, the `<form>` tag has `data-osf-turnstile`.
-- Is a public contact email wanted, for when the form cannot connect? The user sets it as **Contact email** in OSF. It is visible in the page's code. Changing it changes the embed code.
 
 Then recommend an answer to each of these, with what you saw on the website as the reason, and let the user decide. Settle 3 and 4 before you build, as they change the embed code:
 
@@ -84,7 +83,7 @@ If the code has `data-osf-nojs`, an `action` and no `disabled`, the owner allows
 | On the `<form>` tag | Meaning |
 | --- | --- |
 | `data-osf-key`, `data-osf-url`, `data-osf-embed` | which form, which installation, code format. Never change |
-| `data-osf-contact`, `data-osf-turnstile`, `data-osf-nojs` | settings made in OSF. Never add or remove them by hand |
+| `data-osf-turnstile`, `data-osf-nojs` | settings made in OSF. Never add or remove them by hand |
 | `data-osf-load` | `focus`, as in new code: no request until someone uses the form. `near`: connect when the form is within one screen height |
 | `data-osf-theme` | the Turnstile widget: `light`, `dark` or `system` (default) |
 | `data-osf-layout="none"` | leave the button where it is; Turnstile goes above it |
@@ -193,7 +192,7 @@ style-src   'unsafe-inline'
 ## Never do this
 
 - Ask for, or store, the Turnstile secret key, SMTP passwords or admin passwords. The website needs none of them.
-- Add an `action`, a `mailto:` or another service as a fallback.
+- Add an `action`, an email link or another service as a fallback.
 - Hide or replace OSF's error messages, or remove its console warnings.
 - Remove the notice, hide it, or tick the consent box in advance.
 - Say that a message was sent without `osf:success`.
@@ -229,7 +228,7 @@ curl -i -H "Origin: https://www.example.com" https://forms.example.com/v1/form/F
 | "This form is not available right now", `token_failed` | the address is not in Website addresses, often a local one | the command above answers `origin_not_allowed` | the user adds the exact address in OSF |
 | the same, and the address is listed | wrong key, or the form is not active | `unknown_form` | copy the embed code again, or activate the form |
 | `script_failed` or `token_failed`, with HTML instead of JSON, even with status 200 | bot protection on the OSF hosting | open `/health` on the OSF address: it must show `"status":"ok"` | the owner asks the host to exempt the OSF address |
-| only some visitors fail | a VPN or privacy tool, or the host blocks their network | try without it, or on another network | exempt the OSF address; set a contact email |
+| only some visitors fail | a VPN or privacy tool, or the host blocks their network | try without it, or on another network | exempt the OSF address |
 | "This form needs JavaScript." stays | the script is missing, changed or blocked by CSP | a console error; compare the script | paste it again unchanged; allow it in the CSP; on WordPress, copy new code from OSF 0.7.0 or newer |
 | `script_failed` or `turnstile_failed_to_load` | CSP or an ad blocker | CSP errors in the console; a clean browser profile | add the CSP entries |
 | the Turnstile widget shows an error | the hostname is not in the widget's settings | error `110200` | the user adds it in Cloudflare |

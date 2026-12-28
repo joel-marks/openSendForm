@@ -41,8 +41,8 @@ final class FormRepository
      *        caller; each is normalised and validated.
      * @return array<string, mixed> The created form (hydrated).
      *
-     * @throws InvalidArgumentException on a bad recipient or contact email, origin or
-     *         period, or when no origins are supplied.
+     * @throws InvalidArgumentException on a bad recipient, origin or period,
+     *         or when no origins are supplied.
      */
     public function createForm(
         string $name,
@@ -51,14 +51,12 @@ final class FormRepository
         int $keepDays = self::KEEP_DAYS_DEFAULT,
         bool $isActive = true,
         bool $allowNojs = false,
-        ?string $contactEmail = null,
         bool $confetti = false
     ): array {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
         self::checkKeepDays($keepDays);
-        $contactEmail = $this->normaliseContact($contactEmail);
 
         $key = FormKey::generate();
         $now = self::now();
@@ -66,10 +64,10 @@ final class FormRepository
         $this->db->execute(
             'INSERT INTO forms
                 (form_key, name, recipient_email, allowed_origins,
-                 retention_days, is_active, allow_nojs, contact_email, confetti, created_at, updated_at)
+                 retention_days, is_active, allow_nojs, confetti, created_at, updated_at)
              VALUES
                 (:form_key, :name, :recipient_email, :allowed_origins,
-                 :retention_days, :is_active, :allow_nojs, :contact_email, :confetti, :created_at, :updated_at)',
+                 :retention_days, :is_active, :allow_nojs, :confetti, :created_at, :updated_at)',
             [
                 'form_key'        => $key,
                 'name'            => $name,
@@ -78,7 +76,6 @@ final class FormRepository
                 'retention_days'  => $keepDays,
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
-                'contact_email'   => $contactEmail,
                 'confetti'        => $confetti ? 1 : 0,
                 'created_at'      => $now,
                 'updated_at'      => $now,
@@ -105,8 +102,8 @@ final class FormRepository
      * @param array<int, string> $allowedOrigins
      * @return bool True if a row was updated.
      *
-     * @throws InvalidArgumentException on a bad recipient or contact email, origin or
-     *         period, or when no origins are supplied.
+     * @throws InvalidArgumentException on a bad recipient, origin or period,
+     *         or when no origins are supplied.
      */
     public function updateForm(
         int $id,
@@ -116,14 +113,12 @@ final class FormRepository
         int $keepDays,
         bool $isActive,
         bool $allowNojs,
-        ?string $contactEmail,
         bool $confetti
     ): bool {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
         self::checkKeepDays($keepDays);
-        $contactEmail = $this->normaliseContact($contactEmail);
 
         $before = $this->findById($id);
         $statement = $this->db->execute(
@@ -134,7 +129,6 @@ final class FormRepository
                     retention_days = :retention_days,
                     is_active = :is_active,
                     allow_nojs = :allow_nojs,
-                    contact_email = :contact_email,
                     confetti = :confetti,
                     updated_at = :now
               WHERE id = :id',
@@ -145,7 +139,6 @@ final class FormRepository
                 'retention_days'  => $keepDays,
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
-                'contact_email'   => $contactEmail,
                 'confetti'        => $confetti ? 1 : 0,
                 'now'             => self::now(),
                 'id'              => $id,
@@ -429,27 +422,6 @@ final class FormRepository
     }
 
     /**
-     * The public contact address, or null for none.
-     *
-     * It becomes a mailto link, so characters with a meaning in a link, and
-     * quoted names, are refused.
-     *
-     * @throws InvalidArgumentException if it is not a usable email address.
-     */
-    private function normaliseContact(?string $contactEmail): ?string
-    {
-        $contactEmail = trim((string) $contactEmail);
-        if ($contactEmail === '') {
-            return null;
-        }
-        if (filter_var($contactEmail, FILTER_VALIDATE_EMAIL) === false || strpbrk($contactEmail, '?&%#"\\/') !== false) {
-            throw new InvalidArgumentException("Invalid contact email: {$contactEmail}");
-        }
-
-        return $contactEmail;
-    }
-
-    /**
      * @throws InvalidArgumentException if the period is outside the allowed range.
      */
     private static function checkKeepDays(int $keepDays): void
@@ -564,9 +536,7 @@ final class FormRepository
             'retention_days'  => (int) $row['retention_days'],
             'is_active'       => (int) $row['is_active'],
             'allow_nojs'      => (int) $row['allow_nojs'],
-            // Absent for a moment during an upgrade, before migration 013.
-            'contact_email'   => isset($row['contact_email']) ? (string) $row['contact_email'] : null,
-            // The same goes for these three and migration 014.
+            // Absent for a moment during an upgrade, before migration 014.
             'confetti'        => (int) ($row['confetti'] ?? 0),
             'embed_copied'    => is_array($copied) ? $copied : null,
             'embed_notice'    => (int) ($row['embed_notice'] ?? 0),

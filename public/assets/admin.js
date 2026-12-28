@@ -310,8 +310,8 @@
     }
 
     // --- Embed code: settings that change it --------------------------
-    // The same rule as EmbedCode::settings(): the contact email, the website owner and
-    // the privacy policy address are in the code, and so are Turnstile, sending without
+    // The same rule as EmbedCode::settings(): the website owner and the
+    // privacy policy address are in the code, and so are Turnstile, sending without
     // JavaScript unless Turnstile is on, and the consent tick box with its text.
     function initEmbedSettings() {
         var form = document.querySelector('form[data-embed-settings]');
@@ -320,7 +320,6 @@
         }
         var fields = form.elements;
         var saved = {
-            contact: form.getAttribute('data-saved-contact'),
             nojs: form.getAttribute('data-saved-nojs') === '1',
             turnstile: form.getAttribute('data-saved-turnstile') === '1',
             owner: form.getAttribute('data-saved-owner'),
@@ -345,7 +344,6 @@
             var turnstile = sitekey === (secret || (sitekey && saved.turnstile)) ? sitekey : saved.turnstile;
             var changes = (nojs && !turnstile) !== (saved.nojs && !saved.turnstile);
 
-            warn('contact', fields.contact_email.value.trim() !== saved.contact);
             warn('nojs', changes && nojs !== saved.nojs);
             warn('turnstile', turnstile !== saved.turnstile);
             warn('owner', fields.website_owner.value.trim() !== saved.owner);

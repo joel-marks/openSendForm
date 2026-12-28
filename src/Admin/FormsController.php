@@ -93,7 +93,6 @@ final class FormsController
                 $input['keepDays'],
                 $input['isActive'],
                 $input['allowNojs'],
-                $input['contact'],
                 $input['confetti']
             );
             self::forms($c)->setPrivacy((int) $form['id'], $privacy);
@@ -177,7 +176,6 @@ final class FormsController
                 $input['keepDays'],
                 $input['isActive'],
                 $input['allowNojs'],
-                $input['contact'],
                 $input['confetti']
             );
             self::forms($c)->setPrivacy((int) $form['id'], $privacy);
@@ -454,7 +452,7 @@ final class FormsController
      * @param array<string, mixed> $data
      * @return array{name: string, recipient: string, origins: array<int, string>,
      *               keepDays: int, isActive: bool,
-     *               allowNojs: bool, contact: string, confetti: bool, owner: string, privacyUrl: string,
+     *               allowNojs: bool, confetti: bool, owner: string, privacyUrl: string,
      *               consent: bool, consentLabel: string, tsSitekey: string, tsSecret: string}
      */
     private static function readInput(array $data): array
@@ -467,7 +465,6 @@ final class FormsController
             'keepDays'      => ctype_digit($days = trim((string) ($data['retention_days'] ?? ''))) ? (int) $days : 0,
             'isActive'      => isset($data['is_active']),
             'allowNojs'     => isset($data['allow_nojs']),
-            'contact'       => (string) ($data['contact_email'] ?? ''),
             'confetti'      => isset($data['confetti']),
             'owner'         => (string) ($data['website_owner'] ?? ''),
             'privacyUrl'    => (string) ($data['privacy_url'] ?? ''),
@@ -555,7 +552,6 @@ final class FormsController
             'keepDays'          => (string) FormRepository::KEEP_DAYS_DEFAULT,
             'isActive'          => true,
             'allowNojs'         => false,
-            'contact'           => '',
             'confetti'          => false,
             'owner'             => '',
             'privacyUrl'        => '',
@@ -584,7 +580,6 @@ final class FormsController
             'keepDays'          => (string) $form['retention_days'],
             'isActive'          => (int) $form['is_active'] === 1,
             'allowNojs'         => (int) $form['allow_nojs'] === 1,
-            'contact'           => (string) $form['contact_email'],
             'confetti'          => $form['confetti'] === 1,
             'owner'             => (string) $form['website_owner'],
             'privacyUrl'        => (string) $form['privacy_url'],
@@ -627,7 +622,6 @@ final class FormsController
             'keepDays'           => (string) ($data['retention_days'] ?? ''),
             'isActive'           => isset($data['is_active']),
             'allowNojs'          => isset($data['allow_nojs']),
-            'contact'            => (string) ($data['contact_email'] ?? ''),
             'confetti'           => isset($data['confetti']),
             'owner'              => (string) ($data['website_owner'] ?? ''),
             'privacyUrl'         => (string) ($data['privacy_url'] ?? ''),
@@ -687,7 +681,6 @@ final class FormsController
             'embedStatus' => EmbedStatus::of($form, $installUrl),
             // As saved, for admin.js to compare with what is being typed.
             'savedForm'   => [
-                'contact'   => (string) $form['contact_email'],
                 'nojs'      => $form['allow_nojs'] === 1,
                 'turnstile' => $form['turnstile_sitekey'] !== null && $form['turnstile_secret'] !== null,
                 'owner'     => (string) $form['website_owner'],

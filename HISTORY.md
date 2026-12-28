@@ -3205,3 +3205,20 @@ and operator-approved.
   run without the raised limits that its header asks for, and then while the computer was overloaded; alone and as documented it passes.
 - Deviations: README and guides do not describe the number box, so nothing changed there. The selected text is the accent colour mixed with 20% of
   the text colour: the accent alone has a contrast of 4.18 on the light theme, under 4.5.
+
+
+## 2026-12-28 - Edit form page, version 0.11.0
+- Branch: feature/edit-form-page, from main (0.10.0 released). Pull request to main open, not merged, not released.
+- Tasks: A bar, B switch, C settings, D code section, E contact email removed, F System tab, each in its own commit; then guides, README,
+  release notes. Migration 018. AI instructions version 4.
+- Upgrade test: a scratch installation made by the published 0.10.0 zip and its own code (command line setup, not the web installer), with a
+  form with Turnstile, one with a contact email, a plain one and one never copied. Upgraded and rolled back in the admin panel. After the
+  upgrade every form had the right state and Turnstile stayed on; after the rollback forms and tables were as before. The plain form
+  delivered to Mailpit at each step, and the form with Turnstile asked for the check each time. The zip was signed with a throwaway key that
+  only the scratch copy trusted.
+- Test results: PHPUnit 1490 tests OK. `form-page.mjs` (was `embed-admin.mjs`) 27 of 27 in Firefox 153 and Chromium 151.
+  `embed-resilience.mjs` with the current starter 163 of 163 in Chromium, 162 of 163 in Firefox: "autofilled and sent at once" timed out while other
+  checks ran beside it, and passed 3 of 3 times alone. With the 0.6.0 and 0.7.0 starters 138 of 138 and with 0.10.0 163 of 163, both browsers.
+  `remember-device`, `2fa-double-submit`, `rhythm-check`, `content-width-check` and `header-surface-check` OK. `turnstile-real` not run: the box did
+  not change. Docs build, link check and 19 checker tests OK. The zip is about 1,029,400 bytes.
+- Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, edit form page.

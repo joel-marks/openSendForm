@@ -136,11 +136,11 @@ async function check(engine) {
     equal('form: recipient asks', await field.isVisible(), true);
     await shot('recipient');
     await page.fill('#current_password', 'wrong');
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('That is not your current password.').waitFor();
     equal('form: kept', [await page.inputValue('#name'), await page.inputValue('#recipient')], ['Renamed', `${engine.name()}@example.org`]);
     await page.fill('#current_password', PASSWORD);
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('That is not your current password.').waitFor({ state: 'detached' });
     await page.goto(`${HOST}/admin/forms/1/edit`);
     equal('form: saved', await page.inputValue('#recipient'), `${engine.name()}@example.org`);

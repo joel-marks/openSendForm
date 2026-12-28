@@ -281,7 +281,7 @@ To update your website:
 2. Publish the page.
 3. Press **Mark as done**.
 
-openSendForm cannot see your website. It remembers the code that you copied first, and after that the code that you marked as done. That is why the bar stays until you press **Mark as done**, also after you copied the code.
+openSendForm cannot see your website. It remembers the code that you copied first, and after that the code that you marked as done. That is why the bar stays until you press **Mark as done**, also after you copied the code. Without JavaScript in your browser it cannot notice the first copy.
 
 ## Test it
 

@@ -120,7 +120,8 @@ final class EmbedPanelTest extends TestCase
             $names = array_map(static fn (array $hit): string => $hit[2] ?? $hit[1], $found);
             self::assertSame([
                 'The form', 'name', 'origins', 'is_active',
-                'Delivery', 'recipient', ...($page === 'new' ? [] : ['current_password']), 'retention_days',
+                'Delivery', 'recipient', ...($page === 'new' ? [] : ['current_password']),
+                'retention_days_1', 'retention_days_2', 'retention_days_3', 'retention_days_4', 'retention_days_5',
                 'Spam protection', 'allow_nojs_kept', 'allow_nojs', 'turnstile_sitekey', 'turnstile_secret',
                 'Privacy', 'website_owner', 'privacy_url', 'consent', 'consent_label',
                 'Extras', 'contact_email', 'confetti',

@@ -1,4 +1,5 @@
 <?php
+use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Form\PrivacySettings;
 use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\icon;
@@ -131,11 +132,15 @@ $guide = static fn (string $url, string $text): string
     require __DIR__ . '/_confirm_password.php';
 } ?>
 
-        <div class="osf-field">
-            <label for="retention_days">Keep undelivered messages for (days)</label>
-            <input type="number" id="retention_days" name="retention_days"
-                   value="<?= h($keepDays) ?>" min="1" max="5" required>
-            <small>We keep trying to deliver for this long, then delete the message.
+        <div class="osf-field" role="radiogroup" aria-labelledby="retention-label" aria-describedby="retention-help">
+            <span class="osf-segmented-label" id="retention-label">Keep undelivered messages for</span>
+            <div class="osf-segmented">
+                <?php for ($days = FormRepository::KEEP_DAYS_MIN; $days <= FormRepository::KEEP_DAYS_MAX; $days++): ?>
+                    <input type="radio" id="retention_days_<?= $days ?>" name="retention_days" value="<?= $days ?>" required<?= $keepDays === (string) $days ? ' checked' : '' ?>>
+                    <label for="retention_days_<?= $days ?>"><?= $days ?> <?= $days === 1 ? 'day' : 'days' ?></label>
+                <?php endfor; ?>
+            </div>
+            <small id="retention-help">We keep trying to deliver for this long, then delete the message.
                 <?= $guide('https://opensendform.com/guides/data-protection/', 'What is stored, and for how long') ?></small>
         </div>
     </section>

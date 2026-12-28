@@ -49,14 +49,13 @@
     '.osf-field-error{color:var(--osf-error,#b00020);font-size:.875em;margin:.3em 0 0}',
     '.osf-invalid{outline:2px solid var(--osf-error,#b00020);outline-offset:1px}',
     '.osf-form-error{color:var(--osf-error,#b00020);border:1px solid currentColor;border-radius:var(--osf-radius,6px);padding:.6em .8em;margin:0 0 1em}',
-    // Its margins keep the button from growing.
+    // Its margins: the button must not grow.
     '.osf-spinner{display:inline-block;box-sizing:border-box;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:.35em;margin:-.5em .45em -.5em 0;animation:osf-spin .6s linear infinite}',
     '@keyframes osf-spin{to{transform:rotate(360deg)}}',
     // The last row, as in the starter: the Turnstile box, then the button, which goes below
     // the box under --_osf. Up to 0.11 it was .osf-row, and those starters bring their own
-    // rules: give a new layout a new name. Never style the widget itself. Measured with
-    // Cloudflare's test keys on 2026-12-27: 300 x 65, compact 150 x 140, #f8f8f8, dark
-    // #313131. color-scheme:normal, or "auto" follows the website in Firefox.
+    // rules: give a new layout a new name. Never style the widget itself. Its sizes and
+    // colours are measured. color-scheme:normal, or "auto" follows the website in Firefox.
     '.osf-bar{display:flex;flex-wrap:wrap;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}',
     '.osf-bar>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:flex-end!important}',
     '.osf-bar>:is(button,[type]){flex:0 1 auto;margin-inline-start:auto!important}',
@@ -277,7 +276,11 @@
       if (!boxed) { return; }
       var cell = state.cell = el('div', { 'class': 'osf-cf', 'aria-hidden': 'true' });
       if (submit) { submit.before(cell); } else { form.appendChild(cell); }
-      if (state.row) { state.row.style.setProperty('--_osf', Math.max(480, submit.offsetWidth + 340) + 'px'); }
+      if (state.row) {
+        var css = state.row.style;
+        css.removeProperty('--_osf'); // it can stretch the button
+        css.setProperty('--_osf', Math.max(480, submit.offsetWidth + 340) + 'px');
+      }
       fit();
     }
 
@@ -306,7 +309,7 @@
       unrow();
     }
 
-    /** Without a box, a row stays only if it puts the button at the right edge. */
+    /** Without a box, only a row that places the button stays. */
     function unrow() {
       var row = state.row;
       if (row && !(row.className === 'osf-bar' && row.contains(findSubmit(form)))) { plain(row); }

@@ -1316,7 +1316,7 @@ for (const width of WIDTHS) {
     const t = await open(b, `${plain.code}<p id="after">After</p>`, { head: SHOP, context: at(width), turnstile: true, fault: {
       turnstile: async (route) => { await waiting; await route.fulfill({ contentType: 'text/javascript', body: TURNSTILE }); },
     } });
-    await t.page.locator('.osf-bar').waitFor();
+    await t.page.locator('.osf-cf').waitFor();
     const places = async () => { const l = await layout(t.page); return [l.send, l.row, l.height]; };
     const reserved = await places();
     release();

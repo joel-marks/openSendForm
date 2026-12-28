@@ -11,30 +11,25 @@
  *
  *   npx playwright install firefox chromium
  *   node tests/browser/form-page.mjs [part of a test's name]
+ *   BROWSER=firefox node tests/browser/form-page.mjs     one browser only
  *   node tests/browser/form-page.mjs --screenshots <folder>
  *
  * EXIT CODE: 0 iff every check passed in both browsers.
  */
 
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, firefox } from 'playwright';
+import { freePort, scratch, serveApp } from './server.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
 const WIDTHS = [280, 375, 768, 1280];
 const THEMES = ['light', 'dark'];
 const PASSWORD = 'correct-horse-battery-staple';
 
-const base = mkdtempSync(join(tmpdir(), 'osf-form-page-'));
-const port = await new Promise((resolve) => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port: free } = probe.address();
-    probe.close(() => resolve(free));
-  });
-});
+const base = scratch('osf-form-page-');
+const port = await freePort();
 const HOST = `http://127.0.0.1:${port}`;
 const OTHER = `http://localhost:${port}`;
 const env = {
@@ -52,11 +47,7 @@ writeFileSync(`${base}/var/install.lock`, '');
 php(`(new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   $hasher = new OpenSendForm\\Auth\\PasswordHasher(PASSWORD_BCRYPT);
   (new OpenSendForm\\Auth\\AdminRepository($db, $hasher, new OpenSendForm\\Auth\\RecoveryCodes($hasher)))->createAdmin('a@example.com', 'Admin', '${PASSWORD}');`);
-const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env, stdio: 'ignore', detached: true });
-for (let i = 0; !(await fetch(`${HOST}/health`).then((r) => r.ok, () => false)); i++) {
-  if (i > 50) throw new Error('The PHP server did not start.');
-  await new Promise((r) => setTimeout(r, 100));
-}
+await serveApp(port, env);
 
 const newForm = (nojs = false, turnstile = false) => Number(php(`
   $f = $repo->createForm('Contact', 'owner@example.com', ['https://example.com'], 3, true, $argv[1] === '1');
@@ -324,6 +315,8 @@ const tests = {
     await page.fill('#website_owner', 'Example Ltd');
     await save(page);
     await page.locator('.osf-bar', { hasText: NEEDS }).waitFor();
+    // The bar is there before admin.js has run.
+    await page.waitForLoadState();
     const button = page.getByRole('button', { name: 'What changed' });
     const panel = page.locator('#bar-changes');
     ok('closed', !(await panel.isVisible()) && await button.getAttribute('aria-expanded') === 'false');
@@ -974,7 +967,8 @@ try {
     await screenshots(process.argv[3]);
   } else {
     const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? ''));
-    await Promise.all([firefox, chromium].map(async (engine) => {
+    const engines = [firefox, chromium].filter((engine) => !process.env.BROWSER || engine.name() === process.env.BROWSER);
+    await Promise.all(engines.map(async (engine) => {
       const browser = await engine.launch();
       const queue = [...wanted];
       let passed = 0;
@@ -990,8 +984,8 @@ try {
       await browser.close();
     }));
   }
-} finally {
-  process.kill(-server.pid); // and its workers, which would live on
-  rmSync(base, { recursive: true, force: true });
+} catch (error) {
+  console.error(error);
+  failed++;
 }
 process.exit(failed ? 1 : 0);

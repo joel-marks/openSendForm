@@ -38,7 +38,7 @@ final class ReleaseContentsTest extends TestCase
 
     public function testTheBuildLeavesThemOut(): void
     {
-        foreach (['docs', 'node_modules', 'package.json', 'package-lock.json'] as $path) {
+        foreach (['docs', 'docs-internal', 'node_modules', 'package.json', 'package-lock.json'] as $path) {
             self::assertContains($path, osf_build_exclusions());
         }
     }

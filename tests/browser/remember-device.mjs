@@ -15,25 +15,19 @@
  * EXIT CODE: 0 iff every check passed in both browsers.
  */
 
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, firefox } from 'playwright';
+import { freePort, scratch, serveApp } from './server.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
 const PASSWORD = 'correct-horse-battery-staple';
 const shots = process.argv[2] === '--screenshots' ? process.argv[3] : null;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const base = mkdtempSync(join(tmpdir(), 'osf-remember-'));
-const port = await new Promise((resolve) => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port: free } = probe.address();
-    probe.close(() => resolve(free));
-  });
-});
+const base = scratch('osf-remember-');
+const port = await freePort();
 const HOST = `http://127.0.0.1:${port}`;
 const env = {
   ...process.env, OSF_BASE_DIR: base, DB_DSN: `sqlite:${base}/var/data/test.sqlite`, APP_ENV: 'dev', APP_SECRET: 'browser-test',
@@ -50,11 +44,7 @@ writeFileSync(`${base}/var/config.php`, `<?php return ['MAIL_ENABLED' => '0', 'S
 writeFileSync(`${base}/var/install.lock`, '');
 php(`(new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   (new OpenSendForm\\Form\\FormRepository($db))->createForm('Contact', 'owner@example.com', ['https://example.com']);`);
-const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env, stdio: 'ignore', detached: true });
-for (let i = 0; !(await fetch(`${HOST}/health`).then((r) => r.ok, () => false)); i++) {
-  if (i > 50) throw new Error('The PHP server did not start.');
-  await new Promise((r) => setTimeout(r, 100));
-}
+await serveApp(port, env);
 
 const equal = (what, actual, expected) => {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
@@ -178,8 +168,8 @@ try {
     failed ||= error !== null;
     console.log(`${engine.name()}: ${error === null ? 'OK' : `FAILED\n  ${error.message}`}`);
   }));
-} finally {
-  process.kill(-server.pid);
-  rmSync(base, { recursive: true, force: true });
+} catch (error) {
+  console.error(error);
+  failed = true;
 }
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,133 @@
+name: Browser tests
+
+# The form page and embed suites, in Firefox and Chromium.
+#
+# - On a pull request that touches risky files: the current embed code only.
+# - By hand (gh workflow run browser.yml --ref main): the full run, which also
+#   runs the embed suite with the starters of older releases. release.yml refuses
+#   a tag whose commit has no passing run named "Browser tests (full)".
+run-name: Browser tests (${{ github.event_name == 'workflow_dispatch' && inputs.full && 'full' || 'quick' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Also run the embed suite with old starters (needed for a release)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      # The form script and embed code
+      - 'public/embed/**'
+      - 'templates/embed/**'
+      - 'src/Embed/**'
+      # Submit pipeline
+      - 'src/Submit/**'
+      - 'src/Submission/**'
+      - 'src/Form/**'
+      - 'src/Security/**'
+      - 'src/RateLimit/**'
+      - 'src/Turnstile/**'
+      - 'src/Validation/**'
+      - 'src/Http/**'
+      - 'src/AppFactory.php'
+      - 'src/Routes.php'
+      - 'src/Config.php'
+      - 'public/index.php'
+      - 'public/.htaccess'
+      # Sign-in, sessions, database, upgrade
+      - 'src/Auth/**'
+      - 'src/Storage/**'
+      - 'src/Update/**'
+      - 'migrations/**'
+      # The checks themselves
+      - 'composer.lock'
+      - 'package-lock.json'
+      - 'tests/browser/**'
+      - '.github/workflows/browser.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: List the jobs
+        id: plan
+        env:
+          FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+        run: |
+          # Every starter of a release that is kept in the fixtures.
+          starters='[]'
+          if [ "$FULL" = "true" ]; then
+            starters="$(ls tests/browser/fixtures/starter-v*.js | sed -E 's/.*starter-(v[0-9.]+)\.js/\1/' | jq -R . | jq -sc .)"
+          fi
+          jobs="$(jq -nc --argjson starters "$starters" '
+            [ ("firefox", "chromium") as $b
+              | {name: "form page, \($b)", browser: $b, suite: "form-page", part: "", starter: ""},
+                (range(1; 5) | {name: "embed \(.) of 4, \($b)", browser: $b, suite: "embed-resilience", part: "\(.)/4", starter: ""}),
+                ($starters[] as $s | {name: "embed with \($s) starter, \($b)", browser: $b, suite: "embed-resilience", part: "", starter: $s}) ]')"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: pdo_sqlite, sodium, curl, mbstring
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          npm ci
+          npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run
+        env:
+          BROWSER: ${{ matrix.browser }}
+          PART: ${{ matrix.part }}
+          STARTER: ${{ matrix.starter }}
+          # Pages at once; the runner has fewer cores than a desktop.
+          PARALLEL: '4'
+          XDEBUG_MODE: 'off'
+        run: |
+          # Empty values would not count as "not set".
+          [ -n "$PART" ] || unset PART
+          [ -n "$STARTER" ] || unset STARTER
+          mkdir -p traces
+          TRACE="$PWD/traces" node tests/browser/${{ matrix.suite }}.mjs
+
+      # Only the embed suite writes traces, and only for checks that fail.
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: traces-${{ strategy.job-index }}
+          path: traces/
+          retention-days: 7
+          if-no-files-found: ignore

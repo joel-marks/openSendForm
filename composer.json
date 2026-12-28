@@ -26,7 +26,8 @@
     },
     "scripts": {
         "test": "XDEBUG_MODE=off phpunit",
-        "serve": "php -S 127.0.0.1:8080 -t public public/dev-router.php"
+        "serve": "php -S 127.0.0.1:8080 -t public public/dev-router.php",
+        "preview": "node tests/preview/preview.mjs"
     },
     "config": {
         "sort-packages": true,

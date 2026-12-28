@@ -66,6 +66,7 @@ function osf_verify_exclusions(): array
         'package-lock.json',
         'node_modules',
         'docs',
+        'docs-internal',
         'bin/build-release.php',
         'bin/verify-release.php',
         'bin/release_lib.php',

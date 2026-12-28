@@ -38,12 +38,11 @@
  * About ten minutes in one go, one browser at a time. EXIT CODE: 0 iff every check passed in both browsers.
  */
 
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as playwright from 'playwright';
+import { freePort, scratch, serveApp } from './server.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
 const SITE = 'https://shop.example.net';
@@ -57,13 +56,7 @@ const PARALLEL = Number(process.env.PARALLEL ?? 10);
 
 // --- The scratch installation -------------------------------------------------
 
-const base = mkdtempSync(join(tmpdir(), 'osf-embed-'));
-const freePort = () => new Promise((resolve) => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port: free } = probe.address();
-    probe.close(() => resolve(free));
-  });
-});
+const base = scratch('osf-embed-');
 const port = await freePort();
 const LOCAL = `http://127.0.0.1:${port}`;
 const env = {
@@ -102,21 +95,9 @@ const aged = (code, version) => code.replace(/<script>[^]*<\/script>/, () => `<s
 if (process.env.STARTER) {
   for (const form of Object.values(forms)) for (const kind of ['code', 'generated']) form[kind] = aged(form[kind], process.env.STARTER);
 }
-const servers = [];
-// The whole group: the workers of PHP's server live on when only the server is stopped.
-const stopServers = () => servers.splice(0).forEach((server) => { try { process.kill(-server.pid); } catch { /* gone */ } });
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopServers(); process.exit(1); });
-async function serve(at, extra = {}) {
-  servers.push(spawn('php', ['-S', `127.0.0.1:${at}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env: { ...env, ...extra }, stdio: 'ignore', detached: true }));
-  for (let i = 0; ; i++) {
-    if (await fetch(`http://127.0.0.1:${at}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${at}`;
-    if (i > 50) throw new Error('The PHP server did not start.');
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}
-await serve(port);
+await serveApp(port, env);
 // The same installation with a longer minimum age.
-const SLOW = await serve(await freePort(), { MIN_SUBMIT_SECONDS: '6' });
+const SLOW = await serveApp(await freePort(), { ...env, MIN_SUBMIT_SECONDS: '6' });
 
 /** Everything stored for one message text, so that parallel tests don't mix. */
 const stored = (text) => JSON.parse(php(`
@@ -1235,8 +1216,21 @@ const SHOP = `<style>body{margin:12px;font:16px/1.5 sans-serif}label{display:blo
   input,textarea{display:block;width:100%;box-sizing:border-box}
   form [type=submit]{margin:10px 0 20px;padding:10px 24px;border:3px solid rgb(9,8,7);border-radius:11px;background:rgb(20,90,60);color:rgb(250,250,240);font:700 17px serif}</style>`;
 const at = (width) => ({ viewport: { width, height: 900 } });
+/**
+ * The width that the button has by itself, measured on a copy. Fonts differ between
+ * systems, so a fixed number of pixels would not do. Runs in the page.
+ */
+const ownWidth = () => {
+  const send = document.querySelector('form [type=submit]');
+  const copy = send.cloneNode(true);
+  for (const [name, value] of [['position', 'absolute'], ['width', 'max-content'], ['min-width', '0'], ['max-width', 'none']]) copy.style.setProperty(name, value, 'important');
+  send.parentNode.append(copy);
+  const { width } = copy.getBoundingClientRect();
+  copy.remove();
+  return width;
+};
 /** Where things are, in whole pixels, and how the button looks. */
-const layout = (page) => page.evaluate(() => {
+const layout = async (page) => ({ own: await page.evaluate(ownWidth), ...await page.evaluate(() => {
   const box = (node) => {
     if (!node) return null;
     const { left, right, top, bottom } = node.getBoundingClientRect();
@@ -1250,7 +1244,7 @@ const layout = (page) => page.evaluate(() => {
     height: document.documentElement.scrollHeight,
     look: [look.backgroundColor, look.color, look.font, look.padding, look.borderTopWidth, look.borderTopLeftRadius],
   };
-});
+}) });
 const close = (what, a, b2, by = 1) => ok(`${what}: ${a} and ${b2}`, Math.abs(a - b2) <= by);
 /** The place of the widget: the widget itself, or the empty box. */
 const place = (l) => l.widget ?? l.box;
@@ -1258,14 +1252,14 @@ const place = (l) => l.widget ?? l.box;
 function sideBySide(l) {
   equal('widget on the left edge', place(l).left, l.form.left);
   equal('button on the right edge', l.send.right, l.form.right);
-  ok('the button keeps its own width', l.send.right - l.send.left < 300);
+  ok('the button keeps its own width', l.send.right - l.send.left <= l.own + 1);
   equal('bottom edges', place(l).bottom, l.send.bottom);
 }
 /** What a starter of format 2 made, which must stay: the button left, the widget right. */
 function sideBySideTwo(l) {
   equal('button on the left edge', l.send.left, l.form.left);
   equal('widget on the right edge', place(l).right, l.form.right);
-  ok('the button keeps its own width', l.send.right - l.send.left < 300);
+  ok('the button keeps its own width', l.send.right - l.send.left <= l.own + 1);
   close('vertically centred', place(l).middle, l.send.middle);
 }
 /** For code with a box from its starter. */
@@ -1962,10 +1956,10 @@ for (const width of WIDTHS) {
         const t = await open(b, `${code}<p id="after">After</p>`, { head: `${SHOP}${css}<style>[type=checkbox]{display:inline;width:auto}</style>`, context: at(width), turnstile: form === toldShield, init: watch,
           fault: form === told ? { token: json({ ok: true, token: 'stub' }), submit: json({ ok: true }) } : {} });
         const what = `${label}${css && ', tall'}, ${form === told ? 'no ' : ''}Turnstile`;
-        const see = () => t.page.evaluate(() => {
+        const see = async () => ({ own: await t.page.evaluate(ownWidth), ...await t.page.evaluate(() => {
           const r = (s) => { const n = document.querySelector(s); if (!n) return null; const { left, right, top, bottom } = n.getBoundingClientRect(); return { left, right, top, bottom }; };
           return { form: r('form'), send: r('form [type=submit]'), box: r('.osf-cf'), notice: r('[data-osf-notice]'), consent: r('[name=consent]'), field: r('[name=message]'), wide: document.documentElement.scrollWidth > innerWidth };
-        });
+        }) });
         const check = (l) => {
           ok(`${what}: consent, notice, row`, l.field.bottom <= l.consent.top && l.consent.bottom <= l.notice.top && l.notice.bottom <= l.send.top);
           equal(`${what}: the notice has the full width`, [l.notice.left, l.notice.right], [l.form.left, l.form.right]);
@@ -1980,7 +1974,7 @@ for (const width of WIDTHS) {
             close(`${what}: full width`, l.send.left, l.form.left, 0.02);
           } else {
             close(`${what}: bottom edges`, l.send.bottom, l.box.bottom, 0.01);
-            ok(`${what}: own width`, l.send.right - l.send.left < 330);
+            ok(`${what}: own width`, l.send.right - l.send.left <= l.own + 1);
           }
         };
         check(await see());
@@ -2459,8 +2453,8 @@ try {
       await shared?.close();
     }));
   }
-} finally {
-  stopServers();
-  rmSync(base, { recursive: true, force: true });
+} catch (error) {
+  console.error(error);
+  failed++;
 }
 process.exit(failed ? 1 : 0);

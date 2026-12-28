@@ -42,6 +42,8 @@ Every part counts: `http` or `https`, the name and the port.
 | `http://localhost:5173` | `https://localhost:5173` | No, `https` instead of `http` |
 | `http://localhost:80` | `http://localhost` | Yes, 80 is the normal port for `http` (and 443 for `https`) |
 
+You can leave out `http://` for `localhost`, `127.0.0.1`, `[::1]` and names that end in `.localhost`: openSendForm adds it when you save. Every other address without a scheme gets `https://`. If your local website uses `https`, type `https://` in front.
+
 There are no wildcards. If you use several ports, add one line for each. Some tools pick a new port when the usual one is busy, so check the address bar if a form suddenly stops working.
 
 ## Do not open the file directly

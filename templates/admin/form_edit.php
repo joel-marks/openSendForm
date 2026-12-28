@@ -46,7 +46,7 @@ $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 $snippet = $snippet ?? '';
 // The first website address, shown in front of the privacy policy.
 $website = trim((string) strtok($origins, "\r\n"));
-$website = $website === '' || str_contains($website, '://') ? $website : 'https://' . $website;
+$website = $website === '' ? '' : FormRepository::withScheme($website);
 $guide = static fn (string $url, string $text): string
     => '<a href="' . $url . '" target="_blank" rel="noopener">' . $text . '</a>';
 ?>

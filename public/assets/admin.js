@@ -301,6 +301,15 @@
         });
     }
 
+    // The same rule as FormRepository::withScheme(): http for this computer, https for the rest.
+    function withScheme(address) {
+        if (address.indexOf('://') !== -1 || address.indexOf('//') === 0) {
+            return address;
+        }
+        var local = /^(?:localhost|127\.0\.0\.1|\[::1\]|[^\/?#@:\s]+\.localhost)(?=[:\/?#]|$)/i;
+        return (local.test(address) ? 'http://' : 'https://') + address;
+    }
+
     // --- The first website address, in front of the privacy policy -----
     function initWebsitePrefix() {
         var prefix = document.querySelector('[data-website]');
@@ -311,7 +320,7 @@
         var origins = document.getElementById('origins');
         function update() {
             var first = origins.value.trim().split(/\s*\n/)[0];
-            prefix.textContent = first === '' || first.indexOf('://') !== -1 ? first : 'https://' + first;
+            prefix.textContent = first === '' ? '' : withScheme(first);
             prefix.hidden = first === '' || policy.value.indexOf('://') !== -1;
         }
         policy.form.addEventListener('input', update);
@@ -393,7 +402,7 @@
                 return value;
             }
             clean(field('origins').value).split('\n').forEach(function (origin) {
-                origin = origin.indexOf('://') === -1 ? 'https://' + origin : origin;
+                origin = withScheme(origin);
                 if (value.toLowerCase().indexOf(origin.toLowerCase() + '/') === 0) {
                     value = value.slice(origin.length);
                 }

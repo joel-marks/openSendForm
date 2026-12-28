@@ -427,7 +427,7 @@ final class FormRepository
      * Normalise and validate a list of origins.
      *
      * Each origin is reduced to scheme + host + optional port, with no
-     * path, query, fragment or trailing slash. Without a scheme it gets https://.
+     * path, query, fragment or trailing slash. Without a scheme it gets one (withScheme()).
      * Scheme and host are lower-cased, and the scheme's default port is dropped.
      * Duplicates are removed while preserving order.
      *
@@ -454,6 +454,21 @@ final class FormRepository
     }
 
     /**
+     * A website address with its scheme. A typed scheme stays. Without one, this
+     * computer gets http://, as development servers use that, and everything else
+     * https://. admin.js has the same rule (withScheme): keep them equal.
+     */
+    public static function withScheme(string $address): string
+    {
+        if (str_contains($address, '://') || str_starts_with($address, '//')) {
+            return $address;
+        }
+        $local = '~^(?:localhost|127\.0\.0\.1|\[::1\]|[^/?#@:\s]+\.localhost)(?=[:/?#]|$)~i';
+
+        return (preg_match($local, $address) === 1 ? 'http://' : 'https://') . $address;
+    }
+
+    /**
      * Normalise a single origin string.
      *
      * @throws InvalidArgumentException if it is not a valid origin.
@@ -465,8 +480,7 @@ final class FormRepository
             throw new InvalidArgumentException('A website address must not be empty.');
         }
 
-        // A typed http:// stays, for local testing. The rest is checked like any other.
-        $full = str_contains($origin, '://') || str_starts_with($origin, '//') ? $origin : 'https://' . $origin;
+        $full = self::withScheme($origin);
         $parts = parse_url($full);
         if (
             $parts === false

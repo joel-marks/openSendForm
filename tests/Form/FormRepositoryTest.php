@@ -243,14 +243,35 @@ final class FormRepositoryTest extends TestCase
         $this->repo()->createForm('Contact', 'owner@example.com', ['https://example.com/contact']);
     }
 
-    public function testAnOriginWithoutASchemeGetsHttps(): void
+    /** @dataProvider originsWithoutAScheme */
+    public function testAnOriginWithoutASchemeGetsHttpOnThisComputerAndHttpsElsewhere(string $typed, string $saved): void
     {
-        self::assertSame(
-            ['https://example.com', 'https://www.example.com:8443', 'http://localhost:5173', 'https://localhost:5173'],
-            $this->repo()->normaliseOrigins(
-                [' Example.com/ ', 'www.example.com:8443', 'http://localhost:5173', 'localhost:5173', 'example.com:443', 'https://example.com']
-            )
-        );
+        self::assertSame([$saved], $this->repo()->normaliseOrigins([$typed]));
+    }
+
+    /** @return array<int, array{string, string}> */
+    public static function originsWithoutAScheme(): array
+    {
+        return [
+            [' Example.com/ ', 'https://example.com'],
+            ['www.example.com:8443', 'https://www.example.com:8443'],
+            ['example.com:443', 'https://example.com'],
+            ['localhost', 'http://localhost'],
+            ['LocalHost:5173/', 'http://localhost:5173'],
+            ['localhost:80', 'http://localhost'],
+            ['127.0.0.1:8000', 'http://127.0.0.1:8000'],
+            ['[::1]:3000', 'http://[::1]:3000'],
+            ['shop.localhost:4321', 'http://shop.localhost:4321'],
+            ['a.b.localhost', 'http://a.b.localhost'],
+            // Only names that really are this computer.
+            ['localhost.example.com', 'https://localhost.example.com'],
+            ['mylocalhost', 'https://mylocalhost'],
+            ['127.0.0.10', 'https://127.0.0.10'],
+            ['192.168.1.5:3000', 'https://192.168.1.5:3000'],
+            // A typed scheme always stays.
+            ['https://localhost:5173', 'https://localhost:5173'],
+            ['http://example.com', 'http://example.com'],
+        ];
     }
 
     /** @dataProvider unusableOrigins */

@@ -443,6 +443,15 @@ final class FormBarTest extends TestCase
     {
         $this->save(['origins' => "Example.com\r\nhttp://localhost:5173"]);
         self::assertSame(['https://example.com', 'http://localhost:5173'], $this->form()['allowed_origins']);
+
+        $this->save(['origins' => "localhost:5173\r\nexample.com", 'privacy_url' => 'localhost:5173/privacy']);
+        self::assertSame(['http://localhost:5173', 'https://example.com'], $this->form()['allowed_origins']);
+        self::assertSame('/privacy', $this->form()['privacy_url']);
+        self::assertMatchesRegularExpression('#<span class="osf-prefix"[^>]*>http://localhost:5173</span>#', $this->edit());
+
+        // After a refused save the typed address is in front of the field, with its scheme.
+        $page = (string) $this->post('/admin/forms/' . $this->id, ['origins' => 'shop.localhost:4321', 'privacy_url' => 'ftp:x'] + self::fields())->getBody();
+        self::assertMatchesRegularExpression('#<span class="osf-prefix"[^>]*>http://shop\.localhost:4321</span>#', $page);
     }
 
     public function testAWrongAddressSavesNothingAndKeepsTheInput(): void

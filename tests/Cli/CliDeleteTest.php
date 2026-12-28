@@ -83,6 +83,14 @@ final class CliDeleteTest extends TestCase
         self::assertSame(1, $this->forms()->findById(1)['retention_days']);
     }
 
+    public function testALocalAddressWithoutASchemeGetsHttpOnTheCommandLine(): void
+    {
+        $this->forms(); // makes the tables
+        $result = $this->osf(['form:create', '--name=Local', '--recipient=owner@example.com', '--origin=localhost:5173', '--origin=example.com']);
+        self::assertSame(0, $result['code'], $result['stderr']);
+        self::assertSame(['http://localhost:5173', 'https://example.com'], $this->forms()->findById(1)['allowed_origins']);
+    }
+
     public function testThePrivacyTextsAreSetAndCheckedOnTheCommandLine(): void
     {
         $create = ['form:create', '--name=Contact', '--recipient=owner@example.com', '--origin=https://example.com'];

@@ -9,7 +9,7 @@ pipeline, storage and authenticated SMTP relay with retry, the admin panel, a br
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. **0.11.0** (this branch): a simpler form page with one bar, two columns, coloured
 code, one switch, no contact email, one System tab (migration 018). New embed code is optional.
-Suite: **1490 tests**, plus 163 embed and 27 form page browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+Suite: **1506 tests**, plus 163 embed and 27 form page browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Data protection (rules: top of CLAUDE.md; table for users: README)
@@ -80,7 +80,8 @@ Suite: **1490 tests**, plus 163 embed and 27 form page browser checks each in Fi
 - **`Turnstile\TurnstileKeys::on()` is the one place** that decides whether Turnstile is on: switch and both keys. `turnstile_enabled` NULL
   (never set) means that both keys decide. Off keeps the keys; clearing the site key deletes them.
 - **Settings:** left The form and Delivery, right Spam protection and Privacy. The page title is the form's name.
-- **Addresses:** `example.com` gets https://, a typed http:// stays. The privacy policy is a path from the root, or a full https address
+- **Addresses:** without a scheme, `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` get http://, the rest https://; a typed one
+  stays (`FormRepository::withScheme()`, repeated in admin.js). The privacy policy is a path from the root, or a full https address
   elsewhere. Saved values stay until they are changed.
 - **`Embed\CodeColours`** colours the code in PHP; its text is exactly the plain code. `--osf-syntax-*` are Primer's colours.
 - **System tab:** Health, Email, Version (`SubNav::GROUPS`). **No address under `/admin/status/` or `/admin/email/` may change:** a running
@@ -285,7 +286,8 @@ installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- QUESTIONS.md, edit form page (0.11.0) and form page: decisions to confirm.
+- **The zip is about 19 KB under 1 MB.** Above that, installations older than 0.5.1 cannot upgrade on hosts with a 2 MB limit.
+- QUESTIONS.md, form page: decisions to confirm.
 - QUESTIONS.md, privacy notice and Turnstile box: decisions to confirm. The sentences listed there as no longer true are corrected.
 - `osf.js` and the AI instructions are at their limits: the next change needs room first.
 - QUESTIONS.md, remembered devices: decisions to confirm.

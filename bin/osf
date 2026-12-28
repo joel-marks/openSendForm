@@ -1541,7 +1541,8 @@ function usage(): string
     Notes:
       --origin is a website address. Repeat it to allow more than one.
       An origin is scheme+host+optional port, e.g. https://example.com
-        (example.com alone becomes https://example.com)
+        (example.com alone becomes https://example.com, and localhost:5173
+        becomes http://localhost:5173)
       form:keep-days and --keep-days set how long a message that cannot be
         delivered is kept: 1 to 5 days, 3 by default. We keep trying to deliver
         for this long, then delete the message. A change also applies to

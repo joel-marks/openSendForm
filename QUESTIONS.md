@@ -1014,7 +1014,7 @@ Nothing blocks. Please confirm or correct:
 
 ## Edit form page (2026-12-28, feature/edit-form-page)
 
-Nothing blocks. Please confirm or correct:
+**RESOLVED (2026-12-28).** Joel confirmed all points as they are, except 5, which was changed:
 
 1. **The old contact address stays in one place until Mark as done.** The migration empties the setting, but `forms.embed_copied`, the record of
    the code on the website, still holds the address. What changed needs it to show the old line, and the address is public on that website
@@ -1024,8 +1024,8 @@ Nothing blocks. Please confirm or correct:
 3. **Deleting the Turnstile keys:** clear the site key, then turn the switch off. The switch alone keeps them.
 4. **"Your website will need new code after saving"** shows only for a form whose code was copied before. Without that there is no website yet.
    It also stays away when saving brings back the code that the website has.
-5. **`localhost:5173` without `http://` becomes `https://localhost:5173`,** as asked for every address. The local testing guide tells people to copy
-   the address with `http://`.
+5. **A website address typed without a scheme** gets `http://` for `localhost`, `127.0.0.1`, `[::1]` and names ending in `.localhost`, and
+   `https://` for everything else. A typed scheme always stays. (Before the ruling, all of them got `https://`.)
 6. **A privacy policy such as `other-site.com/privacy`, without https://, is refused** with an explanation. It could be a folder on the website, but
    that is unlikely, and the link would be broken.
 7. **Saved with new code pending:** the bar shows the new code, and says "Saved." to screen readers only.

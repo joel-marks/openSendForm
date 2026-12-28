@@ -520,6 +520,13 @@ const tests = {
     equal('prefix', await prefix.innerText(), 'https://example.com');
     await page.fill('#origins', 'www.example.org\nexample.com');
     equal('new address', await prefix.innerText(), 'https://www.example.org');
+    // The same rule as on the server (FormRepositoryTest).
+    for (const [typed, shown] of [['localhost', 'http://localhost'], ['LOCALHOST:5173', 'http://LOCALHOST:5173'], ['127.0.0.1:8000', 'http://127.0.0.1:8000'], ['[::1]:3000', 'http://[::1]:3000'],
+      ['shop.localhost:4321', 'http://shop.localhost:4321'], ['localhost.example.com', 'https://localhost.example.com'], ['mylocalhost', 'https://mylocalhost'],
+      ['127.0.0.10', 'https://127.0.0.10'], ['https://localhost:5173', 'https://localhost:5173'], ['http://example.com', 'http://example.com']]) {
+      await page.fill('#origins', typed);
+      equal(typed, await prefix.innerText(), shown);
+    }
     await page.fill('#privacy_url', 'https://example.net/p');
     ok('not before a full address', !(await prefix.isVisible()));
     await leave(page);

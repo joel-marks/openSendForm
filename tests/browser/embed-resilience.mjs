@@ -38,12 +38,11 @@
  * About ten minutes in one go, one browser at a time. EXIT CODE: 0 iff every check passed in both browsers.
  */
 
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as playwright from 'playwright';
+import { freePort, scratch, serveApp } from './server.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
 const SITE = 'https://shop.example.net';
@@ -57,13 +56,7 @@ const PARALLEL = Number(process.env.PARALLEL ?? 10);
 
 // --- The scratch installation -------------------------------------------------
 
-const base = mkdtempSync(join(tmpdir(), 'osf-embed-'));
-const freePort = () => new Promise((resolve) => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port: free } = probe.address();
-    probe.close(() => resolve(free));
-  });
-});
+const base = scratch('osf-embed-');
 const port = await freePort();
 const LOCAL = `http://127.0.0.1:${port}`;
 const env = {
@@ -102,21 +95,9 @@ const aged = (code, version) => code.replace(/<script>[^]*<\/script>/, () => `<s
 if (process.env.STARTER) {
   for (const form of Object.values(forms)) for (const kind of ['code', 'generated']) form[kind] = aged(form[kind], process.env.STARTER);
 }
-const servers = [];
-// The whole group: the workers of PHP's server live on when only the server is stopped.
-const stopServers = () => servers.splice(0).forEach((server) => { try { process.kill(-server.pid); } catch { /* gone */ } });
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopServers(); process.exit(1); });
-async function serve(at, extra = {}) {
-  servers.push(spawn('php', ['-S', `127.0.0.1:${at}`, '-t', 'public', 'public/dev-router.php'], { cwd: ROOT, env: { ...env, ...extra }, stdio: 'ignore', detached: true }));
-  for (let i = 0; ; i++) {
-    if (await fetch(`http://127.0.0.1:${at}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${at}`;
-    if (i > 50) throw new Error('The PHP server did not start.');
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}
-await serve(port);
+await serveApp(port, env);
 // The same installation with a longer minimum age.
-const SLOW = await serve(await freePort(), { MIN_SUBMIT_SECONDS: '6' });
+const SLOW = await serveApp(await freePort(), { ...env, MIN_SUBMIT_SECONDS: '6' });
 
 /** Everything stored for one message text, so that parallel tests don't mix. */
 const stored = (text) => JSON.parse(php(`
@@ -2459,8 +2440,8 @@ try {
       await shared?.close();
     }));
   }
-} finally {
-  stopServers();
-  rmSync(base, { recursive: true, force: true });
+} catch (error) {
+  console.error(error);
+  failed++;
 }
 process.exit(failed ? 1 : 0);

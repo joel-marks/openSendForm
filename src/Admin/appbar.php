@@ -110,9 +110,8 @@ if (!function_exists('OpenSendForm\\Admin\\appbar')) {
             $row2 = $tab('dashboard', '/admin', 'Dashboard', 'layout-dashboard')
                 . $tab('forms', '/admin/forms', 'Forms', 'file-text')
                 . $tab('submissions', '/admin/submissions', 'Submissions', 'inbox')
-                . $tab('email', '/admin/email/settings', 'Email', 'mail')
                 . $tab('admins', '/admin/admins', 'Admins', 'users')
-                . $tab('status', '/admin/status/environment', 'Status', 'activity');
+                . $tab('system', '/admin/status/environment', SubNav::LABEL, 'activity');
         } else {
             $row2 = $stepLabel !== ''
                 ? '<span class="osf-appbar-step">' . h($stepLabel) . '</span>'

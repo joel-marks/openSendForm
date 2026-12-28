@@ -101,12 +101,12 @@ final class StatusHttpTest extends TestCase
         );
     }
 
-    public function testNavIncludesStatusLinkRightmost(): void
+    public function testSystemIsTheRightmostTab(): void
     {
         $this->login();
         $body = (string) $this->get('/admin')->getBody();
         self::assertStringContainsString('href="/admin/status/environment"', $body);
-        // The Status tab is the last tab in the strip.
+        // The System tab is the last tab in the strip.
         $statusPos = strpos($body, 'href="/admin/status/environment"');
         $adminsPos = strpos($body, 'href="/admin/admins"');
         self::assertIsInt($statusPos);
@@ -177,34 +177,13 @@ final class StatusHttpTest extends TestCase
         self::assertStringContainsString('Passed', $body);
     }
 
-    public function testMailSectionSharesDeliverabilityComponent(): void
+    /** From the Status page called Mail, which is gone. */
+    public function testEmailSettingsSayWhetherSendingIsSetUp(): void
     {
-        $this->dns->setTxt('acme.co', ['v=spf1 include:_spf.acme.co ~all']);
         $this->login();
-        $body = (string) $this->get('/admin/status/mail')->getBody();
-        // The same deliverability readout the Deliverability page renders.
-        self::assertStringContainsString('Source: live DNS lookup of the', $body);
-        self::assertStringContainsString('v=DMARC1; p=none; rua=mailto:postmaster@acme.co', $body);
-        // Mail configured / sending summary.
-        self::assertStringContainsString('SMTP configured', $body);
-        self::assertStringContainsString('Sending', $body);
-    }
-
-    public function testDeliverabilityMarkupHasASingleSource(): void
-    {
-        // The results markup lives only in the shared partial; both pages include it.
-        $dir = dirname(__DIR__, 2) . '/templates/admin';
-        $partial = (string) file_get_contents($dir . '/_deliverability.php');
-        $tab = (string) file_get_contents($dir . '/deliverability.php');
-        $status = (string) file_get_contents($dir . '/status_mail.php');
-
-        $marker = 'Source: live DNS lookup of the';
-        self::assertStringContainsString($marker, $partial, 'The partial owns the results markup.');
-        self::assertStringNotContainsString($marker, $tab, 'The tab must not duplicate the markup.');
-        self::assertStringNotContainsString($marker, $status, 'The Status Mail page must not duplicate the markup.');
-
-        self::assertStringContainsString("_deliverability.php", $tab, 'The tab includes the shared partial.');
-        self::assertStringContainsString("_deliverability.php", $status, 'The Status Mail page includes the shared partial.');
+        $body = (string) $this->get('/admin/email/settings')->getBody();
+        self::assertMatchesRegularExpression('~osf-badge--(ok">Yes|muted">No)</span> SMTP configured~', $body);
+        self::assertMatchesRegularExpression('~osf-badge--(ok">On|muted">Off)</span> Sending~', $body);
     }
 
     // --- Harness ----------------------------------------------------------

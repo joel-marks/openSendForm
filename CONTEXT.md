@@ -1,21 +1,15 @@
 # openSendForm — current state
 
-Last updated: 2026-12-28 (form page and period buttons, branch `feature/retention-buttons` for `release/forms`, not released, Claude Code)
+Last updated: 2026-12-28 (0.11.0: form page, switches, System tab; branch `feature/edit-form-page`, pull request to main, not released, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end, **v0.9.0** (released): a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, **v0.10.0** (released): a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
-changed the starter so that it works in WordPress, and only WordPress websites need that.
-0.8.0 brought the data protection rules below (migration 015) and the guide about them. 0.9.0: longer sessions, remembered
-devices (migration 016), the current password for more changes.
-**Next release: the forms sprints collect on `release/forms`,** not on main, because main publishes the website.
-Done there: the reserved Turnstile box, themes and loading on first use (embed format 2); the notice about personal details,
-the privacy policy link, the consent tick box (migration 017) and version 3 of the AI instructions;
-the new form page. `src/Version.php` is 0.10.0 and its release notes are written.
-Suite: **1489 tests**, plus 157 embed and 21 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+with rollback, and zero-noise monitoring. **0.11.0** (this branch): a simpler form page with one bar, two columns, coloured
+code, one switch, no contact email, one System tab (migration 018). New embed code is optional.
+Suite: **1506 tests**, plus 163 embed and 27 form page browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Data protection (rules: top of CLAUDE.md; table for users: README)
@@ -43,20 +37,17 @@ Suite: **1489 tests**, plus 157 embed and 21 admin browser checks each in Firefo
   made by the published 0.7.0 code.
 
 ## Dev environment (native macOS, since the devcontainer was retired)
-- Intel Mac, MacPorts PHP 8.3, native Mailpit (SMTP localhost:1025, inbox localhost:8025),
-  `composer serve` on 127.0.0.1:8080 (answers on http://localhost:8080). CI stays on 8.1/8.2.
-- `_to-delete/` is gitignored and excluded by build/verify-release.
+- See CLAUDE.md. CI stays on PHP 8.1/8.2.
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
-  `embed-resilience.mjs` (`BROWSER=firefox` runs one browser, `TRACE=<folder>` saves traces of failures, `PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `embed-admin.mjs`, `remember-device.mjs` start their own server and database; run
+  `embed-resilience.mjs` (`BROWSER=firefox` runs one browser, `TRACE=<folder>` saves traces of failures, `PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `form-page.mjs`, `remember-device.mjs` start their own server and database; run
   them after any change to the embed or its notices.
 - `turnstile-real.mjs` measures the real widget with Cloudflare's test keys: size, colours, theme, fade. The only check that
-  uses the internet. Run it after any change to the box, and by itself: on a busy computer the fade is not seen.
+  uses the internet. **Run the embed suite alone,** one process at a time: four at once put the load over 200 and tests time out.
+  Run it after any change to the box, and by itself: on a busy computer the fade is not seen.
 
 ## Website and docs (docs/)
 - https://opensendform.com: landing page + guides (`/guides/`, install, embed, build-with-ai, turnstile,
   data-protection, local-testing, reinstall), `/osf-integration.md` and `/llms.txt` (endpoints in `docs/src/pages/`). Astro Starlight, static, own `package.json`; Node 26 in CI and locally.
-- Landing hero illustration: `components/HeroForm.astro` through the `Hero.astro` override, driven by scrolling
-  (`RANGE` 0.22, `MAX_LAG` 64, `EASE` 60ms). Approved design. Favicon: `pages/favicon.svg.ts`.
 - `.github/workflows/docs.yml`: build + check on PRs; deploys from main to GitHub Pages.
 - `bridge.css` maps Starlight's variables to `--osf-*`; `tokens.css` is imported, never copied.
 - `docs/scripts/check-dist.mjs`: links, anchors, third-party requests, the files for AI tools. `tests/Docs/DocsSiteTest`:
@@ -65,9 +56,6 @@ Suite: **1489 tests**, plus 157 embed and 21 admin browser checks each in Firefo
   `package.json` at any depth.
 
 ## Decisions locked
-- PHP 8.1+ / Slim 4 / Composer / PHPMailer / SQLite default (MySQL optional via
-  PDO). Server-rendered admin UI on a bespoke `--osf-*` token stylesheet; no JS
-  framework, no build step, no daemon in production. All deps ship in the zip.
 - All SQL portable across sqlite + mysql; timestamps stored UTC `Y-m-d H:i:s`.
   Form keys are PUBLIC identifiers, stored plain.
 - Response contract (FROZEN): JSON only by default. Success `{"ok":true}`;
@@ -75,10 +63,29 @@ Suite: **1489 tests**, plus 157 embed and 21 admin browser checks each in Firefo
   Ratified addition (U2): `503 maintenance` during an upgrade.
 - Bot-facing checks fail SILENTLY (fake success), except `400 token_expired` and `400 javascript_required`.
 - Config precedence: defaults < var/config.php < environment (env always wins).
-- No em dashes in user-facing copy (NoEmDashTest); comments are exempt.
-- No sidebars, except the left sub-navigation on Status and Email (amended in 0.5.0).
+- No sidebars, except the left sub-navigation on System.
 - Branding: "openSendForm" in user-facing text, "osf-php" for the zip + package
   metadata, page titles `osf - {page}`. Code identifiers are never renamed.
+
+## The admin panel (rulings by Joel, 2026-12-28)
+- **One bar on the form page** (`_form_bar.php`, `initFormBar`), one state at a time, in this order: unsaved, needs the new code
+  (`EmbedStatus::CHANGED`), newer code (`NEWER`, and `LEGACY` from before 0.6.0), Saved, which goes by itself. No marks, warnings or notices.
+- **Only Mark as done (`/embed/done`) ends the code states.** A copy changes the text and records nothing; only the first copy of a form
+  records (`/embed/copied`). The code that was copied last is the one that is marked.
+- **What changed** compares with the settings in `forms.embed_copied`. A changed script is "Replace the script".
+- **Sticky, offset by radius plus border.** admin.js measures the bar for `scroll-padding-top` and keeps the page in place when it
+  comes and goes. New forms have no bar. Without JavaScript the Save button at the bottom stays and all fields show.
+- **One `.osf-switch`** for buttons and tick boxes: square, green or grey, never red. Active applies at once; pausing asks on
+  `/forms/{id}/disable`, from the page and the list. Turnstile is saved with the settings.
+- **`Turnstile\TurnstileKeys::on()` is the one place** that decides whether Turnstile is on: switch and both keys. `turnstile_enabled` NULL
+  (never set) means that both keys decide. Off keeps the keys; clearing the site key deletes them.
+- **Settings:** left The form and Delivery, right Spam protection and Privacy. The page title is the form's name.
+- **Addresses:** without a scheme, `localhost`, `127.0.0.1`, `[::1]` and `*.localhost` get http://, the rest https://; a typed one
+  stays (`FormRepository::withScheme()`, repeated in admin.js). The privacy policy is a path from the root, or a full https address
+  elsewhere. Saved values stay until they are changed.
+- **`Embed\CodeColours`** colours the code in PHP; its text is exactly the plain code. `--osf-syntax-*` are Primer's colours.
+- **System tab:** Health, Email, Version (`SubNav::GROUPS`). **No address under `/admin/status/` or `/admin/email/` may change:** a running
+  upgrade depends on them. `/admin/status/mail` redirects to Email settings.
 
 ## The embed
 Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-POST decisions:
@@ -96,16 +103,16 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   filter, cover or imitate it. Styling applies only to our own wrapper.
 
 - **Notice:** every form has `<p data-osf-notice>` above the button: plain HTML, so it needs no JavaScript and a website can style and
-  translate it. It must never claim more than the code does. `Form\PrivacySettings` checks and tidies website owner, privacy policy
-  address (https only), consent and its text for the panel and `bin/osf form:privacy`. The link opens in a new tab.
+  translate it. It must never claim more than the code does. `Form\PrivacySettings` checks and tidies website owner, privacy
+  policy, consent and its text for the panel and `bin/osf form:privacy`. The link opens in a new tab.
 - **Consent tick box:** off by default; `name="consent" value="yes" required`, never ticked. The email says "Consent: yes". **The server
   never requires it:** older code has none. Braces and square brackets in these texts become entities (Astro, Vue, Hugo, WordPress).
 - `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
-  starter `templates/embed/starter.js` (limit 9.5 KB, now 9,715 bytes of 9,728; no `&`, no `<`). The README and `tests/embed-manual.html`
+  starter `templates/embed/starter.js` (limit 9.5 KB, now 9,162 bytes of 9,728; no `&`, no `<`). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - **Loading:** generated code has `data-osf-load="focus"`: no request to openSendForm or Cloudflare until a click, a tap, Tab or
   Send (`focusin`, `click`, `submit`), but not a link in the form, such as the privacy policy. `near`, or no attribute (older code), connects within one screen height.
-- The starter loads `osf.js` and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 30 KB (now 30,715 of 30,720 bytes).
+- The starter loads `osf.js` and owns connecting, both failure panels, retries and copy. Limit for `osf.js`: 30 KB (now 30,715 of 30,720 bytes).
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
   customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
   starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
@@ -115,7 +122,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - Codes: `script_failed`, `token_failed`, `turnstile_failed_to_load`, `maintenance`, `network_error`,
   `turnstile_incomplete`. `osf:ready` when connected. `openSendForm.init()` for later forms.
 - Forms without a starter (old code, or blocked inline scripts) get a message in the form instead of panels.
-- `forms.contact_email` (migration 013): optional and public, `data-osf-contact`. Never the recipient address.
+- **No contact email since 0.11.0.** `forms.contact_email` is empty and unused; older code keeps its button and works.
 - `/` shows a neutral page without a link to the login.
 - **The embed code has no app version.** `data-osf-embed="2"` is the format (`EmbedCode::FORMAT`); raise it only when
   the format changes. `/embed/*.js`: one hour and an ETag, one year with `?v=` (old code). The rules are in
@@ -139,7 +146,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`.
 
 ## Instructions for AI coding tools (0.7.0)
-- **One master: `templates/embed/osf-integration.md`** (limit 18 KB, now 18,336 bytes, ASCII, version 3, needs 0.10.0). Ships in the zip; the
+- **One master: `templates/embed/osf-integration.md`** (limit 18 KB, now 18,233 bytes, ASCII, version 4, needs 0.10.0). Ships in the zip; the
   website publishes it at build time. Raise its version and date when it changes; that alone redeploys the site.
 - `Embed\AiInstructions::forForm` puts the form's public details and exact embed code above it, from named values
   only: never the recipient, the Turnstile keys or other settings. Copying it counts as copying the embed code.
@@ -149,28 +156,14 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   the starter has neither `&` nor `<` (EmbedCodeTest). Tested by hand in a real 7.2 (Custom HTML block in a block and
   a classic theme, classic editor). Code from 0.6.0 does not work there.
 
-## The form page (0.10.0)
-- `form_edit.php`: five sections (The form, Delivery, Spam protection, Privacy, Extras), one column. Help texts are one short sentence, with a
-  link to a guide where more is needed. EmbedPanelTest fixes the groups and the exact text of the embed panel.
-- **"Allowed origins" is "Website addresses" wherever people read it.** Internal names, the API code `origin_not_allowed` and its message, and
-  `--origin` stay. The old name is in the embed guide once and in old starters for good.
-- **Code box** (`data-code-box`): admin.js shortens it to ten lines and shows the hidden buttons. Without JavaScript all code shows and there are no
-  buttons. While short it is no stop for Tab. The copy button always copies `data-copy`, all of the code.
-- **Copied by hand** counts when the selection holds all of the code (`initCopyByHand`), so also after Select all.
-- **Sending without JavaScript** is greyed out while Turnstile is on. A greyed out box is not sent, so the hidden `allow_nojs_kept` sends its value.
-- **`.osf-segmented`** (admin.css): joined radio buttons, reusable, no script. Used for `retention_days`; the credit above it must stay.
-- **"My website is up to date"** is in each notice about new code and records the current code. It replaced "I have copied it".
-
-## Embed code notices (admin)
-- `Embed\EmbedStatus` compares the current code with the last copied code (`forms.embed_copied`, JSON: fingerprint,
-  address, settings, script hash; migration 014). States: changed (amber, badge in the list), newer (starter only,
-  neutral), legacy (`embed_notice`, set by the migration for existing forms, dismissible), none.
-- It compares at the address in the copied code; another admin address gives a separate note.
-- Only `EmbedCode::settings()` affects the code: contact email, sending without JavaScript, Turnstile, website owner, privacy policy
-  address, consent text. Each changed line is offered by itself. Codes copied before the notice existed count as having none, so they
-  are "newer" until one of these settings is used. Codes copied before format 2 have no Turnstile record and are never called out of date for it. admin.js repeats that rule for the live warning: keep them equal.
-- `POST /admin/forms/{id}/embed/copied` records only if the posted fingerprint is the current code's.
-- Saving a form now stays on its edit page.
+## The embed code in the admin panel
+- "Allowed origins" is "Website addresses" wherever people read it; the API code `origin_not_allowed`, its message and `--origin` stay.
+- Code box (`data-code-box`): ten lines with admin.js, all of it without. A copy by hand counts when the selection holds all of the code.
+- `Embed\EmbedStatus` compares the current code with `forms.embed_copied` (JSON: fingerprint, address, settings, script hash), at the
+  address in that record; another admin address gives a note in the code section. Only `EmbedCode::settings()` affects the code; admin.js
+  repeats that rule in `changesCode()`: keep them equal. Older records without Turnstile or a notice are "newer", never out of date for it.
+- Sending without JavaScript is greyed out while Turnstile is on; the hidden `allow_nojs_kept` sends its value.
+- `.osf-segmented` (joined radio buttons) and `.osf-switch`: the credits above them must stay.
 
 ## Submission pipeline order (enforced + tested)
 method/body size -> field hygiene -> form lookup by URL key -> origin allowlist
@@ -246,9 +239,8 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 - State: `monitor_checks`. Alerts go to `MONITOR_ALERT_EMAIL`, else the first admin.
 
 ## Admin UI, installer, delivery
-- One `.osf-appbar` header component. Tabs: Dashboard, Forms, Submissions, Email, Admins,
-  Status. `Admin\SubNav` lists the pages of Email (2) and Status (8) at
-  `/admin/{section}/{slug}`; routes and menu are built from it (`_subnav.php`).
+- One `.osf-appbar` header component. Tabs: Dashboard, Forms, Submissions, Admins, System. `Admin\SubNav` lists the pages of
+  System; routes and menu are built from it (`_subnav.php`).
 - `AdminRoutes::MOVED`: the 301s (GET only, no-store, query string kept).
 - 8-step installer. A Status page runs only its own `StatusReport` method.
 - Colours only in `public/assets/tokens.css` (DesignSystemTest; email template exempt).
@@ -281,9 +273,9 @@ exists: a valid monitor stamp skips the Turnstile stage only (see Monitoring).
 - The new code runs on the old database during an upgrade and after a rollback: everything here works without migration 016.
 
 ## Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.10.0). Top-level folder `osf-php/`,
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.11.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
-1.5 MB** (verified; now about 1,022,000 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
+1.5 MB** (verified; now about 1,029,400 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
 installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app never loads.
 
 ## Known gaps / not built (by design)
@@ -294,9 +286,10 @@ installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
+- **The zip is about 19 KB under 1 MB.** Above that, installations older than 0.5.1 cannot upgrade on hosts with a 2 MB limit.
 - QUESTIONS.md, form page: decisions to confirm.
 - QUESTIONS.md, privacy notice and Turnstile box: decisions to confirm. The sentences listed there as no longer true are corrected.
-- `starter.js`, `osf.js` and the AI instructions are at their limits: the next change needs room first.
+- `osf.js` and the AI instructions are at their limits: the next change needs room first.
 - QUESTIONS.md, remembered devices: decisions to confirm.
 - QUESTIONS.md, data protection core and data protection guide: decisions to confirm. Among them: `monitor_checks` has no deletion time.
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.

@@ -8,7 +8,6 @@ use OpenSendForm\Clock\Clock;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Install\Requirements;
-use OpenSendForm\Mail\DeliverabilityChecker;
 use OpenSendForm\Monitor\MonitorRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
@@ -17,15 +16,14 @@ use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Version;
 
 /**
- * Gathers what the Status pages show, one method per page, as plain data, so
+ * Gathers what the status pages show, one method per page, as plain data, so
  * the controller stays thin and the operational logic (stale-cron detection,
  * world-writable tamper check, 2FA state) is unit-testable without HTTP.
  *
  * It reuses existing machinery wholesale rather than re-implementing it:
  * Requirements/EnvironmentProbe for the environment re-probe, MigrationRunner
- * for schema state, MonitorRepository for monitor state and DeliverabilityChecker
- * for the mail deliverability readout. Nothing here is cached: each
- * method probes afresh when called, which is the point of a Status page.
+ * for schema state, MonitorRepository for monitor state. Nothing here is cached: each
+ * method probes afresh when called, which is the point of a status page.
  */
 final class StatusReport
 {
@@ -46,12 +44,10 @@ final class StatusReport
         private MonitorRepository $monitor,
         private Config $config,
         private Clock $clock,
-        private DeliverabilityChecker $checker,
         private array $admin,
         private array $appDirs,
         private FormRepository $forms,
-        private SubmissionRepository $submissions,
-        private string $dkimSelector = 'default'
+        private SubmissionRepository $submissions
     ) {
     }
 
@@ -109,28 +105,6 @@ final class StatusReport
             'twofa_enabled'   => (int) ($this->admin['totp_enabled'] ?? 0) === 1,
             'twofa_setup_url' => '/admin/totp/setup',
             'world_writable'  => self::worldWritableDirs($this->appDirs),
-        ];
-    }
-
-    // --- Mail -------------------------------------------------------------
-
-    /**
-     * @return array{configured: bool, sending: bool, selector: string, report: array<string, mixed>}
-     */
-    public function mail(): array
-    {
-        $report = $this->checker->check(
-            $this->config->mailFromAddress(),
-            (string) ($this->admin['email'] ?? ''),
-            $this->dkimSelector,
-            $this->config->smtpHost()
-        );
-
-        return [
-            'configured' => $this->config->smtpHost() !== '',
-            'sending'    => $this->config->mailEnabled(),
-            'selector'   => (string) $report['selector'],
-            'report'     => $report,
         ];
     }
 

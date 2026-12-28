@@ -1,4 +1,5 @@
 <?php
+use OpenSendForm\Turnstile\TurnstileKeys;
 use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\icon;
 
@@ -32,8 +33,6 @@ use function OpenSendForm\Admin\icon;
                 <?php
                 $id = (int) $form['id'];
                 $active = (int) $form['is_active'] === 1;
-                $turnstile = ($form['turnstile_sitekey'] ?? null) !== null
-                    && ($form['turnstile_secret'] ?? null) !== null;
                 ?>
                 <tr>
                     <td data-label="Name">
@@ -56,13 +55,13 @@ use function OpenSendForm\Admin\icon;
                         <?php if ($active): ?>
                             <span class="osf-badge osf-badge--ok">active</span>
                         <?php else: ?>
-                            <span class="osf-badge osf-badge--muted">disabled</span>
+                            <span class="osf-badge osf-badge--muted">paused</span>
                         <?php endif; ?>
                     </td>
                     <td data-label="Turnstile">
                         <?php if (isset($turnstileFaults[$id])): ?>
                             <span class="osf-badge osf-badge--danger">not working</span>
-                        <?php elseif ($turnstile): ?>
+                        <?php elseif (TurnstileKeys::on($form)): ?>
                             <span class="osf-badge osf-badge--info">on</span>
                         <?php else: ?>
                             <span class="osf-badge osf-badge--muted">off</span>
@@ -71,12 +70,14 @@ use function OpenSendForm\Admin\icon;
                     <td data-label="Actions">
                         <div class="osf-actions">
                             <a href="/admin/forms/<?= h((string) $id) ?>/edit" role="button" class="secondary osf-btn-sm osf-btn-equal"><?= icon('pencil') ?> Edit</a>
-                            <form class="osf-inline-form"
-                                  method="post"
-                                  action="/admin/forms/<?= h((string) $id) ?>/<?= $active ? 'disable' : 'enable' ?>">
-                                <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
-                                <button type="submit" class="<?= $active ? 'osf-danger' : 'secondary' ?> osf-btn-sm osf-btn-equal"><?= $active ? 'Disable' : 'Enable' ?></button>
-                            </form>
+                            <?php if ($active): ?>
+                                <a href="/admin/forms/<?= h((string) $id) ?>/disable" role="button" class="osf-danger osf-btn-sm osf-btn-equal">Pause</a>
+                            <?php else: ?>
+                                <form class="osf-inline-form" method="post" action="/admin/forms/<?= h((string) $id) ?>/enable">
+                                    <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
+                                    <button type="submit" class="secondary osf-btn-sm osf-btn-equal">Activate</button>
+                                </form>
+                            <?php endif; ?>
                             <a href="/admin/forms/<?= h((string) $id) ?>/delete" role="button" class="osf-danger osf-btn-sm"><?= icon('trash-2') ?> Delete</a>
                         </div>
                     </td>

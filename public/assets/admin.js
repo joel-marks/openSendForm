@@ -10,13 +10,16 @@
  * Enhancements, each guarded by the presence of its target:
  *   [data-copy]                  — copy the given text to the clipboard.
  *   [data-copied-form]           — after a copy, send the form with that id, so that
- *                                  the server remembers which embed code was copied. On a
- *                                  <code>: when all of it is selected and copied by hand.
+ *                                  the server remembers which embed code was copied first, or
+ *                                  say what to do next if the page has [data-form-bar] with
+ *                                  new code. On a <code>: when all of it is copied by hand.
  *   [data-code-box]              — show only the first lines of long code, with
  *                                  [data-code-toggle] to show the rest.
  *   [data-nojs-field]            — sending without JavaScript is off while Turnstile is on.
- *   [data-embed-settings]        — say beside a setting that saving it changes the
- *                                  embed code.
+ *   [data-shown-with]            — show fields only while the box with that id is ticked.
+ *   [data-website]               — the first website address, before the privacy policy.
+ *   [data-form-bar]              — the bar on a form's page: unsaved changes of
+ *                                  [data-form-settings], new code for the website, Saved.
  *   [data-confirm-password]      — show the password field once one of the named
  *                                  settings is edited.
  *   [data-totp-code]             — replace a plain 6-digit input with six boxes.
@@ -182,32 +185,43 @@
     }
 
     // --- Embed code: remember what was copied -------------------------
-    // Sends one of the page's own forms. Of the separate parts, all must have been
-    // copied first.
-    function rememberCopied(button) {
-        var form = document.getElementById(button.getAttribute('data-copied-form') || '');
-        if (!form || !window.fetch) {
+    // Sends one of the page's own forms. While the bar asks for new code, a copy
+    // records nothing: Mark as done does, for the code that was copied last.
+    function rememberCopied(copied) {
+        var fingerprint = copied.getAttribute('data-fingerprint');
+        var form = document.getElementById(copied.getAttribute('data-copied-form') || '');
+        if (!form || !fingerprint) {
             return;
         }
-        if (button.hasAttribute('data-copied-part')) {
-            button.setAttribute('data-copied-part', 'done');
-            if (document.querySelector('[data-copied-part]:not([data-copied-part="done"])')) {
-                return;
-            }
+        var done = document.getElementById('embed-done');
+        if (done) {
+            done.elements.fingerprint.value = fingerprint;
+            document.querySelector('[data-bar-text]').textContent =
+                'Copied. Update your website, then press Mark as done.';
+            return;
         }
+        if (!window.fetch) {
+            return;
+        }
+        form.elements.fingerprint.value = fingerprint;
         fetch(form.action, {
             method: 'POST',
             headers: { 'Accept': 'application/json' },
             body: new URLSearchParams(new FormData(form))
         }).then(function (response) {
             if (response.status === 204) {
-                embedStatus('This page will tell you when the embed code changes.', true);
+                document.dispatchEvent(new CustomEvent('osf:recorded'));
+                embedStatus('This page will tell you when your website needs new code.');
             } else if (response.status === 409) {
-                embedStatus('The embed code has changed since you opened this page. Reload the page and copy it again.');
+                embedStatus('The code has changed since you opened this page. Reload the page and copy it again.');
             }
         }, function () {
-            /* Not recorded: the notice and its button stay. */
+            /* Not recorded: the next copy is. */
         });
+    }
+
+    function embedStatus(text) {
+        document.querySelector('[data-embed-status]').textContent = text;
     }
 
     // Copied by hand: only if the selection holds all of the code.
@@ -222,9 +236,15 @@
                 return;
             }
             var all = document.createRange();
-            var text = code.firstChild;
-            all.setStart(text, 0);
-            all.setEnd(text, text.data.replace(/\s+$/, '').length);
+            // The colours put the code in many pieces. Blank space at the end does not count.
+            var pieces = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+            var first = pieces.nextNode();
+            var last = first;
+            while (pieces.nextNode()) {
+                last = pieces.currentNode.data.trim() !== '' ? pieces.currentNode : last;
+            }
+            all.setStart(first, 0);
+            all.setEnd(last, last.data.replace(/\s+$/, '').length);
             var selection = window.getSelection();
             for (var i = 0; i < selection.rangeCount; i++) {
                 var range = selection.getRangeAt(i);
@@ -266,6 +286,48 @@
         show(false);
     }
 
+    // --- Fields that matter only while a box is ticked ----------------
+    function initShownWith() {
+        var parts = document.querySelectorAll('[data-shown-with]');
+        Array.prototype.forEach.call(parts, function (part) {
+            var box = document.getElementById(part.getAttribute('data-shown-with'));
+            function update() {
+                part.hidden = !box.checked;
+            }
+            box.addEventListener('change', update);
+            // Going back to a page may tick the box again without an event.
+            window.addEventListener('pageshow', update);
+            update();
+        });
+    }
+
+    // The same rule as FormRepository::withScheme(): http for this computer, https for the rest.
+    function withScheme(address) {
+        if (address.indexOf('://') !== -1 || address.indexOf('//') === 0) {
+            return address;
+        }
+        var local = /^(?:localhost|127\.0\.0\.1|\[::1\]|[^\/?#@:\s]+\.localhost)(?=[:\/?#]|$)/i;
+        return (local.test(address) ? 'http://' : 'https://') + address;
+    }
+
+    // --- The first website address, in front of the privacy policy -----
+    function initWebsitePrefix() {
+        var prefix = document.querySelector('[data-website]');
+        if (!prefix) {
+            return;
+        }
+        var policy = document.getElementById('privacy_url');
+        var origins = document.getElementById('origins');
+        function update() {
+            var first = origins.value.trim().split(/\s*\n/)[0];
+            prefix.textContent = first === '' ? '' : withScheme(first);
+            prefix.hidden = first === '' || policy.value.indexOf('://') !== -1;
+        }
+        policy.form.addEventListener('input', update);
+        window.addEventListener('pageshow', update);
+        update();
+    }
+
     // --- Sending without JavaScript is off while Turnstile is on ------
     function initNojsField() {
         var field = document.querySelector('[data-nojs-field]');
@@ -274,12 +336,10 @@
         }
         var box = document.getElementById('allow_nojs');
         var kept = document.getElementById('allow_nojs_kept');
-        var sitekey = document.getElementById('turnstile_sitekey');
-        var secret = document.getElementById('turnstile_secret');
+        var turnstile = document.getElementById('turnstile_on');
 
         function update() {
-            var off = sitekey.value.trim() !== '' &&
-                (secret.value.trim() !== '' || secret.hasAttribute('data-saved'));
+            var off = turnstile.checked;
             box.disabled = off;
             // A greyed out box is not sent, so this sends its value instead.
             kept.disabled = !(off && box.checked);
@@ -293,70 +353,190 @@
         update();
     }
 
-    function embedStatus(text, clear) {
-        var status = document.querySelector('[data-embed-status]');
-        var notices = clear ? document.querySelectorAll('[data-embed-notice]') : [];
-        var focused = false;
-        for (var i = 0; i < notices.length; i++) {
-            focused = focused || notices[i].contains(document.activeElement);
-            notices[i].parentNode.removeChild(notices[i]);
-        }
-        if (status) {
-            status.textContent = text;
-            if (focused) {
-                status.focus();
-            }
-        }
-    }
-
-    // --- Embed code: settings that change it --------------------------
-    // The same rule as EmbedCode::settings(): the contact email, the website owner and
-    // the privacy policy address are in the code, and so are Turnstile, sending without
-    // JavaScript unless Turnstile is on, and the consent tick box with its text.
-    function initEmbedSettings() {
-        var form = document.querySelector('form[data-embed-settings]');
-        if (!form) {
+    // --- The bar on a form's page -------------------------------------
+    // One thing at a time: unsaved changes, or what the server put in the bar.
+    // Setting everything back to the saved values ends the unsaved state.
+    function initFormBar() {
+        var bar = document.querySelector('[data-form-bar]');
+        var form = document.querySelector('form[data-form-settings]');
+        if (!bar || !form) {
             return;
         }
-        var fields = form.elements;
-        var saved = {
-            contact: form.getAttribute('data-saved-contact'),
-            nojs: form.getAttribute('data-saved-nojs') === '1',
-            turnstile: form.getAttribute('data-saved-turnstile') === '1',
-            owner: form.getAttribute('data-saved-owner'),
-            privacy: form.getAttribute('data-saved-privacy'),
-            consent: form.getAttribute('data-saved-consent') === '1',
-            consentLabel: form.getAttribute('data-saved-consent-label')
-        };
+        var root = document.documentElement;
+        var saved = JSON.parse(form.getAttribute('data-form-settings'));
+        var unsavedRow = bar.querySelector('[data-bar-unsaved]');
+        var savedRow = bar.querySelector('[data-bar-saved]');
+        var codeLine = bar.querySelector('[data-bar-code]');
+        var changes = document.getElementById('bar-changes');
+        var toggle = bar.querySelector('[data-bar-toggle]');
+        var tone = bar.getAttribute('data-saved-tone');
+        // Saved goes by itself; new code for the website stays.
+        var goes = savedRow.hasAttribute('data-bar-goes');
+        var gone = goes && savedRow.textContent.trim() === '';
+        var open = !!toggle && toggle.getAttribute('aria-expanded') === 'true';
+        var dirty = false;
+        var leaving = false;
 
-        function warn(name, on) {
-            var line = form.querySelector('[data-embed-warning="' + name + '"]');
-            var text = on ? 'Saving this will change your embed code.' : '';
-            if (line.textContent !== text) {
-                line.textContent = text;
+        function field(name) {
+            // The days are radio buttons, without a field that has their name as its id.
+            return document.getElementById(name) || form.elements[name];
+        }
+
+        // As the server cleans it: spaces do not count, and lines end in \n.
+        function clean(text) {
+            return text.trim().replace(/[ \t]*\r?\n\s*/g, '\n');
+        }
+
+        function isDirty() {
+            return Object.keys(saved.fields).some(function (name) {
+                var value = saved.fields[name];
+                var now = field(name);
+                return typeof value === 'boolean' ? now.checked !== value : clean(now.value) !== clean(value);
+            });
+        }
+
+        // The privacy policy as it will be saved, near enough to compare.
+        function policy() {
+            var value = field('privacy_url').value.trim();
+            if (value === '' || value === saved.fields.privacy_url) {
+                return value;
+            }
+            clean(field('origins').value).split('\n').forEach(function (origin) {
+                origin = withScheme(origin);
+                if (value.toLowerCase().indexOf(origin.toLowerCase() + '/') === 0) {
+                    value = value.slice(origin.length);
+                }
+            });
+            return /^\/|:/.test(value) ? value : '/' + value;
+        }
+
+        // The same rule as EmbedCode::settings(), in the same order.
+        function changesCode() {
+            var turnstile = field('turnstile_on').checked;
+            var owner = field('website_owner').value.trim().replace(/\s+/g, ' ');
+            var consent = field('consent_label').value.trim().replace(/\s+/g, ' ');
+            var now = JSON.stringify([
+                field('allow_nojs').checked && !turnstile,
+                turnstile,
+                owner,
+                policy(),
+                !field('consent').checked ? '' : consent || saved.consentText.split('%owner%').join(owner || 'you')
+            ]);
+            // Without a copy there is no code on a website yet.
+            return saved.website.length > 0 && now !== JSON.stringify(saved.code) &&
+                now !== JSON.stringify(saved.website);
+        }
+
+        // Shows or hides, and keeps what the visitor is looking at in its place.
+        function change(keepPlace, apply) {
+            var title = document.querySelector('.osf-title-row');
+            var before = title.getBoundingClientRect().top;
+            apply();
+            var moved = title.getBoundingClientRect().top - before;
+            if (keepPlace && moved !== 0) {
+                window.scrollBy(0, moved);
+            }
+            measure();
+        }
+
+        function measure() {
+            root.style.setProperty('--osf-bar-height', bar.offsetHeight + 'px');
+        }
+
+        function show() {
+            unsavedRow.hidden = !dirty;
+            savedRow.hidden = dirty || gone;
+            bar.hidden = !dirty && gone;
+            bar.setAttribute('data-tone', dirty ? 'info' : tone);
+            if (changes) {
+                changes.hidden = dirty || !open;
             }
         }
 
         function update() {
-            var nojs = document.getElementById('allow_nojs').checked;
-            var sitekey = fields.turnstile_sitekey.value.trim() !== '';
-            var secret = fields.turnstile_secret.value.trim() !== '';
-            // Half a pair cannot be saved, so it changes nothing yet.
-            var turnstile = sitekey === (secret || (sitekey && saved.turnstile)) ? sitekey : saved.turnstile;
-            var changes = (nojs && !turnstile) !== (saved.nojs && !saved.turnstile);
-
-            warn('contact', fields.contact_email.value.trim() !== saved.contact);
-            warn('nojs', changes && nojs !== saved.nojs);
-            warn('turnstile', turnstile !== saved.turnstile);
-            warn('owner', fields.website_owner.value.trim() !== saved.owner);
-            warn('privacy', fields.privacy_url.value.trim() !== saved.privacy);
-            warn('consent', fields.consent.checked !== saved.consent
-                || (saved.consent && fields.consent_label.value.trim() !== saved.consentLabel));
+            var was = dirty;
+            dirty = isDirty();
+            var code = dirty && changesCode();
+            if (dirty === was && codeLine.hidden === !code) {
+                return;
+            }
+            // Saved is not worth coming back to.
+            gone = gone || (goes && dirty);
+            change(true, function () {
+                codeLine.hidden = !code;
+                show();
+            });
+            if (dirty) {
+                announce('Unsaved changes.' + (code ? ' ' + codeLine.textContent : ''));
+            }
         }
 
+        // The bar replaces the buttons at the bottom.
+        form.querySelector('[data-form-actions]').hidden = true;
+        // This file keeps the place itself, also in browsers that cannot.
+        root.style.overflowAnchor = 'none';
+
+        if (toggle) {
+            toggle.addEventListener('click', function (event) {
+                event.preventDefault();
+                open = !open;
+                toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                change(bar.getBoundingClientRect().top < 0, show);
+            });
+        }
         form.addEventListener('input', update);
         form.addEventListener('change', update);
+        form.addEventListener('submit', function () {
+            leaving = true;
+        });
+        bar.querySelector('[data-discard]').addEventListener('click', function (event) {
+            // In a new tab, this page stays as it is.
+            leaving = !(event.ctrlKey || event.metaKey || event.shiftKey);
+        });
+        window.addEventListener('beforeunload', function (event) {
+            if (dirty && !leaving) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
+        // The browser may have filled in the fields as they were left.
+        window.addEventListener('pageshow', function () {
+            leaving = false;
+            update();
+        });
+        window.addEventListener('resize', measure);
+        // The first copy: from now on a website has the code as it is saved.
+        document.addEventListener('osf:recorded', function () {
+            saved.website = saved.code;
+            update();
+        });
+        // Firefox does not always bring a field in from behind the bar.
+        document.addEventListener('focusin', function (event) {
+            window.requestAnimationFrame(function () {
+                var place = event.target.getBoundingClientRect();
+                var hidden = bar.getBoundingClientRect().bottom - place.top;
+                if (!bar.contains(event.target) && form.contains(event.target) &&
+                    hidden > 0 && place.bottom > 0 && !bar.hidden) {
+                    window.scrollBy(0, -hidden - 8);
+                }
+            });
+        });
+        if (window.ResizeObserver) {
+            new ResizeObserver(measure).observe(bar);
+        }
+
+        // After a refused save the server shows the unsaved state itself.
+        dirty = !unsavedRow.hidden;
         update();
+        measure();
+        if (goes && !gone) {
+            window.setTimeout(function () {
+                if (!gone) {
+                    gone = true;
+                    change(true, show);
+                }
+            }, 4000);
+        }
     }
 
     // --- Password for certain settings --------------------------------
@@ -761,7 +941,9 @@
         initCopyByHand();
         initCodeBox();
         initNojsField();
-        initEmbedSettings();
+        initShownWith();
+        initWebsitePrefix();
+        initFormBar();
         initConfirmPassword();
         initSubmitOnce();
         initTotpBoxes();

@@ -28,13 +28,24 @@ final class PrivacySettings
     }
 
     /**
+     * @param array<int, string> $origins  The website addresses of the form, normalised. A
+     *                                     policy on one of them is kept as a path.
+     * @param string             $savedUrl The saved policy. As long as it is not changed, it
+     *                                     stays as it is.
+     *
      * @throws InvalidArgumentException if a value cannot be used.
      */
-    public static function fromInput(string $owner, string $policyUrl, bool $consent, string $consentLabel): self
-    {
+    public static function fromInput(
+        string $owner,
+        string $policyUrl,
+        bool $consent,
+        string $consentLabel,
+        array $origins = [],
+        string $savedUrl = ''
+    ): self {
         return new self(
             self::line($owner, self::OWNER_MAX, 'website owner'),
-            self::url($policyUrl),
+            trim($policyUrl) === $savedUrl ? $savedUrl : self::url($policyUrl, $origins),
             $consent,
             self::line($consentLabel, self::LABEL_MAX, 'text of the consent tick box')
         );
@@ -83,35 +94,77 @@ final class PrivacySettings
     }
 
     /**
-     * It becomes a link on somebody's website, so only a plain https address will do.
+     * A path from the root of the website, which works on every website address of the
+     * form, or a full https address elsewhere. It becomes a link on somebody's
+     * website, so everything else is refused.
+     *
+     * @param array<int, string> $origins
      */
-    private static function url(string $value): string
+    private static function url(string $value, array $origins): string
     {
         $value = trim($value);
         if ($value === '') {
             return '';
         }
         // Browsers show letters such as "å" in a path as they are. They are sent like this.
-        $url = (string) preg_replace_callback(
+        $value = (string) preg_replace_callback(
             '/[\x80-\xFF]+/',
             static fn (array $m): string => rawurlencode($m[0]),
             $value
         );
-        $parts = parse_url($url);
-        if (
-            strlen($url) > self::URL_MAX
-            || filter_var($url, FILTER_VALIDATE_URL) === false
-            || preg_match('/[\s\x00-\x1F\x7F"<>\\\\`{}|^\[\]]/', $url) === 1
-            || !is_array($parts)
-            || strtolower($parts['scheme'] ?? '') !== 'https'
-            || isset($parts['user'])
-            || isset($parts['pass'])
-        ) {
-            throw new InvalidArgumentException(
-                'The privacy policy address must be a full address that starts with https://, such as https://example.com/privacy.'
-            );
+        if (preg_match('/[\s\x00-\x1F\x7F"<>\\\\`{}|^\[\]]/', $value) !== 1) {
+            $url = self::pathOnWebsite($value, $origins) ?? self::elsewhere($value) ?? self::path($value);
+            // "//example.com" would be another website.
+            if ($url !== null && !str_starts_with($url, '//') && strlen($url) <= self::URL_MAX) {
+                return $url;
+            }
         }
 
-        return $url;
+        throw new InvalidArgumentException(
+            'The privacy policy must be a page on your website, such as /privacy, or a full address that starts with https://.'
+        );
+    }
+
+    /**
+     * What follows one of the form's own website addresses, typed with or without https://.
+     *
+     * @param array<int, string> $origins
+     */
+    private static function pathOnWebsite(string $value, array $origins): ?string
+    {
+        foreach ($origins as $origin) {
+            foreach ([$origin, (string) preg_replace('#^https?://#', '', $origin)] as $start) {
+                $rest = substr($value, strlen($start));
+                if (strncasecmp($value, $start, strlen($start)) === 0 && ($rest === '' || strpbrk($rest[0], '/?#') !== false)) {
+                    return str_starts_with($rest, '/') ? $rest : '/' . $rest;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static function elsewhere(string $value): ?string
+    {
+        $parts = parse_url($value);
+
+        return filter_var($value, FILTER_VALIDATE_URL) !== false
+            && is_array($parts)
+            && strtolower($parts['scheme'] ?? '') === 'https'
+            && !isset($parts['user'])
+            && !isset($parts['pass'])
+            ? $value
+            : null;
+    }
+
+    private static function path(string $value): ?string
+    {
+        if (str_starts_with($value, '/')) {
+            return $value;
+        }
+        // "mailto:x" has another scheme, and "example.org/privacy" is on another website.
+        $otherSite = '~^(?:[a-z][a-z0-9+.-]*:|www\.|[^/?#]+\.[a-z]{2,}/)~i';
+
+        return preg_match($otherSite, $value) === 1 ? null : '/' . $value;
     }
 }

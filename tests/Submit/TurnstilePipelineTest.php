@@ -236,6 +236,41 @@ final class TurnstilePipelineTest extends TestCase
         self::assertStringNotContainsString(self::CF_SECRET, json_encode($json, JSON_THROW_ON_ERROR));
     }
 
+    /** The keys are kept, and the switch alone decides, through the real pipeline. */
+    public function testSwitchedOffAFormIsNotCheckedAndSwitchedOnItIsAgain(): void
+    {
+        $this->forms->setTurnstile($this->form['id'], self::SITEKEY, self::CF_SECRET, false);
+        $verifier = new FakeTurnstileVerifier(TurnstileResult::INVALID);
+
+        self::assertArrayNotHasKey('turnstile', $this->json($this->tokenRequest()));
+        self::assertSame(200, $this->submit($verifier, new FakeMailer(), [])->getStatusCode());
+        self::assertSame(0, $verifier->callCount());
+        self::assertSame(1, $this->submissionCount());
+
+        $form = $this->forms->findById($this->form['id']);
+        self::assertSame(self::CF_SECRET, $form['turnstile_secret']);
+        $this->forms->setTurnstile($this->form['id'], $form['turnstile_sitekey'], $form['turnstile_secret'], true);
+
+        self::assertSame(['sitekey' => self::SITEKEY], $this->json($this->tokenRequest())['turnstile']);
+        self::assertSame(400, $this->submit($verifier, new FakeMailer(), [])->getStatusCode());
+        self::assertSame(400, $this->submit($verifier, new FakeMailer(), [SubmitContext::FIELD_TURNSTILE => 'x'])->getStatusCode());
+        self::assertSame(1, $verifier->callCount());
+        self::assertSame(1, $this->submissionCount());
+    }
+
+    /** Keys that an older version saved after a rollback: the switch was never set. */
+    public function testWithoutASwitchBothKeysDecide(): void
+    {
+        $this->db->execute(
+            'UPDATE forms SET turnstile_sitekey = :k, turnstile_secret = :s',
+            ['k' => self::SITEKEY, 's' => self::CF_SECRET]
+        );
+        self::assertNull($this->db->fetchOne('SELECT turnstile_enabled FROM forms')['turnstile_enabled']);
+
+        self::assertArrayHasKey('turnstile', $this->json($this->tokenRequest()));
+        self::assertSame(400, $this->submit(new FakeTurnstileVerifier(), new FakeMailer(), [])->getStatusCode());
+    }
+
     public function testTokenEndpointOmitsTurnstileWhenDisabled(): void
     {
         $json = $this->json($this->tokenRequest());

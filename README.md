@@ -72,7 +72,7 @@ step in cPanel, with fixes for what can go wrong. In short:
    folder.
 3. **Open the site** and follow the installer: hosting check, database,
    administrator, email sending, scheduled tasks and bot protection. The email and
-   scheduled tasks steps can be skipped and done later under *Email > Settings*;
+   scheduled tasks steps can be skipped and done later under *System > Email settings*;
    until email is set up, messages are not sent, and are deleted after 3 days.
 4. **Sign in** at `/admin/login` with the account you just created.
 
@@ -128,15 +128,15 @@ what the Upgrade page checks.
 > same server** can bypass the SPF/DKIM/DMARC checks that real recipients apply,
 > so it may look fine even when outside delivery is broken. For a true test,
 > send to an **external** mailbox (e.g. a Gmail/Outlook address). See the
-> *Email > Deliverability* page in the admin panel for the DNS records to publish.
+> *System > Deliverability* page in the admin panel for the DNS records to publish.
 
 ### Upgrading
 
 From version 0.4.0 on, you upgrade from the admin panel. Coming from 0.3.0 or
 older? Do it once by hand (see *Upgrading by hand*); after that the page is there.
 
-1. **Open *Status > Upgrade*,** or choose *Upgrade* in the account menu (your
-   name, top right). A dot beside your name and beside *Upgrade* means that an
+1. **Open *System > Upgrade*** (before 0.11.0: *Status > Upgrade*), or choose *Upgrade*
+   in the account menu (your name, top right). A dot beside your name and beside *Upgrade* means that an
    update is waiting: amber for an ordinary one, red for a security update. The page first checks that your hosting is ready and tells you
    how to fix anything that isn't.
 2. **Download the file the page names,** `osf-php-vX.Y.Z.zip`, with its download
@@ -251,7 +251,7 @@ menu follows the same colours and stays until you upgrade. Nothing is
 downloaded or installed for you, and no email is ever sent about updates.
 
 - **When it checks.** Every 6 hours, as part of the `monitor:run` cron job you
-  already have, and when you open *Status > Updates* or *Status > Upgrade* if the
+  already have, and when you open *System > Updates* or *System > Upgrade* if the
   last check is more than 5 minutes old. You can also press *Check now* on the
   *Updates* page or run `php bin/osf update:check`.
 - **What it sends.** One request to GitHub's public API (`api.github.com`).
@@ -335,7 +335,7 @@ Mailpit first (`SMTP_HOST=localhost`, `SMTP_PORT=1025`).
    The message is stored until it is delivered, and deleted at once after that.
    `--keep-days=1` to `--keep-days=5` sets how long an undelivered one is kept (3 by
    default); `php bin/osf form:keep-days ID DAYS` changes it later. `--owner=NAME`,
-   `--privacy-url=URL`, `--consent=on` and `--consent-label=TEXT` fill in the notice about
+   `--privacy-url=PATH_OR_URL`, `--consent=on` and `--consent-label=TEXT` fill in the notice about
    personal details and the consent tick box; `php bin/osf form:privacy ID` with the same options
    changes them later.
 
@@ -398,7 +398,7 @@ it signs its submission with your server's `MONITOR_SECRET`. That signature work
 once, for that form, for 2 minutes, and skips only the Turnstile check; every
 other check still applies.
 
-When the canary's message can't be sent, the alert, *Status > Monitoring*,
+When the canary's message can't be sent, the alert, *System > Monitoring*,
 `monitor:run` and `monitor:status` all say why, for example that the service
 address was rejected.
 
@@ -410,7 +410,7 @@ when messages have been deleted undelivered, and one when deliveries work again.
 These emails hold the form's name, counts and times, never a message. The dashboard shows
 the same warnings, because a broken mail server cannot send email. It does the same, once each
 way, when a form's Turnstile set-up stops working (see *Cloudflare Turnstile*). The dashboard and
-*Status > Monitoring* show each form's last real delivery outcome. No repeat alerts.
+*System > Monitoring* show each form's last real delivery outcome. No repeat alerts.
 
 Wire it to cron on cPanel, hourly, alongside `mail:retry`:
 
@@ -428,7 +428,7 @@ With `--quiet` the job prints only when something changed since the last run: th
 canary started failing or recovered, or a form's delivery or Turnstile state changed. cPanel
 emails any cron output, so a lasting problem gets you one email, not one every
 hour. To see the current state at any time, run `monitor:status` or open
-*Status > Monitoring*.
+*System > Monitoring*.
 
 `php bin/osf monitor:status` prints the canary's last run/result and each active
 form's last real delivery outcome. The base URL, secret, retention, canary
@@ -441,7 +441,7 @@ automatically on first run.
 The canary sends its message to your **From address**, so that address must be a
 real mailbox that accepts mail. If it isn't, the mail server rejects the message
 and the canary reports a failure. openSendForm checks this when you save the email
-settings (in the installer too) and when you press *Check* on the *Email* tab. The
+settings (in the installer too) and when you press *Check* under *System > Email settings*. The
 check asks the mail server and stops there; no message is sent. A server that
 passes mail on to another one may accept any address, so an OK there is no proof.
 
@@ -462,17 +462,18 @@ then, or forward it to one you read. If you made a filter that discards everythi
 
 [Turnstile](https://developers.cloudflare.com/turnstile/) is Cloudflare's
 free, privacy-friendly CAPTCHA alternative. It is **optional and configured
-per form** - there is no global switch. A form uses Turnstile only once it
-has *both* a sitekey and a secret stored; otherwise the challenge is skipped.
+per form** - there is no global switch. A form uses Turnstile only while
+it is switched on and has *both* a sitekey and a secret stored; otherwise the challenge is skipped.
 
 1. In the Cloudflare dashboard (free, no paid plan needed) create a Turnstile
    widget and note its **Site Key** (public) and **Secret Key** (private).
-2. Enable it for a form, or clear it again:
+2. Turn it on for a form, or off and on again:
    ```
    php bin/osf form:turnstile <ID> --sitekey=<SITE_KEY> --secret=<SECRET_KEY>
    php bin/osf form:turnstile <ID> --disable
+   php bin/osf form:turnstile <ID> --enable
    ```
-   Both keys are required to enable; `--disable` clears both. The secret is
+   Both keys are needed to turn it on; `--disable` keeps them. The secret is
    stored server-side and is **never** returned by any endpoint - the token
    endpoint advertises only the sitekey (`{"...","turnstile":{"sitekey":...}}`)
    so the embed JS can render the widget.
@@ -515,9 +516,9 @@ bespoke stylesheet built on the openSendForm design tokens (see *Theming*
 below), no JavaScript framework and no build step. Every screen works with
 JavaScript disabled; JS only adds progressive enhancements (theme toggle,
 click-to-copy, QR code, segmented 2FA inputs). The main tabs are
-Dashboard, Forms, Submissions, Email, Admins and Status; on narrow screens they
-simply wrap. *Email* and *Status* have several pages each, listed in a menu on
-the left (above the content on narrow screens). Bookmarks from before version
+Dashboard, Forms, Submissions, Admins and System; on narrow screens they
+simply wrap. *System* has several pages, in the groups Health, Email and Version, listed in
+a menu on the left (above the content on narrow screens). Bookmarks from before version
 0.5.0 still work: the old addresses redirect to the new ones.
 
 ### Screens
@@ -527,31 +528,30 @@ the left (above the content on narrow screens). Bookmarks from before version
   delivery problems, each linking through to the filtered submissions view.
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
-  recipient, an optional public contact email, the website owner and privacy policy address
+  recipient, the website owner and privacy policy
   for the notice in the form, an optional consent tick box, website addresses (one per line),
-  how many days undelivered messages are kept, active state and the optional Turnstile
-  key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
-  form's page, say when a website needs new embed code.
+  how many days undelivered messages are kept and the optional Turnstile switch with its
+  keys. A form can be paused and activated from the list and beside its title. One bar at the top
+  of the form's page says what to do next (save, or update the website), and a badge in the list
+  says when a website needs new embed code.
 - **Submissions** (`/admin/submissions`) - a paginated (50/page), filterable
   table of delivery **metadata only** - id, form, created, status, attempts
   and the last error. While a message is not delivered yet, its row says when it will be
   deleted and has a *Retry* button; *Retry all due now* tries every one that is due. The
   fields a visitor typed are never displayed.
-- **Email** - *Settings* (`/admin/email/settings`) is the mail-setup wizard: SMTP
-  settings, a test send, the From address check and the cron commands.
-  *Deliverability* (`/admin/email/deliverability`) checks your SPF, DKIM and DMARC
-  records. See *Setting up email* below. While sending is off, the dashboard shows
-  a dismissible nudge here.
-- **Status** - a live health check, one page per subject:
+- **System** - a live health check, the email settings and upgrades, one page per subject:
   - *Environment* (`/admin/status/environment`) - PHP, extensions, folders, database
-  - *Security* (`/admin/status/security`) - your two-factor state, folder permissions
-  - *Mail* (`/admin/status/mail`) - whether sending is set up, and the DNS records
   - *Database* (`/admin/status/database`) - schema version and pending migrations
+  - *Security* (`/admin/status/security`) - your two-factor state, folder permissions
+  - *Monitoring* (`/admin/status/monitoring`) - the canary and each form's last delivery
+  - *Scheduled tasks* (`/admin/status/scheduled-tasks`) - whether cron is set up
+  - *Email settings* (`/admin/email/settings`) - SMTP settings, a test send, the From address
+    check and the cron commands. See *Setting up email* below. While sending is off, the
+    dashboard shows a dismissible nudge here.
+  - *Deliverability* (`/admin/email/deliverability`) - your SPF, DKIM and DMARC records
   - *Updates* (`/admin/status/updates`) - the latest release, and *Check now*
   - *Upgrade* (`/admin/status/upgrade`) - upload a new release and install it, or go
     back to the previous version. See *Upgrading* above.
-  - *Monitoring* (`/admin/status/monitoring`) - the canary and each form's last delivery
-  - *Scheduled tasks* (`/admin/status/scheduled-tasks`) - whether cron is set up
 - **Account** (`/admin/account`) - your own account: change your display
   name, your email (requires your current password) and your password (current
   password plus a new one, at least 12 characters, twice; your session id is
@@ -612,6 +612,8 @@ focus, type, shape). Dark is the default (`:root`); the light palette lives
 under `[data-theme="light"]`. Every other stylesheet - the bespoke
 `public/assets/admin.css` - and every template consumes those tokens only; a
 PHPUnit test forbids any hardcoded colour outside `tokens.css`.
+
+The colours of the embed code are Primer's syntax colours, applied by `src/Embed/CodeColours.php`.
 
 The palette values are the GitHub **Primer primitives** (`@primer/primitives`,
 MIT) vendored as resolved hex, each token annotated with the Primer source it
@@ -731,9 +733,9 @@ already outranks the admin panel).
 
 ## Setting up email
 
-Open **Email** in the admin nav to turn a fresh install from "saving submissions"
-into "emailing them to you". Steps 1 and 2 are on its *Settings* page, step 3 on
-its *Deliverability* page. You can come back to them any time.
+Open **System > Email settings** in the admin panel to turn a fresh install from "saving submissions"
+into "emailing them to you". Steps 1 and 2 are on that page, step 3 is
+on the *Deliverability* page below it. You can come back to them any time.
 
 1. **Sending account (SMTP).** Enter the host, port, encryption, username and
    password your mailbox or hosting provider gives you - the same details an
@@ -858,7 +860,7 @@ const load = (src) => new Promise((resolve, reject) => {
 	doc.head.append(make('script', { src, onload: done, onerror: done }));
 });
 const adopt = (form) => {
-	const { osfUrl, osfLoad, osfUi, osfContact, osfLayout } = form.dataset;
+	const { osfUrl, osfLoad, osfUi, osfLayout } = form.dataset;
 	const button = form.querySelector('[type=submit],button:not([type])') || make('button');
 	const live = make('div');
 	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line, row, cell;
@@ -877,14 +879,6 @@ const adopt = (form) => {
 	const copy = async () => {
 		const ok = await navigator.clipboard?.writeText(message()).then(() => 1, () => 0);
 		panel.lastChild.textContent = ok ? 'Message copied.' : 'Could not copy your message.';
-		return ok;
-	};
-	const mail = async (event) => {
-		const link = (body) => `mailto:${osfContact}?subject=Message%20from%20${location.hostname}\x26body=${encodeURIComponent(body)}`;
-		const href = event.target.href = link(message().replace(/\r?\n/g, '\r\n'));
-		if (1800 >= href.length) return;
-		event.preventDefault();
-		if (await copy()) location.href = link('Your message is copied. Paste it here.');
 	};
 	// Moving a pressed button loses the click.
 	const released = async () => { while (button.matches('button:active,input:active')) await new Promise((go) => setTimeout(go, 50)); };
@@ -944,17 +938,15 @@ const adopt = (form) => {
 			return node;
 		};
 		add('style', `.osf-panel{margin:1em 0;padding:1em;white-space:pre-line;overflow-wrap:anywhere}
-.osf-panel,.osf-panel :is(button,a){border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
-.osf-panel :is(button,a){display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}`);
+.osf-panel,.osf-panel button{border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px)}
+.osf-panel button{display:inline-block;margin:0 .5em .5em 0;padding:.5em 1em;font:inherit;color:inherit;background:none}`);
 		add('strong', heading);
 		add('p', text);
 		again = add('button', 'Try again', 'type', 'button');
-		if (osfContact) add('a', empty ? 'Email us instead' : 'Send by email', 'href', 'mailto:');
 		if (!empty) add('button', 'Copy message', 'type', 'button');
 		add('div', '', 'role', 'status');
 		panel.onclick = (event) => {
-			const { href, type } = event.target;
-			if (event.target !== again) return href ? mail(event) : type ? copy() : 0;
+			if (event.target !== again) return event.target.type ? copy() : 0;
 			tries = 0;
 			if (tried) return button.click();
 			asked = 1;
@@ -1075,8 +1067,9 @@ Its saved value is kept.
 
 **The notice** (`<p data-osf-notice>`) says who uses the visitor's details, and that openSendForm
 normally deletes its copy after delivery. It is plain HTML, so it can be read without JavaScript.
-*Website owner* on the form's page puts a name in it instead of "We", and *Privacy policy address*
-(a full https address) adds a link. That link opens in a new tab, so that nobody loses what they typed.
+*Website owner* on the form's page puts a name in it instead of "We", and *Privacy policy* adds a
+link: a path such as `/privacy`, which works on every website address of the form, or a full https
+address elsewhere. That link opens in a new tab, so that nobody loses what they typed.
 
 **The consent tick box** is off by default. Most contact forms do not need it: use it only if you rely
 on consent, for example for sensitive details. *Ask for consent with a tick box* adds a required,
@@ -1085,11 +1078,11 @@ unticked box named `consent`, with a text that you can change. The email then sa
 stop working. So a missing line in the email means that no consent was given there.
 
 **When to copy it again.** An upgrade never forces you to. These settings are part of the code:
-*Contact email*, *Website owner*, *Privacy policy address*, the consent tick box and its text, *Allow
-submissions without JavaScript*, and turning Turnstile on or off. They are marked on the form's page. The page remembers the code that you last copied,
-says when your website needs new code, and offers the changed lines separately, so that you can keep
-your own fields. A copy counts when a button is used or when all of the code is selected and copied by hand.
-*My website is up to date* is for websites that have the new code already.
+*Website owner*, *Privacy policy*, the consent tick box and its text, *Allow submissions without
+JavaScript*, and turning Turnstile on or off. The bar on the form's page says so before you save, and
+asks for the new code until you press *Mark as done*. *What changed* shows the old and new lines, so that
+you can keep your own fields. The first copy of a form, with a button or by hand, records what the
+website has; after that, *Mark as done* does.
 
 **Connecting.** Nothing is requested from openSendForm or Cloudflare until someone clicks in the form,
 moves into a field or presses Send; opening a link in the form does not count. Then the starter loads
@@ -1119,10 +1112,6 @@ a line by the button, which stays until the next send or the next failure:
 | The message left and no answer came back | Connected again. We could not confirm your last message. Press Send to send it again. |
 | Any other failure | This form is working again. |
 
-If the form has a **Contact email**, the panels have a
-button that opens an email with the message in it. That address is visible in your website's code, so
-it may attract spam.
-
 `"Message sent"` is only ever shown when openSendForm confirmed it. The server silently drops
 submissions faster than `MIN_SUBMIT_SECONDS` (3 by default), so the script waits until the token is
 at least 4 seconds old, or one second more than that setting if this is longer. While sending there is a spinner; then
@@ -1135,7 +1124,6 @@ input, and an expired token is replaced invisibly.
 | --- | --- |
 | `data-osf-key`, `data-osf-url` | the form and the installation; filled in for you |
 | `data-osf-embed` | the format of the embed code, now `2`; filled in for you |
-| `data-osf-contact` | the public contact email for the panels; leave it out for no email buttons |
 | `data-osf-turnstile` | the form uses Turnstile, so the starter keeps a place free for the widget; filled in for you |
 | `data-osf-load` | `focus`, as in the generated code: no request at all until someone uses the form. `near`, or no attribute: connect when the form is near the screen |
 | `data-osf-theme` | `light`, `dark` or `system` (default) for the Turnstile widget. Read when the form connects |
@@ -1205,8 +1193,8 @@ It respects `prefers-reduced-motion` and the success dialog is focus-trapped
 Each connection fault also gives one browser console warning, with the page's origin.
 
 There is a manual test checklist at `/embed/manual.html` (dev only). The browser tests are
-`tests/browser/embed-resilience.mjs` and, for the notices in the admin panel,
-`tests/browser/embed-admin.mjs`; how to run them is at the top of each file.
+`tests/browser/embed-resilience.mjs` and, for the form's page in the admin panel,
+`tests/browser/form-page.mjs`; how to run them is at the top of each file.
 
 ## Public API (v1)
 
@@ -1298,12 +1286,12 @@ above is unchanged for API and `fetch` callers.
 stdout, and the openSendForm jobs used to print a summary on every run - so an
 hourly schedule meant hourly mail. The fix is the `--quiet` flag on both cron
 commands (`monitor:run --quiet` and `mail:retry --quiet`); the installer's
-*Scheduled tasks* step and the admin *Email* tab now emit them with it already
+*Scheduled tasks* step and the *Email settings* page now emit them with it already
 added. Quiet runs print nothing when there is nothing to report, so you only
 get an email when something changed: the canary started failing or recovered, a
 form's delivery state changed, or the retry sweep actually re-sent something. A
 problem that lasts is reported once, not on every run (from version 0.4.1). If you
-set up cron before this change, re-copy the commands from the *Email* tab.
+set up cron before this change, re-copy the commands from *System > Email settings*.
 
 **"The service address ... rejected the check message"?** Your From address is not
 a mailbox that accepts mail. Create it as described under *The service mailbox*.

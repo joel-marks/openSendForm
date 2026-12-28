@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use PHPUnit\Framework\TestCase;
 
 final class FormRepositoryTest extends TestCase
@@ -20,46 +21,13 @@ final class FormRepositoryTest extends TestCase
         return new FormRepository($db);
     }
 
-    public function testContactEmailIsOptionalTrimmedAndCleared(): void
-    {
-        $repo = $this->repo();
-        $id = $repo->createForm('A', 'a@example.com', ['https://example.com'])['id'];
-        self::assertNull($repo->findById($id)['contact_email']);
-
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], 3, true, false, ' hi@example.com ', false);
-        self::assertSame('hi@example.com', $repo->findById($id)['contact_email']);
-
-        $repo->updateForm($id, 'A', 'a@example.com', ['https://example.com'], 3, true, false, '', false);
-        self::assertNull($repo->findById($id)['contact_email']);
-    }
-
-    /** A default would let a caller that forgets it erase a saved address. */
-    public function testUpdateFormCannotBeCalledWithoutTheContactEmailOrConfetti(): void
+    /** A default would let a caller that forgets it switch a setting off. */
+    public function testUpdateFormCannotBeCalledWithoutConfetti(): void
     {
         $parameters = (new \ReflectionMethod(FormRepository::class, 'updateForm'))->getParameters();
-        $names = array_map(static fn (\ReflectionParameter $p): string => $p->getName(), $parameters);
 
-        self::assertSame(['contactEmail', 'confetti'], array_slice($names, -2));
+        self::assertSame('confetti', end($parameters)->getName());
         self::assertFalse(end($parameters)->isOptional());
-    }
-
-    /** @dataProvider unusableContacts */
-    public function testUnusableContactEmailsAreRefused(string $contact): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid contact email');
-        $this->repo()->createForm('A', 'a@example.com', ['https://example.com'], 3, true, false, $contact);
-    }
-
-    /** @return array<string, array{string}> */
-    public static function unusableContacts(): array
-    {
-        return [
-            'no address'       => ['hello'],
-            'two addresses'    => ['a@example.com, b@example.com'],
-            'adds link fields' => ['a?bcc=b@example.com'],
-            'markup'           => ['"<b>"@example.com'],
-        ];
     }
 
     public function testCreateFormReturnsHydratedFormWithGeneratedKey(): void
@@ -189,6 +157,27 @@ final class FormRepositoryTest extends TestCase
         $repo->setTurnstile($form['id'], null, '0xSECRET');
     }
 
+    /** @dataProvider halfPairs */
+    public function testTurnstileCannotBeOnWithoutBothKeysButMayBeOffWithThem(?string $sitekey, ?string $secret): void
+    {
+        $repo = $this->repo();
+        $id = $repo->createForm('Contact', 'owner@example.com', ['https://example.com'])['id'];
+        $repo->setTurnstile($id, $sitekey, $secret, false);
+        $form = $repo->findById($id);
+        self::assertSame([0, $sitekey, $secret], [$form['turnstile_enabled'], $form['turnstile_sitekey'], $form['turnstile_secret']]);
+        self::assertFalse(TurnstileKeys::on($form));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Turnstile needs both a site key and a secret key.');
+        $repo->setTurnstile($id, $sitekey, $secret, true);
+    }
+
+    /** @return array<string, array{?string, ?string}> */
+    public static function halfPairs(): array
+    {
+        return ['no keys' => [null, null], 'site key' => ['site', null], 'secret' => [null, 'secret']];
+    }
+
     public function testSetTurnstileReturnsFalseForMissingForm(): void
     {
         self::assertFalse($this->repo()->setTurnstile(999, '0xSITE', '0xSECRET'));
@@ -254,10 +243,53 @@ final class FormRepositoryTest extends TestCase
         $this->repo()->createForm('Contact', 'owner@example.com', ['https://example.com/contact']);
     }
 
-    public function testRejectsOriginWithoutScheme(): void
+    /** @dataProvider originsWithoutAScheme */
+    public function testAnOriginWithoutASchemeGetsHttpOnThisComputerAndHttpsElsewhere(string $typed, string $saved): void
+    {
+        self::assertSame([$saved], $this->repo()->normaliseOrigins([$typed]));
+    }
+
+    /** @return array<int, array{string, string}> */
+    public static function originsWithoutAScheme(): array
+    {
+        return [
+            [' Example.com/ ', 'https://example.com'],
+            ['www.example.com:8443', 'https://www.example.com:8443'],
+            ['example.com:443', 'https://example.com'],
+            ['localhost', 'http://localhost'],
+            ['LocalHost:5173/', 'http://localhost:5173'],
+            ['localhost:80', 'http://localhost'],
+            ['127.0.0.1:8000', 'http://127.0.0.1:8000'],
+            ['[::1]:3000', 'http://[::1]:3000'],
+            ['shop.localhost:4321', 'http://shop.localhost:4321'],
+            ['a.b.localhost', 'http://a.b.localhost'],
+            // Only names that really are this computer.
+            ['localhost.example.com', 'https://localhost.example.com'],
+            ['mylocalhost', 'https://mylocalhost'],
+            ['127.0.0.10', 'https://127.0.0.10'],
+            ['192.168.1.5:3000', 'https://192.168.1.5:3000'],
+            // A typed scheme always stays.
+            ['https://localhost:5173', 'https://localhost:5173'],
+            ['http://example.com', 'http://example.com'],
+        ];
+    }
+
+    /** @dataProvider unusableOrigins */
+    public function testRejectsWhatIsNoWebsiteAddress(string $origin): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->repo()->createForm('Contact', 'owner@example.com', ['example.com']);
+        $this->repo()->normaliseOrigins([$origin]);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function unusableOrigins(): array
+    {
+        return array_map(static fn (string $origin): array => [$origin], [
+            'two slashes' => '//example.com', 'page' => 'example.com/contact', 'query' => 'example.com?a=1',
+            'email' => 'me@example.com', 'javascript' => 'javascript:alert(1)', 'mailto' => 'mailto:me@example.com',
+            'other scheme' => 'ftp://example.com', 'one slash' => 'http:/example.com', 'words' => 'my website',
+            'quote' => 'example.com"x', 'backslash' => 'example.com\\x', 'two on a line' => 'example.com, example.org',
+        ]);
     }
 
     public function testRejectsOriginWithNonHttpScheme(): void

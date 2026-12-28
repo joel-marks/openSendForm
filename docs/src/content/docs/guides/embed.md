@@ -86,8 +86,8 @@ Every form says what happens to the visitor's details:
 Fill it in on the form's page, under **Forms**:
 
 1. **Website owner (optional):** the name that visitors know. Without it, the notice starts with "We".
-2. **Privacy policy address (optional):** the full address, starting with `https://`. Without it there is no link. We recommend that you add it.
-3. Press **Save changes**, and copy the embed code again.
+2. **Privacy policy (recommended):** the page on your website, such as `/privacy` or `/legal/privacy`. The code then has only that path, so the same code works on every website address of the form. If the policy is on another website, enter its full address, starting with `https://`. Without it there is no link.
+3. Press **Save** in the bar at the top. If the form is on your website already, [the bar says what to do next](#when-you-need-new-code).
 
 The notice is plain HTML with the attribute `data-osf-notice`, so your own CSS applies to it. For example:
 
@@ -128,14 +128,13 @@ The setting is not available while the form uses Turnstile, because Turnstile ne
 
 ## Attributes
 
-These are on the `<form>` tag. The first six are filled in for you.
+These are on the `<form>` tag. The first five are filled in for you.
 
 | Attribute | What it does |
 | --- | --- |
 | `data-osf-key` | Says which form it is |
 | `data-osf-url` | The address of your openSendForm installation |
 | `data-osf-embed` | The format of the embed code |
-| `data-osf-contact` | The **Contact email** of the form, if you have set one |
 | `data-osf-turnstile` | The form uses Turnstile, so the script keeps a place free for it |
 | `data-osf-load="focus"` | Loads nothing until somebody uses the form. You may change it to `near`, see [below](#when-the-form-connects) |
 
@@ -254,34 +253,35 @@ If the connection fails, the visitor stays on your website and keeps the text:
 | "Your message has not been sent" | The visitor pressed the button, but the message did not leave |
 | "We could not confirm that your message was sent" | The message left, but no answer came back. It may have arrived |
 
-There is a **Try again** button, and the form also tries again by itself. When it gets through, a line says that it is connected again. It never sends a message again unless the visitor asks for it.
-
-If you set a **Contact email** for the form, visitors also get a button to write to you by email. That address is visible in your website's code, so it may attract spam.
+There is a **Try again** button, and a **Copy message** button once something is typed. The form also tries again by itself. When it gets through, a line says that it is connected again. It never sends a message again unless the visitor asks for it.
 
 ## When you need new code
 
-An upgrade of openSendForm does not force you to change your website. Only the settings marked **changes embed code** do:
+An upgrade of openSendForm does not force you to change your website. Only these settings do:
 
 - **Website owner**
-- **Privacy policy address**
+- **Privacy policy**
 - **Ask for consent with a tick box**, and its text
-- **Contact email**
 - **Allow submissions without JavaScript**, see [above](#visitors-without-javascript)
 - turning **Cloudflare Turnstile** on or off
 
 When you replace the code, keep your own fields, classes, translations and the attributes that you added yourself.
 
-The form's page remembers the code you last copied, and tells you where you stand:
+The bar at the top of the form's page tells you where you stand:
 
-| Notice | What to do |
+| The bar says | What to do |
 | --- | --- |
-| "The embed code on your website is out of date." | Replace the parts that the notice shows. Your own fields can stay |
-| "Newer embed code is available. Your current code keeps working." | Nothing, unless you want the improvements or your website runs on WordPress. See [WordPress](#wordpress) |
-| "Embed code was improved in version 0.6.0." | Copy the code again. Older code cannot protect visitors when the connection fails |
+| "Unsaved changes." | Press **Save** or **Discard**. The bar also says so if your website will need new code after saving |
+| "Your website needs the new code." | Update your website, then press **Mark as done** |
+| "Newer code is available. Your current code keeps working." | Nothing, unless you want the improvements or your website runs on WordPress. See [WordPress](#wordpress) |
 
-openSendForm cannot see your website. It only knows what you copied: with the **Copy** button, by hand if you selected all of the code, or with **Copy AI instructions**, which contains the same code. Without JavaScript in your browser it cannot notice that you copied something.
+To update your website:
 
-If your website already has the new code and the notice is still there, press **My website is up to date**.
+1. Press **Copy code** and replace all of the code on your website. If you changed the fields, press **What changed** instead. It shows the old and new lines, with a **Copy** button for each part. Your own fields can stay.
+2. Publish the page.
+3. Press **Mark as done**.
+
+openSendForm cannot see your website. It remembers the code that you copied first, and after that the code that you marked as done. That is why the bar stays until you press **Mark as done**, also after you copied the code. Without JavaScript in your browser it cannot notice the first copy.
 
 ## Test it
 

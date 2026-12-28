@@ -15,6 +15,7 @@ use OpenSendForm\Security\MonitorStamp;
 use OpenSendForm\Submission\DeliveryStates;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Turnstile\TurnstileFaults;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use Throwable;
 
 /**
@@ -174,6 +175,9 @@ final class MonitorService
         $turnstileChanges = 0;
         foreach ($active as $form) {
             $formId = (int) $form['id'];
+            if (!TurnstileKeys::on($form)) {
+                $this->turnstileFaults?->clear($formId); // Switched off, so nothing is wrong.
+            }
             if ($this->turnstileFaults?->changedSinceAlert($formId) !== true) {
                 continue;
             }

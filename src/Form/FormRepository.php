@@ -41,8 +41,8 @@ final class FormRepository
      *        caller; each is normalised and validated.
      * @return array<string, mixed> The created form (hydrated).
      *
-     * @throws InvalidArgumentException on a bad recipient or contact email, origin or
-     *         period, or when no origins are supplied.
+     * @throws InvalidArgumentException on a bad recipient, origin or period,
+     *         or when no origins are supplied.
      */
     public function createForm(
         string $name,
@@ -51,14 +51,12 @@ final class FormRepository
         int $keepDays = self::KEEP_DAYS_DEFAULT,
         bool $isActive = true,
         bool $allowNojs = false,
-        ?string $contactEmail = null,
         bool $confetti = false
     ): array {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
         self::checkKeepDays($keepDays);
-        $contactEmail = $this->normaliseContact($contactEmail);
 
         $key = FormKey::generate();
         $now = self::now();
@@ -66,10 +64,10 @@ final class FormRepository
         $this->db->execute(
             'INSERT INTO forms
                 (form_key, name, recipient_email, allowed_origins,
-                 retention_days, is_active, allow_nojs, contact_email, confetti, created_at, updated_at)
+                 retention_days, is_active, allow_nojs, confetti, created_at, updated_at)
              VALUES
                 (:form_key, :name, :recipient_email, :allowed_origins,
-                 :retention_days, :is_active, :allow_nojs, :contact_email, :confetti, :created_at, :updated_at)',
+                 :retention_days, :is_active, :allow_nojs, :confetti, :created_at, :updated_at)',
             [
                 'form_key'        => $key,
                 'name'            => $name,
@@ -78,7 +76,6 @@ final class FormRepository
                 'retention_days'  => $keepDays,
                 'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
-                'contact_email'   => $contactEmail,
                 'confetti'        => $confetti ? 1 : 0,
                 'created_at'      => $now,
                 'updated_at'      => $now,
@@ -97,16 +94,16 @@ final class FormRepository
     }
 
     /**
-     * Update a form's editable fields (everything but its key and Turnstile
-     * pair, which has its own both-or-neither setter). Reuses the same
+     * Update a form's editable fields. Its key never changes; whether it is active,
+     * Turnstile and the privacy texts have their own setters. Reuses the same
      * normalisation/validation as createForm so controllers never duplicate it.
      * A changed period also moves the expiry of messages that still wait.
      *
      * @param array<int, string> $allowedOrigins
      * @return bool True if a row was updated.
      *
-     * @throws InvalidArgumentException on a bad recipient or contact email, origin or
-     *         period, or when no origins are supplied.
+     * @throws InvalidArgumentException on a bad recipient, origin or period,
+     *         or when no origins are supplied.
      */
     public function updateForm(
         int $id,
@@ -114,16 +111,13 @@ final class FormRepository
         string $recipientEmail,
         array $allowedOrigins,
         int $keepDays,
-        bool $isActive,
         bool $allowNojs,
-        ?string $contactEmail,
         bool $confetti
     ): bool {
         $name = $this->normaliseName($name);
         $recipientEmail = $this->normaliseRecipient($recipientEmail);
         $origins = $this->normaliseOrigins($allowedOrigins);
         self::checkKeepDays($keepDays);
-        $contactEmail = $this->normaliseContact($contactEmail);
 
         $before = $this->findById($id);
         $statement = $this->db->execute(
@@ -132,9 +126,7 @@ final class FormRepository
                     recipient_email = :recipient_email,
                     allowed_origins = :allowed_origins,
                     retention_days = :retention_days,
-                    is_active = :is_active,
                     allow_nojs = :allow_nojs,
-                    contact_email = :contact_email,
                     confetti = :confetti,
                     updated_at = :now
               WHERE id = :id',
@@ -143,9 +135,7 @@ final class FormRepository
                 'recipient_email' => $recipientEmail,
                 'allowed_origins' => json_encode($origins, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
                 'retention_days'  => $keepDays,
-                'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
-                'contact_email'   => $contactEmail,
                 'confetti'        => $confetti ? 1 : 0,
                 'now'             => self::now(),
                 'id'              => $id,
@@ -291,45 +281,42 @@ final class FormRepository
     }
 
     /**
-     * Enable or disable per-form Cloudflare Turnstile.
+     * Save the Turnstile keys and the switch. Whether Turnstile is on is then
+     * decided by Turnstile\TurnstileKeys::on().
      *
-     * Both-or-neither: pass a sitekey AND a secret to enable, or null for
-     * both (equivalently `--disable`) to clear them. Empty strings are
-     * treated as null. Supplying exactly one is rejected — a half-configured
-     * form would either never verify or expose a widget with no backing
-     * secret.
+     * It cannot be on without both keys: such a form would either never verify or
+     * show a widget with no secret behind it. Switched off, the keys may stay, one
+     * of them or both. Empty strings are treated as null.
+     *
+     * @param bool|null $on Null means on when there is a key.
      *
      * @return bool True if a row was updated.
      *
-     * @throws InvalidArgumentException if exactly one of sitekey/secret is set.
+     * @throws InvalidArgumentException if it is on without both keys.
      */
-    public function setTurnstile(int $id, ?string $sitekey, ?string $secret): bool
+    public function setTurnstile(int $id, ?string $sitekey, ?string $secret, ?bool $on = null): bool
     {
-        $sitekey = $sitekey === null ? null : trim($sitekey);
-        $secret = $secret === null ? null : trim($secret);
+        $sitekey = trim((string) $sitekey);
+        $secret = trim((string) $secret);
+        $on ??= $sitekey !== '' || $secret !== '';
 
-        if ($sitekey === '') {
-            $sitekey = null;
-        }
-        if ($secret === '') {
-            $secret = null;
-        }
-
-        if (($sitekey === null) !== ($secret === null)) {
+        if ($on && ($sitekey === '' || $secret === '')) {
             throw new InvalidArgumentException(
-                'Turnstile requires both a sitekey and a secret, or neither.'
+                'Turnstile needs both a site key and a secret key. Enter both, or turn it off.'
             );
         }
 
         $statement = $this->db->execute(
             'UPDATE forms
-                SET turnstile_sitekey = :sitekey,
+                SET turnstile_enabled = :on,
+                    turnstile_sitekey = :sitekey,
                     turnstile_secret = :secret,
                     updated_at = :now
               WHERE id = :id',
             [
-                'sitekey' => $sitekey,
-                'secret'  => $secret,
+                'on'      => $on ? 1 : 0,
+                'sitekey' => $sitekey === '' ? null : $sitekey,
+                'secret'  => $secret === '' ? null : $secret,
                 'now'     => self::now(),
                 'id'      => $id,
             ]
@@ -367,7 +354,7 @@ final class FormRepository
     }
 
     /**
-     * Remember the embed code that the admin copied (see Embed\EmbedStatus).
+     * Remember the embed code that is on the website (see Embed\EmbedStatus).
      *
      * @param array<string, mixed> $record
      */
@@ -377,12 +364,6 @@ final class FormRepository
             'UPDATE forms SET embed_copied = :record, embed_notice = 0 WHERE id = :id',
             ['record' => json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), 'id' => $id]
         );
-    }
-
-    /** Stop recommending the new embed code for a form from before 0.6.0. */
-    public function dismissEmbedNotice(int $id): void
-    {
-        $this->db->execute('UPDATE forms SET embed_notice = 0 WHERE id = :id', ['id' => $id]);
     }
 
     /**
@@ -429,27 +410,6 @@ final class FormRepository
     }
 
     /**
-     * The public contact address, or null for none.
-     *
-     * It becomes a mailto link, so characters with a meaning in a link, and
-     * quoted names, are refused.
-     *
-     * @throws InvalidArgumentException if it is not a usable email address.
-     */
-    private function normaliseContact(?string $contactEmail): ?string
-    {
-        $contactEmail = trim((string) $contactEmail);
-        if ($contactEmail === '') {
-            return null;
-        }
-        if (filter_var($contactEmail, FILTER_VALIDATE_EMAIL) === false || strpbrk($contactEmail, '?&%#"\\/') !== false) {
-            throw new InvalidArgumentException("Invalid contact email: {$contactEmail}");
-        }
-
-        return $contactEmail;
-    }
-
-    /**
      * @throws InvalidArgumentException if the period is outside the allowed range.
      */
     private static function checkKeepDays(int $keepDays): void
@@ -467,8 +427,9 @@ final class FormRepository
      * Normalise and validate a list of origins.
      *
      * Each origin is reduced to scheme + host + optional port, with no
-     * path, query, fragment or trailing slash. Scheme and host are
-     * lower-cased, and the scheme's default port is dropped. Duplicates are removed while preserving order.
+     * path, query, fragment or trailing slash. Without a scheme it gets one (withScheme()).
+     * Scheme and host are lower-cased, and the scheme's default port is dropped.
+     * Duplicates are removed while preserving order.
      *
      * @param array<int, string> $origins
      * @return array<int, string>
@@ -493,6 +454,21 @@ final class FormRepository
     }
 
     /**
+     * A website address with its scheme. A typed scheme stays. Without one, this
+     * computer gets http://, as development servers use that, and everything else
+     * https://. admin.js has the same rule (withScheme): keep them equal.
+     */
+    public static function withScheme(string $address): string
+    {
+        if (str_contains($address, '://') || str_starts_with($address, '//')) {
+            return $address;
+        }
+        $local = '~^(?:localhost|127\.0\.0\.1|\[::1\]|[^/?#@:\s]+\.localhost)(?=[:/?#]|$)~i';
+
+        return (preg_match($local, $address) === 1 ? 'http://' : 'https://') . $address;
+    }
+
+    /**
      * Normalise a single origin string.
      *
      * @throws InvalidArgumentException if it is not a valid origin.
@@ -504,9 +480,14 @@ final class FormRepository
             throw new InvalidArgumentException('A website address must not be empty.');
         }
 
-        $parts = parse_url($origin);
-        if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
-            throw new InvalidArgumentException("This is not a full website address, such as https://example.com: {$origin}");
+        $full = self::withScheme($origin);
+        $parts = parse_url($full);
+        if (
+            $parts === false
+            || !isset($parts['scheme'], $parts['host'])
+            || preg_match('/[\s\x00-\x1F\x7F"\'<>\\\\]/', $full) === 1
+        ) {
+            throw new InvalidArgumentException("This is not a website address, such as example.com: {$origin}");
         }
 
         $scheme = strtolower($parts['scheme']);
@@ -564,9 +545,7 @@ final class FormRepository
             'retention_days'  => (int) $row['retention_days'],
             'is_active'       => (int) $row['is_active'],
             'allow_nojs'      => (int) $row['allow_nojs'],
-            // Absent for a moment during an upgrade, before migration 013.
-            'contact_email'   => isset($row['contact_email']) ? (string) $row['contact_email'] : null,
-            // The same goes for these three and migration 014.
+            // Absent for a moment during an upgrade, before migration 014.
             'confetti'        => (int) ($row['confetti'] ?? 0),
             'embed_copied'    => is_array($copied) ? $copied : null,
             'embed_notice'    => (int) ($row['embed_notice'] ?? 0),
@@ -582,6 +561,8 @@ final class FormRepository
                 ? (string) $row['turnstile_sitekey'] : null,
             'turnstile_secret'  => isset($row['turnstile_secret']) && $row['turnstile_secret'] !== null
                 ? (string) $row['turnstile_secret'] : null,
+            // Null, or absent before migration 018: having both keys decides.
+            'turnstile_enabled' => (int) ($row['turnstile_enabled'] ?? 1),
             'created_at'      => (string) $row['created_at'],
             'updated_at'      => (string) $row['updated_at'],
         ];

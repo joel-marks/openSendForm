@@ -237,7 +237,7 @@ final class InstallController
             return self::redirect($response, '/install/scheduled');
         }
 
-        // Validate the SMTP details (same rules as the admin Email page).
+        // Validate the SMTP details (same rules as the Email settings page).
         $host = trim((string) ($data['smtp_host'] ?? ''));
         $port = trim((string) ($data['smtp_port'] ?? ''));
         $encryption = MailSettingsForm::normaliseEncryption((string) ($data['smtp_encryption'] ?? ''));

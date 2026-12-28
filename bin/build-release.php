@@ -154,12 +154,12 @@ function osf_build_install_txt(string $version): string
 
     THE ADMIN PANEL
     ---------------
-    Tabs: Dashboard, Forms, Submissions, Email, Admins, Status. Two of them have a
-    menu on the left:
-        Email:  Settings (/admin/email/settings), Deliverability
-        Status: Environment, Security, Mail, Database, Updates,
-                Upgrade (/admin/status/upgrade), Monitoring, Scheduled tasks
-    Addresses from before 0.5.0 redirect to the new ones.
+    Tabs: Dashboard, Forms, Submissions, Admins, System. System has a menu on the
+    left:
+        Health:  Environment, Database, Security, Monitoring, Scheduled tasks
+        Email:   Email settings (/admin/email/settings), Deliverability
+        Version: Updates, Upgrade (/admin/status/upgrade)
+    Before 0.11.0, these pages were in two tabs, Status and Email.
 
     NOTIFICATION EMAIL
     ------------------
@@ -173,7 +173,7 @@ function osf_build_install_txt(string $version): string
     The hourly self-check sends a small message to your From address, so that
     address must be a real mailbox that accepts mail. openSendForm checks this
     when you save the email settings, and when you press "Check" under
-    Email -> Settings.
+    System -> Email settings.
 
     To keep the mailbox empty, in cPanel:
     1. Email Accounts: create the address if it does not exist.
@@ -212,8 +212,8 @@ function osf_build_install_txt(string $version): string
 
     UPGRADE (from version 0.4.0 or newer)
     -------------------------------------
-    1. Sign in to the admin panel and open Status -> Upgrade (it is also in the
-       menu under your name). Fix anything marked "Action needed". The release zip
+    1. Sign in to the admin panel and open System -> Upgrade (it is also in the
+       menu under your name; before 0.11.0 the tab is called Status). Fix anything marked "Action needed". The release zip
        is kept under 1.5 MB, so it fits hosts with PHP's usual 2 MB upload limit.
     2. Download the file with the page's download button. Do not unzip it.
     3. Choose the zip, enter your password

@@ -5,19 +5,22 @@ use function OpenSendForm\Admin\icon;
 use function OpenSendForm\Admin\updateDot;
 
 /**
- * The left sub-navigation of a section. Rendered by layout.php on every page
- * whose section is listed in SubNav.
+ * The left sub-navigation of the System tab. Rendered by layout.php on every page
+ * that is listed in SubNav.
  *
- * @var string      $section    A key of SubNav::SECTIONS.
- * @var string      $activeSub  The slug of the page being shown.
+ * @var string      $activeNav  The page being shown, such as "status/upgrade".
  * @var string|null $updateTone Set when an update is known.
  */
-$sub = SubNav::SECTIONS[$section];
 ?>
-<nav class="osf-subnav" aria-label="<?= h($sub['label']) ?>">
-    <ul class="osf-subnav-list">
-        <?php foreach ($sub['pages'] as $slug => $page): ?>
-            <li><a class="osf-subnav-link" href="<?= h(SubNav::url($section, $slug)) ?>"<?= $slug === $activeSub ? ' aria-current="page"' : '' ?>><?= icon($page['icon']) ?> <?= h($page['label']) ?><?= $section === 'status' && $slug === 'upgrade' ? updateDot($updateTone ?? null) : '' ?></a></li>
-        <?php endforeach; ?>
-    </ul>
+<nav class="osf-subnav" aria-label="<?= h(SubNav::LABEL) ?>">
+    <?php foreach (SubNav::GROUPS as $group => $pages): ?>
+        <div class="osf-subnav-group">
+            <p class="osf-subnav-heading" id="subnav-<?= h(strtolower($group)) ?>"><?= h($group) ?></p>
+            <ul class="osf-subnav-list" aria-labelledby="subnav-<?= h(strtolower($group)) ?>">
+                <?php foreach ($pages as $page => $item): ?>
+                    <li><a class="osf-subnav-link" href="<?= h(SubNav::url($page)) ?>"<?= $page === $activeNav ? ' aria-current="page"' : '' ?>><?= icon($item['icon']) ?> <?= h($item['label']) ?><?= $page === 'status/upgrade' ? updateDot($updateTone ?? null) : '' ?></a></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    <?php endforeach; ?>
 </nav>

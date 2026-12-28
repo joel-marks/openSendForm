@@ -72,7 +72,7 @@ A keyed hash is a code made with a secret of your server. The address cannot be 
 | Sign-in session, with one cookie in the administrator's browser | To stay signed in while working | `var/sessions/`. In 0.8.0 and older: PHP's session folder on your web host | It stops working after 2 hours without use, and after 12 hours in any case. The file is deleted at the next clean-up |
 | Remembered devices, only if an administrator ticks **Keep me signed in on this device**: a short name such as "Firefox on macOS", when it was added and last used, when it ends, and a hash of the key in another cookie in the administrator's browser | To sign in on that device without a password or code | Database | 30 days after the sign-in, or sooner when it is removed under **Account**, at log out, or when the administrator's password, email address or two-factor sign-in changes |
 | Light or dark theme | To remember the choice | The administrator's browser | When the browser's data is cleared |
-| Form settings: name, recipient address, contact address, website owner, privacy policy address, text of the consent tick box, allowed websites, Turnstile keys, the state of the last delivery | To run the form | Database | When you delete the form |
+| Form settings: name, recipient address, website owner, privacy policy address, text of the consent tick box, allowed websites, Turnstile keys, the state of the last delivery | To run the form | Database | When you delete the form |
 | Test messages of the hourly check. They contain the recipient address of one form, and go to the From address | To find faults before your visitors do | Database | The text once it is sent or has failed, the record after 2 days |
 | Results of the hourly check: form, time, and what went wrong | To send each alert only once | Database | Not deleted automatically. They contain nothing about visitors |
 | Settings: mail server, mail password, From address, alert address | To send email | `var/config.php` | When you change them |
@@ -104,7 +104,7 @@ Every form has a short notice above the button. It is plain HTML in your page, s
 > Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. Privacy policy
 
 - The name is what you enter as **Website owner**. Without it, the notice starts with "We".
-- "Privacy policy" is a link to the **Privacy policy address**. Without an address there is no link. We recommend that you add one.
+- "Privacy policy" is a link to the page that you enter as **Privacy policy**. Without one there is no link. We recommend that you add one.
 - It says "normally", because a message that cannot be delivered is kept while openSendForm tries again.
 - You may change its look and translate it. Do not remove it, and do not let it promise more than it does now.
 
@@ -120,7 +120,7 @@ Embed code from before version 0.10.0 has no notice. Copy the code again to get 
 
 1. In the admin panel, open **Forms** and press **Edit** beside the form.
 2. Tick **Ask for consent with a tick box**. You can change the text in **Text beside the tick box (optional)**.
-3. Press **Save changes**, and copy the embed code to your website again.
+3. Press **Save** in the bar at the top, and copy the embed code to your website again.
 
 The box is not ticked in advance, and the browser does not send the form without it. The email then has the line "Consent: yes".
 
@@ -159,10 +159,10 @@ Turnstile is optional and off by default. Without it, no visitor data goes to Cl
 To turn it off for a form:
 
 1. In the admin panel, open **Forms** and press **Edit** beside the form.
-2. Under **Cloudflare Turnstile (optional)**, clear **Site key**.
-3. Press **Save changes**.
+2. Turn off **Cloudflare Turnstile**. To delete its keys too, clear **Site key** first.
+3. Press **Save** in the bar at the top.
 
-Turning Turnstile on or off changes the embed code. The form's page says so and shows what to replace. Until you do, the form keeps working.
+Turning Turnstile on or off changes the embed code. The bar at the top of the form's page says so and shows what to replace. Until you do, the form keeps working.
 
 The other spam protection stays on: the hidden trap field, signed tokens, the list of allowed websites, and the limits on sending.
 
@@ -186,7 +186,7 @@ The other spam protection stays on: the hidden trap field, signed tokens, the li
 **What depends on your web host and on you:**
 
 - **HTTPS** for your website and for openSendForm. Without it, messages can be read on the way.
-- **Encryption to your mail server.** Choose it under **Email > Settings**. Between later mail servers, it depends on them.
+- **Encryption to your mail server.** Choose it under **System > Email settings**. Between later mail servers, it depends on them.
 - Who can get into the hosting account, and how strong its password is.
 - Updates of PHP and the server, and of openSendForm itself.
 - The server's logs and the host's own backups.
@@ -225,7 +225,7 @@ To delete the account of an administrator, open **Admins** as another administra
 
 ## Checklist for the controller
 
-- **The notice.** Enter the website owner and the privacy policy address for each form, and check that [the notice](#the-notice-in-the-form) is true for you.
+- **The notice.** Enter the website owner and the privacy policy for each form, and check that [the notice](#the-notice-in-the-form) is true for you.
 - **Lawful basis.** Decide on what basis you use the messages, and write it down before you start. See the ICO's [guide to lawful basis](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/lawful-basis/a-guide-to-lawful-basis/).
 - **Only what you need.** Ask only for fields that you use.
 - **Privacy policy.** Say what happens to a message, and link to the policy near the form. The ICO lists [what to include](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/). There is [text to copy](#text-to-copy) below.

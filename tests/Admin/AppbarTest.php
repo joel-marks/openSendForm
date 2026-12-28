@@ -78,7 +78,7 @@ final class AppbarTest extends TestCase
             '/admin'                              => 'Dashboard',
             '/admin/forms'                        => 'Forms',
             '/admin/forms/new'                    => 'New form',
-            '/admin/forms/' . $form['id'] . '/edit' => 'Edit form',
+            '/admin/forms/' . $form['id'] . '/edit' => 'Contact',
             '/admin/submissions'                  => 'Submissions',
             '/admin/email/settings'               => 'Email settings',
             '/admin/email/deliverability'         => 'Deliverability',

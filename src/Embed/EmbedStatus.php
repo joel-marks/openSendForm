@@ -8,11 +8,12 @@ namespace OpenSendForm\Embed;
  * Whether the embed code on the website is still the current one.
  *
  * openSendForm cannot see the website. It compares the current code with the code
- * that the admin last copied, of which it keeps a fingerprint, the settings
- * behind it and the installation's address at the time (forms.embed_copied).
+ * that the admin first copied, or last marked as done, of which it keeps a
+ * fingerprint, the settings behind it and the installation's address at the time
+ * (forms.embed_copied). That is also enough to show the old lines.
  *
  * The admin panel may be opened at more than one address. The comparison uses the
- * address in the copied code, so another address is never a change; it is
+ * address in the recorded code, so another address is never a change; it is
  * reported separately, in $copiedUrl.
  */
 final class EmbedStatus
@@ -23,21 +24,21 @@ final class EmbedStatus
     public const CHANGED = 'changed';
     /** Same settings, but an upgrade brought newer code. The old code keeps working. */
     public const NEWER = 'newer';
-    /** A form from before 0.6.0, and nobody has copied the code since. */
+    /** A form from before 0.6.0, and nobody has marked the code as done since. */
     public const LEGACY = 'legacy';
 
     /**
      * @param string $notice      One of the constants.
-     * @param string $fingerprint Of the code that $parts and the comparison are about.
-     * @param array<int, array{name: string, why: string, code: string}> $parts What to replace.
-     * @param array<int, string> $removed   Lines to take out.
-     * @param string             $copiedUrl The address in the copied code, if it is not the current one.
+     * @param string $fingerprint Of the current code, for the address that the website uses.
+     * @param array<int, array{name: string, old: ?string, new: ?string, script: bool}> $changes
+     *        Between the recorded code and the current one, in the order of the code. Without
+     *        old it is a new line; without new, one to remove. Empty when nothing is recorded.
+     * @param string $copiedUrl   The address in the recorded code, if it is not the current one.
      */
     private function __construct(
         public readonly string $notice,
         public readonly string $fingerprint = '',
-        public readonly array $parts = [],
-        public readonly array $removed = [],
+        public readonly array $changes = [],
         public readonly string $copiedUrl = ''
     ) {
     }
@@ -53,83 +54,95 @@ final class EmbedStatus
         }
         $copied = self::copied($form);
         if ($copied === null) {
-            return new self($form['embed_notice'] === 1 ? self::LEGACY : self::NONE);
+            $notice = $form['embed_notice'] === 1 ? self::LEGACY : self::NONE;
+
+            return new self($notice, self::fingerprint($form, $baseUrl));
         }
 
         $url = $copied['url'];
-        $copiedUrl = $url === $baseUrl ? '' : $url;
         $fingerprint = self::fingerprint($form, $url);
-        $settings = EmbedCode::settings($form);
-        if ($settings === self::copiedSettings($form)) {
-            $notice = $fingerprint === $copied['fingerprint'] ? self::NONE : self::NEWER;
+        $notice = match (true) {
+            EmbedCode::settings($form) !== self::copiedSettings($form) => self::CHANGED,
+            $fingerprint !== $copied['fingerprint']                    => self::NEWER,
+            default                                                    => self::NONE,
+        };
 
-            return new self($notice, $fingerprint, [], [], $copiedUrl);
-        }
-
-        $nojs = $settings['nojs'] !== $copied['nojs'];
-        $why = array_filter([
-            $settings['contact'] !== $copied['contact'] ? 'contact email' : '',
-            $nojs ? 'sending without JavaScript' : '',
-            $settings['turnstile'] !== $copied['turnstile'] ? 'Turnstile' : '',
-        ]);
-        $parts = $removed = [];
-        if ($why !== []) {
-            $parts[] = [
-                'name' => 'The opening form tag',
-                'why'  => implode(', ', $why),
-                'code' => EmbedCode::formTag($url, (string) $form['form_key'], $settings['contact'], $settings['nojs'], $settings['turnstile']),
-            ];
-        }
-        if ($settings['consent'] === '' && $copied['consent'] !== '') {
-            $removed[] = EmbedCode::consent($copied['consent']);
-        } elseif ($settings['consent'] !== $copied['consent']) {
-            $parts[] = [
-                'name' => 'The consent tick box, above the notice',
-                'why'  => $copied['consent'] === '' ? 'new' : 'its text',
-                'code' => EmbedCode::consent($settings['consent']),
-            ];
-        }
-        $why = array_filter([
-            $settings['owner'] !== $copied['owner'] ? 'website owner' : '',
-            $settings['privacy'] !== $copied['privacy'] ? 'privacy policy address' : '',
-        ]);
-        if ($why !== []) {
-            $parts[] = [
-                'name' => 'The notice about personal details, above the button',
-                'why'  => implode(', ', $why),
-                'code' => EmbedCode::notice($settings['owner'], $settings['privacy']),
-            ];
-        }
-        if ($nojs && $settings['nojs']) {
-            $removed[] = EmbedCode::NOTE;
-        } elseif ($nojs) {
-            $parts[] = [
-                'name' => 'A new line above the button',
-                'why'  => 'sending without JavaScript',
-                'code' => EmbedCode::NOTE,
-            ];
-        }
-        if ($nojs) {
-            $parts[] = [
-                'name' => 'The button',
-                'why'  => $settings['nojs'] ? 'without the word disabled' : 'with the word disabled',
-                'code' => EmbedCode::button($settings['nojs']),
-            ];
-        }
-        if ($copied['script'] !== self::hash(EmbedCode::script())) {
-            $parts[] = ['name' => 'The script', 'why' => 'improved in an upgrade', 'code' => EmbedCode::script()];
-        }
-
-        return new self(self::CHANGED, $fingerprint, $parts, $removed, $copiedUrl);
+        return new self(
+            $notice,
+            $fingerprint,
+            $notice === self::NONE ? [] : self::changes($copied, $form),
+            $url === $baseUrl ? '' : $url
+        );
     }
 
     /**
-     * What to remember when the code with this fingerprint was copied: the code
-     * for the current address, or for the address of the last copied code. Null
-     * if it is neither, because the settings changed in the meantime.
+     * @param array<string, mixed> $copied From copied().
+     * @param array<string, mixed> $form
+     *
+     * @return array<int, array{name: string, old: ?string, new: ?string, script: bool}>
+     */
+    private static function changes(array $copied, array $form): array
+    {
+        $now = EmbedCode::settings($form);
+        $consent = static fn (string $text): ?string => $text === '' ? null : EmbedCode::consent($text);
+        $script = EmbedCode::script();
+        $lines = [
+            [
+                'The opening form tag',
+                self::oldFormTag($copied, (string) $form['form_key']),
+                EmbedCode::formTag($copied['url'], (string) $form['form_key'], $now['nojs'], $now['turnstile']),
+            ],
+            ['The consent tick box, above the notice', $consent($copied['consent']), $consent($now['consent'])],
+            [
+                'The notice about personal details, above the button',
+                $copied['notice'] ? EmbedCode::notice($copied['owner'], $copied['privacy']) : null,
+                EmbedCode::notice($now['owner'], $now['privacy']),
+            ],
+            [
+                'The line for visitors without JavaScript, above the button',
+                $copied['nojs'] ? null : EmbedCode::NOTE,
+                $now['nojs'] ? null : EmbedCode::NOTE,
+            ],
+            ['The button', EmbedCode::button($copied['nojs']), EmbedCode::button($now['nojs'])],
+        ];
+
+        $changes = [];
+        foreach ($lines as [$name, $old, $new]) {
+            if ($old !== $new) {
+                $changes[] = ['name' => $name, 'old' => $old, 'new' => $new, 'script' => false];
+            }
+        }
+        if ($copied['script'] !== self::hash($script)) {
+            $changes[] = ['name' => 'The script', 'old' => null, 'new' => $script, 'script' => true];
+        }
+
+        return $changes;
+    }
+
+    /**
+     * The opening form tag as the version of that time made it. Up to 0.9 it had
+     * format 1, and up to 0.10 it could have the public contact email.
+     *
+     * @param array<string, mixed> $copied From copied().
+     */
+    private static function oldFormTag(array $copied, string $formKey): string
+    {
+        $tag = EmbedCode::formTag($copied['url'], $formKey, $copied['nojs'], $copied['format'] > 1 && $copied['turnstile']);
+        if ($copied['format'] === 1) {
+            $tag = str_replace(' data-osf-embed="2" data-osf-load="focus"', ' data-osf-embed="1"', $tag);
+        }
+
+        return $copied['contact'] === '' ? $tag : substr($tag, 0, -1) . "\n      data-osf-contact=\""
+            . htmlspecialchars($copied['contact'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
+    }
+
+    /**
+     * What to remember about the code with this fingerprint: the code for the
+     * current address, or for the address of the recorded code. Null if it is
+     * neither, because the settings changed in the meantime.
      *
      * @param array<string, mixed> $form
-     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string, script: string}|null
+     * @return array{fingerprint: string, url: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string, script: string}|null
      */
     public static function recordFor(array $form, string $baseUrl, string $fingerprint): ?array
     {
@@ -151,10 +164,10 @@ final class EmbedStatus
     }
 
     /**
-     * The settings behind the last copied code, or null if none is recorded.
+     * The settings behind the recorded code, or null if none is recorded.
      *
      * @param array<string, mixed> $form
-     * @return array{contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string}|null
+     * @return array{nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string}|null
      */
     public static function copiedSettings(array $form): ?array
     {
@@ -165,7 +178,8 @@ final class EmbedStatus
 
     /**
      * @param array<string, mixed> $form
-     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string, script: string}|null
+     * @return array{fingerprint: string, url: string, nojs: bool, turnstile: bool, owner: string, privacy: string,
+     *               consent: string, script: string, format: int, notice: bool, contact: string}|null
      */
     private static function copied(array $form): ?array
     {
@@ -177,7 +191,6 @@ final class EmbedStatus
         return [
             'fingerprint' => (string) ($record['fingerprint'] ?? ''),
             'url'         => $record['url'],
-            'contact'     => (string) ($record['contact'] ?? ''),
             'nojs'        => (bool) ($record['nojs'] ?? false),
             // Not recorded before format 2. That code works either way, so it is no change.
             'turnstile'   => (bool) ($record['turnstile'] ?? EmbedCode::settings($form)['turnstile']),
@@ -186,6 +199,10 @@ final class EmbedStatus
             'privacy'     => (string) ($record['privacy'] ?? ''),
             'consent'     => (string) ($record['consent'] ?? ''),
             'script'      => (string) ($record['script'] ?? ''),
+            // Only to show the old lines.
+            'format'      => isset($record['turnstile']) ? 2 : 1,
+            'notice'      => isset($record['owner']),
+            'contact'     => (string) ($record['contact'] ?? ''),
         ];
     }
 

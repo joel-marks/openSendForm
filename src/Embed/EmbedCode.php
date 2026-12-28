@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenSendForm\Embed;
 
 use OpenSendForm\Form\PrivacySettings;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use RuntimeException;
 
 /**
@@ -38,18 +39,16 @@ final class EmbedCode
      * The form settings that the embed code depends on, as they affect it.
      *
      * @param array<string, mixed> $form A hydrated form (see FormRepository).
-     * @return array{contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string}
+     * @return array{nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string}
      *         consent: the text of the tick box, empty for none.
      */
     public static function settings(array $form): array
     {
-        $turnstile = (string) ($form['turnstile_sitekey'] ?? '') !== ''
-            && (string) ($form['turnstile_secret'] ?? '') !== '';
+        $turnstile = TurnstileKeys::on($form);
 
         $privacy = PrivacySettings::ofForm($form);
 
         return [
-            'contact'   => (string) ($form['contact_email'] ?? ''),
             'nojs'      => (int) ($form['allow_nojs'] ?? 0) === 1 && !$turnstile,
             'turnstile' => $turnstile,
             'owner'     => $privacy->owner,
@@ -69,7 +68,6 @@ final class EmbedCode
         return self::build(
             $baseUrl,
             (string) $form['form_key'],
-            $settings['contact'],
             $settings['nojs'],
             $settings['turnstile'],
             $settings['owner'],
@@ -81,14 +79,13 @@ final class EmbedCode
     public static function build(
         string $baseUrl,
         string $formKey,
-        string $contactEmail = '',
         bool $allowNojs = false,
         bool $turnstile = false,
         string $owner = '',
         string $privacyUrl = '',
         string $consent = ''
     ): string {
-        return self::formTag($baseUrl, $formKey, $contactEmail, $allowNojs, $turnstile) . "\n"
+        return self::formTag($baseUrl, $formKey, $allowNojs, $turnstile) . "\n"
             . "  <label>Your email\n"
             . "    <input type=\"email\" name=\"email\" required>\n"
             . "  </label>\n"
@@ -125,22 +122,15 @@ final class EmbedCode
     public const NOTE = '<p data-osf-note>This form needs JavaScript.</p>';
 
     /** The opening form tag. */
-    public static function formTag(
-        string $baseUrl,
-        string $formKey,
-        string $contactEmail,
-        bool $allowNojs,
-        bool $turnstile
-    ): string {
+    public static function formTag(string $baseUrl, string $formKey, bool $allowNojs, bool $turnstile): string
+    {
         $base = rtrim($baseUrl, '/');
         $native = $allowNojs
             ? ' action="' . self::esc($base . '/v1/form/' . $formKey . '/submit') . '" method="post" data-osf-nojs' . "\n     "
             : '';
-        $contact = $contactEmail === '' ? '' : "\n      data-osf-contact=\"" . self::esc($contactEmail) . '"';
 
         return '<form' . $native . ' data-osf-key="' . self::esc($formKey) . '" data-osf-url="' . self::esc($base) . '"'
-            . ' data-osf-embed="' . self::FORMAT . '" data-osf-load="focus"' . ($turnstile ? ' data-osf-turnstile' : '')
-            . $contact . '>';
+            . ' data-osf-embed="' . self::FORMAT . '" data-osf-load="focus"' . ($turnstile ? ' data-osf-turnstile' : '') . '>';
     }
 
     public static function button(bool $allowNojs): string

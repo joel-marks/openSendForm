@@ -26,6 +26,7 @@ use OpenSendForm\Tests\Support\FakeTurnstileVerifier;
 use OpenSendForm\Tests\Support\FixedClock;
 use OpenSendForm\Tests\Support\InProcessHttpClient;
 use OpenSendForm\Turnstile\TurnstileFaults;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use OpenSendForm\Turnstile\TurnstileResult;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -294,6 +295,60 @@ final class TurnstileFaultTest extends TestCase
         $this->save(['turnstile_sitekey' => '']);
 
         self::assertStringNotContainsString('Turnstile is not protecting', $this->get('/admin'));
+    }
+
+    public function testTheSwitchKeepsTheKeysAndEndsTheFault(): void
+    {
+        $this->submit(TurnstileResult::SECRET_REJECTED);
+        $this->alertsAfterARun();
+        $this->login();
+        $calls = $this->verifier->callCount();
+
+        self::assertSame(302, $this->save(['turnstile_on' => '0'])->getStatusCode());
+
+        $form = (array) $this->forms->findById($this->formId);
+        self::assertSame([0, '0xSITE', self::CF_SECRET], [$form['turnstile_enabled'], $form['turnstile_sitekey'], $form['turnstile_secret']]);
+        self::assertSame($calls, $this->verifier->callCount(), 'Cloudflare is not asked about a form that does not use it.');
+        foreach (['/admin', '/admin/forms', "/admin/forms/{$this->formId}/edit"] as $page) {
+            self::assertStringNotContainsString('not protecting', $this->get($page));
+        }
+        self::assertStringContainsString('RECOVERED', $this->alertsAfterARun()[0]['subject']);
+
+        // On again, with the saved secret: asked first, and refused.
+        $this->verifier->returns(TurnstileResult::SECRET_REJECTED);
+        $response = $this->save(['turnstile_on' => '1']);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertStringContainsString('Cloudflare does not accept', (string) $response->getBody());
+        self::assertSame(0, $this->forms->findById($this->formId)['turnstile_enabled']);
+
+        $this->verifier->returns(TurnstileResult::INVALID);
+        self::assertSame(302, $this->save(['turnstile_on' => '1'])->getStatusCode());
+        self::assertTrue(TurnstileKeys::on((array) $this->forms->findById($this->formId)));
+    }
+
+    public function testOnWithoutBothKeysIsRefusedAndKeepsWhatWasTyped(): void
+    {
+        $this->forms->setTurnstile($this->formId, null, null);
+        $this->login();
+        foreach ([['', ''], ['0xNEW', ''], ['', 'typed']] as [$sitekey, $secret]) {
+            $response = $this->save(['turnstile_on' => '1', 'turnstile_sitekey' => $sitekey, 'turnstile_secret' => $secret, 'name' => 'Renamed']);
+            self::assertSame(422, $response->getStatusCode());
+            $body = (string) $response->getBody();
+            self::assertStringContainsString('Turnstile needs both a site key and a secret key. Enter both, or turn it off.', $body);
+            self::assertStringContainsString('value="Renamed"', $body);
+            self::assertMatchesRegularExpression('~id="turnstile_on"[^>]* checked>~', $body);
+        }
+        self::assertSame('Contact', $this->forms->findById($this->formId)['name']);
+        self::assertSame(0, $this->verifier->callCount());
+    }
+
+    public function testClearingTheSiteKeyWhileOffDeletesBothKeys(): void
+    {
+        $this->login();
+        $this->save(['turnstile_on' => '0', 'turnstile_sitekey' => '']);
+
+        $form = (array) $this->forms->findById($this->formId);
+        self::assertSame([0, null, null], [$form['turnstile_enabled'], $form['turnstile_sitekey'], $form['turnstile_secret']]);
     }
 
     public function testANewFormDoesNotInheritTheFaultOfADeletedOne(): void

@@ -1011,3 +1011,25 @@ Nothing blocks. Please confirm or correct:
 11. **Buttons for the days:** the selected text is the accent colour with 20% of the text colour mixed in, because the accent alone has too little
     contrast on the light theme (4.18, needed is 4.5). The "changes embed code" badges have the same low contrast; not changed, out of scope.
 12. **At 280px the number stands above the word "days"** in each button, so that all five fit on one row.
+
+## Edit form page (2026-12-28, feature/edit-form-page)
+
+**RESOLVED (2026-12-28).** Joel confirmed all points as they are, except 5, which was changed:
+
+1. **The old contact address stays in one place until Mark as done.** The migration empties the setting, but `forms.embed_copied`, the record of
+   the code on the website, still holds the address. What changed needs it to show the old line, and the address is public on that website
+   anyway. Mark as done removes it. The release notes say so.
+2. **`turnstile_enabled` can be NULL,** which means that having both keys decides. So keys that 0.10.0 saves after a rollback do not end up
+   switched off after the next upgrade.
+3. **Deleting the Turnstile keys:** clear the site key, then turn the switch off. The switch alone keeps them.
+4. **"Your website will need new code after saving"** shows only for a form whose code was copied before. Without that there is no website yet.
+   It also stays away when saving brings back the code that the website has.
+5. **A website address typed without a scheme** gets `http://` for `localhost`, `127.0.0.1`, `[::1]` and names ending in `.localhost`, and
+   `https://` for everything else. A typed scheme always stays. (Before the ruling, all of them got `https://`.)
+6. **A privacy policy such as `other-site.com/privacy`, without https://, is refused** with an explanation. It could be a folder on the website, but
+   that is unlikely, and the link would be broken.
+7. **Saved with new code pending:** the bar shows the new code, and says "Saved." to screen readers only.
+8. **Pause and Activate** are the words in the list of forms, next to Active and Paused. `form:enable` and `form:disable` in `bin/osf` keep their names.
+9. **Forms from before 0.6.0** get the "newer code" text too. What changed then says to replace all of the code, as nobody knows what they have.
+10. **CLAUDE.md:** one line was changed, because the sub-navigation is now on System only.
+11. **CONTEXT.md is about twice its limit of 150 lines,** as it was before. Shortening it means deciding which rulings to drop.

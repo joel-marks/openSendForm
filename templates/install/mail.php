@@ -3,7 +3,7 @@ use function OpenSendForm\Admin\h;
 
 /**
  * The installer's skippable "Email sending" step. Reuses the shared SMTP-fields
- * partial (identical to the admin Email page). Opens with cPanel guidance for a
+ * partial (identical to the Email settings page). Opens with cPanel guidance for a
  * non-technical operator, offers a test send, and can be skipped entirely —
  * leaving email off until it is set up later.
  *

@@ -20,6 +20,8 @@ use function OpenSendForm\Admin\icon;
  * @var string $fromAddress
  * @var string $fromName
  * @var bool   $mailEnabled
+ * @var bool   $smtpReady   An SMTP host is in use.
+ * @var bool   $sending     Sending is on.
  * @var array<int, string> $shadowed
  * @var bool   $offerEnable
  * @var string $testRecipient
@@ -32,6 +34,12 @@ use function OpenSendForm\Admin\icon;
  */
 ?>
 <h1>Email settings</h1>
+
+<p>
+    <span class="osf-badge <?= $smtpReady ? 'osf-badge--ok' : 'osf-badge--muted' ?>"><?= $smtpReady ? 'Yes' : 'No' ?></span> SMTP configured &nbsp;
+    <span class="osf-badge <?= $sending ? 'osf-badge--ok' : 'osf-badge--muted' ?>"><?= $sending ? 'On' : 'Off' ?></span> Sending
+    <?= $sending ? '' : '(messages are deleted after 1 to 5 days, as set for the form)' ?>
+</p>
 
 <p>
     Set up how openSendForm sends the emails your forms produce. Enter your

@@ -19,6 +19,19 @@ final class TurnstileKeys
     public const NOT_CHECKED = 'Cloudflare could not be reached, so the Turnstile secret key was saved but could '
         . 'not be checked. If it is wrong, the dashboard warns you after the first submission.';
 
+    /**
+     * Whether a form uses Turnstile: switched on, with both keys. The one place
+     * where this is decided.
+     *
+     * @param array<string, mixed> $form
+     */
+    public static function on(array $form): bool
+    {
+        return (int) ($form['turnstile_enabled'] ?? 1) === 1
+            && (string) ($form['turnstile_sitekey'] ?? '') !== ''
+            && (string) ($form['turnstile_secret'] ?? '') !== '';
+    }
+
     public function __construct(
         private TurnstileVerifierInterface $verifier,
         private TurnstileFaults $faults,
@@ -51,18 +64,21 @@ final class TurnstileKeys
     }
 
     /**
-     * Save a pair that check() has passed, or the unchanged one. An unchanged
-     * pair with a known fault is asked about again, so that saving the form shows
-     * at once whether the fault is fixed.
+     * Save the keys and the switch. A new secret, or one that is switched on,
+     * must have passed check() first. An unchanged pair with a known fault is
+     * asked about again, so that saving the form shows at once whether the fault
+     * is fixed.
      *
      * @return bool False when there is no such form.
+     *
+     * @throws InvalidArgumentException when it is on without both keys.
      */
-    public function save(int $formId, ?string $sitekey, ?string $secret): bool
+    public function save(int $formId, bool $on, ?string $sitekey, ?string $secret): bool
     {
-        $before = $this->forms->findById($formId)['turnstile_secret'] ?? null;
-        $saved = $this->forms->setTurnstile($formId, $sitekey, $secret);
+        $before = $this->forms->findById($formId) ?? [];
+        $saved = $this->forms->setTurnstile($formId, $sitekey, $secret, $on);
 
-        if ($secret === null || $secret !== $before) {
+        if (!$on || !self::on($before) || $secret !== $before['turnstile_secret']) {
             $this->faults->clear($formId);
         } elseif ($this->faults->current($formId) !== null) {
             $this->faults->record($formId, $this->verifier->verify($secret, self::TOKEN, ''));

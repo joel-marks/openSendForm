@@ -103,7 +103,7 @@ $tones = ['pending' => 'muted', 'running' => 'info', 'done' => 'ok', 'failed' =>
     </noscript>
 <?php else: ?>
     <div class="osf-actions">
-        <a href="/admin/status/environment" role="button">Go to Status</a>
+        <a href="/admin/status/environment" role="button">Go to System</a>
         <?php if ($status === 'failed'): ?>
             <a href="/admin/status/upgrade" role="button" class="secondary">Try again</a>
         <?php elseif ($rollbackVersion !== null && !$rollbackExpired): ?>

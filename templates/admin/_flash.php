@@ -12,6 +12,9 @@ use function OpenSendForm\Admin\icon;
 $messages = $flashes ?? [];
 $flashIcon = ['success' => 'check', 'error' => 'alert-triangle', 'info' => 'info'];
 foreach ($messages as $flash):
+    if (($flash['type'] ?? '') === 'saved') {
+        continue; // Shown by _form_bar.php.
+    }
     $type = in_array($flash['type'] ?? 'info', ['success', 'error', 'info'], true)
         ? $flash['type']
         : 'info';

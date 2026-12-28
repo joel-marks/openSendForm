@@ -23,7 +23,7 @@ The safest way is a separate form for testing. Then your live form never has to 
 7. Copy the embed code and paste the code into your local page.
 8. Reload the page, fill in the form and send it. Use a real email address.
 
-To use an existing form instead, add your local address on a new line and press **Save changes**. [Remove it](#remove-local-addresses-afterwards) when you are done.
+To use an existing form instead, add your local address on a new line and press **Save**. [Remove it](#remove-local-addresses-afterwards) when you are done.
 
 :::note
 These are real submissions. The email goes to the form's recipient.
@@ -41,6 +41,8 @@ Every part counts: `http` or `https`, the name and the port.
 | `http://localhost:5173` | `http://127.0.0.1:5173` | No, another name |
 | `http://localhost:5173` | `https://localhost:5173` | No, `https` instead of `http` |
 | `http://localhost:80` | `http://localhost` | Yes, 80 is the normal port for `http` (and 443 for `https`) |
+
+You can leave out `http://` for `localhost`, `127.0.0.1`, `[::1]` and names that end in `.localhost`: openSendForm adds it when you save. Every other address without a scheme gets `https://`. If your local website uses `https`, type `https://` in front.
 
 There are no wildcards. If you use several ports, add one line for each. Some tools pick a new port when the usual one is busy, so check the address bar if a form suddenly stops working.
 
@@ -88,9 +90,9 @@ A local address in a live form lets a page on anybody's own computer use that fo
 1. Open **Forms** and press **Edit** beside the form.
 2. Delete the lines with `localhost` or `127.0.0.1` from **Website addresses**.
 3. Check that your live website is still in the list.
-4. Press **Save changes**.
+4. Press **Save** in the bar at the top.
 
-If you made a separate test form, press **Disable** or **Delete** beside it instead.
+If you made a separate test form, press **Pause** or **Delete** beside it instead.
 
 Also check that your live page has the embed code of the live form, not the test form.
 
@@ -101,7 +103,7 @@ This part is for people who run openSendForm itself on their own computer, for e
 [Mailpit](https://mailpit.axllent.org/) is a small program that catches email instead of delivering it. You read the messages in your browser, and nothing reaches a real person.
 
 1. Install Mailpit and start it.
-2. In the openSendForm admin panel, open **Email > Settings**.
+2. In the openSendForm admin panel, open **System > Email settings**.
 3. Press **Use test settings**. It fills in the form for you. You only see this button on a development copy, never on a normal installation.
 4. Turn on **Send emails for new submissions**.
 5. Press **Save email settings**.
@@ -142,7 +144,7 @@ The same problem. Check the port, and `localhost` against `127.0.0.1`.
 Remove the page name. Use `http://localhost:5173`, not `http://localhost:5173/contact`.
 
 **It says "Message sent", but no email arrives.**
-- Look under **Submissions** in the admin panel. If the message is listed there, check your settings under **Email > Settings**.
+- Look under **Submissions** in the admin panel. If the message is listed there, check your settings under **System > Email settings**.
 
 **"The email domain cannot receive mail."**
 openSendForm checks the address in the `email` field. Use a real one, not a made-up domain.

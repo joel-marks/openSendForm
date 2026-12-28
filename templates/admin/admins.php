@@ -64,18 +64,18 @@ use function OpenSendForm\Admin\icon;
                         <form class="osf-inline-form" method="post"
                               action="/admin/admins/<?= h((string) $id) ?>/deactivate">
                             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
-                            <button type="submit" class="osf-switch" role="switch" aria-pressed="true"
+                            <button type="submit" class="osf-switch" role="switch" aria-checked="true"
                                     aria-label="Deactivate <?= h((string) $row['email']) ?>"></button>
                         </form>
                     <?php elseif ($active): ?>
-                        <button type="button" class="osf-switch" role="switch" aria-pressed="true" disabled
+                        <button type="button" class="osf-switch" role="switch" aria-checked="true" disabled
                                 title="The last active admin cannot be deactivated."
                                 aria-label="Deactivate <?= h((string) $row['email']) ?> (disabled: last active admin)"></button>
                     <?php else: ?>
                         <form class="osf-inline-form" method="post"
                               action="/admin/admins/<?= h((string) $id) ?>/reactivate">
                             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
-                            <button type="submit" class="osf-switch" role="switch" aria-pressed="false"
+                            <button type="submit" class="osf-switch" role="switch" aria-checked="false"
                                     aria-label="Reactivate <?= h((string) $row['email']) ?>"></button>
                         </form>
                     <?php endif; ?>

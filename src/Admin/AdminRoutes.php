@@ -27,6 +27,8 @@ final class AdminRoutes
         '/mail'             => '/admin/email/settings',
         '/deliverability'   => '/admin/email/deliverability',
         '/status'           => '/admin/status/environment',
+        // A page until 0.11.0. What it showed is on the two email pages.
+        '/status/mail'      => '/admin/email/settings',
         '/upgrade'          => '/admin/status/upgrade',
         '/upgrade/confirm'  => '/admin/status/upgrade/confirm',
         // UpgradeController::LANDING_URL relies on this one.
@@ -114,10 +116,11 @@ final class AdminRoutes
             $group->get('/email/deliverability', self::handler($container, [DeliverabilityController::class, 'index']))
                 ->add($auth);
 
-            // Status: one page per section. Upgrade has its own controller.
-            foreach (array_keys(SubNav::SECTIONS['status']['pages']) as $slug) {
-                if ($slug !== 'upgrade') {
-                    $group->get('/status/' . $slug, self::handler(
+            // System: one page per subject. Email and Upgrade have their own controllers.
+            foreach (array_keys(SubNav::pages()) as $page) {
+                [$section, $slug] = explode('/', $page);
+                if ($section === 'status' && $slug !== 'upgrade') {
+                    $group->get('/' . $page, self::handler(
                         $container,
                         static fn (ContainerInterface $c, ServerRequestInterface $request, ResponseInterface $response)
                             => StatusController::show($c, $request, $response, $slug)
@@ -165,11 +168,13 @@ final class AdminRoutes
                 ->add($auth);
             $group->post('/forms/{id}/enable', self::handlerWithArgs($container, [FormsController::class, 'enable']))
                 ->add($auth);
+            $group->get('/forms/{id}/disable', self::handlerWithArgs($container, [FormsController::class, 'disableConfirm']))
+                ->add($auth);
             $group->post('/forms/{id}/disable', self::handlerWithArgs($container, [FormsController::class, 'disable']))
                 ->add($auth);
             $group->post('/forms/{id}/embed/copied', self::handlerWithArgs($container, [FormsController::class, 'embedCopied']))
                 ->add($auth);
-            $group->post('/forms/{id}/embed/dismiss', self::handlerWithArgs($container, [FormsController::class, 'embedDismiss']))
+            $group->post('/forms/{id}/embed/done', self::handlerWithArgs($container, [FormsController::class, 'embedDone']))
                 ->add($auth);
             $group->get('/forms/{id}/delete', self::handlerWithArgs($container, [FormsController::class, 'deleteConfirm']))
                 ->add($auth);

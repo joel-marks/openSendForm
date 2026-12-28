@@ -196,9 +196,9 @@ final class DesignSystemTest extends TestCase
         self::assertStringContainsString('osf-tabnav', $nav);
 
         // The primary destinations, in order (labels are passed as string args
-        // to the tab builder). Deliverability is a page under Email, not a tab.
+        // to the tab builder). System is last; its label is in SubNav.
         preg_match_all("/\\\$tab\('[^']*', '[^']*', '([^']*)'/", $nav, $tabs);
-        self::assertSame(['Dashboard', 'Forms', 'Submissions', 'Email', 'Admins', 'Status'], $tabs[1]);
+        self::assertSame(['Dashboard', 'Forms', 'Submissions', 'Admins'], $tabs[1]);
 
         // Account is NOT a tab — it lives on the admin-name link in the header.
         self::assertStringNotContainsString("'Account'", $nav);
@@ -221,9 +221,7 @@ final class DesignSystemTest extends TestCase
             'dashboard'   => 'layout-dashboard',
             'forms'       => 'file-text',
             'submissions' => 'inbox',
-            'email'       => 'mail',
             'admins'      => 'users',
-            'status'      => 'activity',
         ] as $key => $iconName) {
             self::assertMatchesRegularExpression(
                 "/\\\$tab\\('{$key}', '[^']*', '[^']*', '{$iconName}'\\)/",
@@ -232,8 +230,10 @@ final class DesignSystemTest extends TestCase
             );
         }
 
+        self::assertStringContainsString("\$tab('system', '/admin/status/environment', SubNav::LABEL, 'activity')", $nav);
+
         // No docs-style furniture anywhere in the admin templates. The one side
-        // column allowed is .osf-subnav, on Status and Email (SubNavTest).
+        // column allowed is .osf-subnav, on the System tab (SubNavTest).
         foreach (array_merge(
             glob(self::root() . '/templates/admin/*.php'),
             [self::root() . '/templates/install/layout.php']
@@ -445,15 +445,17 @@ final class DesignSystemTest extends TestCase
         self::assertStringNotContainsString('>Reactivate<', $html);
         self::assertStringContainsString('class="osf-switch"', $html);
         self::assertStringContainsString('role="switch"', $html);
-        self::assertStringContainsString('aria-pressed="true"', $html);
-        self::assertStringContainsString('aria-pressed="false"', $html);
+        self::assertStringContainsString('aria-checked="true"', $html);
+        self::assertStringContainsString('aria-checked="false"', $html);
         // Disabled state (last active admin) carries an explanatory title.
         self::assertStringContainsString('disabled', $html);
         self::assertStringContainsString('title="The last active admin cannot be deactivated."', $html);
 
         $css = self::read('public/assets/admin.css');
-        self::assertMatchesRegularExpression('/\.osf-switch\s*\{/', $css);
-        self::assertMatchesRegularExpression('/\.osf-switch\[aria-pressed="true"\]\s*\{[^}]*--osf-success/s', $css);
+        self::assertMatchesRegularExpression(
+            '/\.osf-switch\[aria-checked="true"\],\s*input\[type="checkbox"\]\.osf-switch:checked\s*\{\s*background: var\(--osf-success\);/s',
+            $css
+        );
     }
 
     // --- Content-width drift: scrollbar gutter reserved globally (Task 6) --
@@ -486,17 +488,7 @@ final class DesignSystemTest extends TestCase
         self::assertSame(1, preg_match_all('/scrollbar-gutter:\s*stable/', $css));
     }
 
-    // --- Switch component: one markup pattern, one size across both the
-    // <button role="switch"> (admins status column) and the
-    // <input type="checkbox" class="osf-switch"> (mail "send emails" toggle)
-    // instances (fix/installer-polish-r2, Task 7). The checkbox instance
-    // previously collapsed to its native size because the browser-default
-    // `input[type="checkbox"], input[type="radio"] { width: auto }` rule is
-    // MORE specific than the bare `.osf-switch` class and won the width
-    // cascade; the fix repeats width/height on the checkbox-specific,
-    // higher-specificity selector so both markup patterns resolve to the
-    // same rendered size regardless of future cascade changes elsewhere in
-    // the stylesheet. -------------------------------------------------------
+    // --- Switch: one look for the button and the checkbox --------------------
 
     public function testSwitchCheckboxMarkupMatchesButtonMarkupPattern(): void
     {
@@ -511,28 +503,23 @@ final class DesignSystemTest extends TestCase
         self::assertMatchesRegularExpression('/class="osf-switch" role="switch"/', $admins);
     }
 
-    public function testSwitchCheckboxRuleLocksTheSameSizeAsTheButtonVariant(): void
+    /** The size and the looks of both are checked in a browser: tests/browser/switches.mjs. */
+    public function testTheSwitchIsSquareNeverRedAndHasItsCredit(): void
     {
         $css = self::read('public/assets/admin.css');
+        self::assertSame(1, preg_match('~/\* Design adapted from Uiverse\.io.*?(?=/\* A page title)~s', $css, $m));
 
-        preg_match('/(?<!input\[type="checkbox"\]\.)\.osf-switch\s*\{([^}]*)\}/s', $css, $base);
-        self::assertNotEmpty($base, '.osf-switch base rule not found');
-        preg_match('/width:\s*([\d.]+rem)/', $base[1], $baseWidth);
-        preg_match('/height:\s*([\d.]+rem)/', $base[1], $baseHeight);
-        self::assertNotEmpty($baseWidth, '.osf-switch must declare an explicit width');
-        self::assertNotEmpty($baseHeight, '.osf-switch must declare an explicit height');
-
-        preg_match('/input\[type="checkbox"\]\.osf-switch\s*\{([^}]*)\}/s', $css, $checkbox);
-        self::assertNotEmpty($checkbox, 'input[type="checkbox"].osf-switch rule not found');
-
-        // The checkbox-specific rule (the highest-specificity selector for
-        // this element) must repeat the SAME width/height as the base rule —
-        // this is what stops the browser's own
-        // `input[type="checkbox"], input[type="radio"] { width: auto }`
-        // default (more specific than the bare `.osf-switch` class) from
-        // winning the cascade and collapsing the control.
-        self::assertStringContainsString('width: ' . $baseWidth[1], $checkbox[1]);
-        self::assertStringContainsString('height: ' . $baseHeight[1], $checkbox[1]);
+        self::assertStringStartsWith(
+            '/* Design adapted from Uiverse.io by nikk7007 - https://uiverse.io/nikk7007/smooth-fox-6 - MIT License, '
+            . 'Copyright (c) nikk7007 (Nikolas) */',
+            $m[0]
+        );
+        self::assertStringContainsString("width: 3rem;\n    height: 1.75rem;", $m[0]);
+        self::assertStringContainsString('background: var(--osf-text-subtle);', $m[0]);
+        self::assertStringContainsString('prefers-reduced-motion: reduce', $m[0]);
+        self::assertStringNotContainsString('danger', $m[0]);
+        self::assertStringNotContainsString('50%', $m[0]);
+        self::assertDoesNotMatchRegularExpression('/\d(px|pt)\b/', $m[0], 'Sizes are in rem or em.');
     }
 
     // --- Forms page: equal-width small buttons -----------------------------
@@ -545,7 +532,7 @@ final class DesignSystemTest extends TestCase
             $html
         );
         self::assertMatchesRegularExpression(
-            '/class="<\?= \$active[^"]*osf-btn-sm osf-btn-equal"/s',
+            '/class="osf-danger osf-btn-sm osf-btn-equal">Pause<.*class="secondary osf-btn-sm osf-btn-equal">Activate</s',
             $html
         );
 

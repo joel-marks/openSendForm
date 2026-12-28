@@ -86,18 +86,23 @@ final class EmbedPanelTest extends TestCase
         $this->login();
 
         $panel = $this->panel((string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody());
-        self::assertMatchesRegularExpression('#<pre id="embed-code" tabindex="0"[^>]*><code data-copied-form="embed-copied">&lt;form#', $panel);
+        self::assertSame(1, preg_match('#<pre id="embed-code" tabindex="0"[^>]*><code data-copied-form="embed-copied" data-fingerprint="[a-f0-9]{64}">(.*?)</code></pre>#s', $panel, $code));
+        self::assertStringStartsWith('<span class="osf-syntax-tag">&lt;form</span> <span class="osf-syntax-attribute">data-osf-key</span>', $code[1]);
+        // Shown in colours, and still the same as the copy button gives.
+        self::assertSame(1, preg_match('/ data-copy="([^"]*)" data-copied-form="embed-copied"/', $panel, $copy));
+        self::assertSame(html_entity_decode($copy[1], ENT_QUOTES), html_entity_decode(strip_tags($code[1]), ENT_QUOTES));
         self::assertStringContainsString('href="https://opensendform.com/guides/embed/"', $panel);
         self::assertStringContainsString('href="https://opensendform.com/guides/build-with-ai/"', $panel);
         // Buttons that need JavaScript are hidden until admin.js shows them.
-        self::assertSame(3, preg_match_all('/<button [^>]* hidden>/', $panel));
-        self::assertSame(3, substr_count($panel, '<button '));
+        self::assertSame(4, preg_match_all('/<button [^>]* hidden>/', $panel));
+        self::assertSame(4, substr_count($panel, '<button '));
 
         $text = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) preg_replace('#<pre.*?</pre>#s', '[code]', $panel))));
         self::assertSame(
-            'Add this form to your website Copy the code. Paste it into your page where the form should appear.'
-            . ' Publish the page. You can change the fields and labels. Leave the rest as it is. Full guide [code]'
-            . ' Copy the embed code Show less Using an AI tool to build your site? Copy AI instructions How it works',
+            'Add this form to your website Paste this code where the form should appear. You can change the fields'
+            . ' and labels. Full guide [code]'
+            . ' Copy the embed code Show less Using an AI tool to build your site? Copy AI instructions How it works'
+            . ' Form key: ' . $form['form_key'] . ' Copy the form key',
             $text
         );
     }
@@ -109,7 +114,7 @@ final class EmbedPanelTest extends TestCase
         return $m[0];
     }
 
-    public function testTheSettingsAreInFiveGroups(): void
+    public function testTheSettingsAreInFourGroupsInTwoColumns(): void
     {
         $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com']);
         $this->login();
@@ -119,17 +124,23 @@ final class EmbedPanelTest extends TestCase
             preg_match_all('#<h2[^>]*>([^<]+)</h2>|<(?:input|textarea)[^>]* id="(\w+)"#', $m[0] ?? '', $found, PREG_SET_ORDER);
             $names = array_map(static fn (array $hit): string => $hit[2] ?? $hit[1], $found);
             self::assertSame([
-                'The form', 'name', 'origins', 'is_active',
+                'The form', 'name', 'origins', 'confetti',
                 'Delivery', 'recipient', ...($page === 'new' ? [] : ['current_password']),
                 'retention_days_1', 'retention_days_2', 'retention_days_3', 'retention_days_4', 'retention_days_5',
-                'Spam protection', 'allow_nojs_kept', 'allow_nojs', 'turnstile_sitekey', 'turnstile_secret',
+                'Spam protection', 'allow_nojs_kept', 'allow_nojs', 'turnstile_on', 'turnstile_sitekey', 'turnstile_secret',
                 'Privacy', 'website_owner', 'privacy_url', 'consent', 'consent_label',
-                'Extras', 'contact_email', 'confetti',
             ], $names);
+            self::assertSame(
+                [['The form', 'Delivery'], ['Spam protection', 'Privacy']],
+                array_map(static function (string $column): array {
+                    preg_match_all('#<h2[^>]*>([^<]+)</h2>#', $column, $m);
+
+                    return $m[1];
+                }, array_slice(explode('<div class="osf-column">', $m[0]), 1))
+            );
             $text = (string) preg_replace('/\s+/', ' ', strip_tags($body));
             foreach ([
-                'Messages are sent here. Visitors never see this address.',
-                'The form only works on these websites. One per line, starting with https://',
+                'The form only works on these websites. One per line.',
                 'Lets visitors without JavaScript send messages. Reduces spam protection.',
             ] as $help) {
                 self::assertStringContainsString($help, $text);
@@ -215,35 +226,20 @@ final class EmbedPanelTest extends TestCase
         self::assertStringContainsString('method=&quot;post&quot; data-osf-nojs', $body);
     }
 
-    public function testTheContactEmailIsSavedCheckedAndPutInTheEmbedCode(): void
+    /** The setting is gone; an old page that still sends it changes nothing. */
+    public function testThereIsNoContactEmail(): void
     {
         $this->login();
         $page = $this->get(self::HOST . '/admin/forms/new');
-        self::assertStringContainsString('A public address that visitors can write to if the form cannot connect.', (string) $page->getBody());
-        $fields = [
+        self::assertStringNotContainsStringIgnoringCase('contact email', (string) $page->getBody());
+        $this->post('/admin/forms', [
             '_csrf' => $this->csrfFrom($page), 'name' => 'Contact', 'recipient' => 'private@example.com',
-            'origins' => 'https://example.com', 'retention_days' => '4', 'is_active' => '1',
-        ];
+            'origins' => 'https://example.com', 'retention_days' => '4', 'contact_email' => 'hello@example.com',
+        ]);
+        $id = $this->forms->listForms()[0]['id'];
 
-        $bad = $this->post('/admin/forms', ['contact_email' => 'not an address'] + $fields);
-        self::assertSame(422, $bad->getStatusCode());
-        self::assertStringContainsString('Invalid contact email', (string) $bad->getBody());
-        self::assertStringContainsString('value="not an address"', (string) $bad->getBody());
-        self::assertSame([], $this->forms->listForms());
-
-        $created = $this->post('/admin/forms', ['contact_email' => ' hello@example.com '] + $fields);
-        self::assertSame(302, $created->getStatusCode());
-        $form = $this->forms->listForms()[0];
-        self::assertSame('hello@example.com', $form['contact_email']);
-
-        $edit = self::HOST . '/admin/forms/' . $form['id'] . '/edit';
-        $body = (string) $this->get($edit)->getBody();
-        self::assertStringContainsString('data-osf-contact=&quot;hello@example.com&quot;', $body);
-        self::assertStringNotContainsString('private@example.com', (string) strstr($body, 'id="embed"'));
-
-        $this->post('/admin/forms/' . $form['id'], ['contact_email' => ''] + $fields);
-        self::assertNull($this->forms->findById((int) $form['id'])['contact_email']);
-        self::assertStringNotContainsString('data-osf-contact=', (string) $this->get($edit)->getBody());
+        self::assertNull($this->db->fetchOne('SELECT contact_email FROM forms')['contact_email']);
+        self::assertStringNotContainsString('hello@example.com', (string) $this->get(self::HOST . '/admin/forms/' . $id . '/edit')->getBody());
     }
 
     public function testTheAiInstructionsCanBeCopiedButAreNotShown(): void

@@ -25,7 +25,7 @@ use Psr\Http\Message\ServerRequestInterface;
  * Admin form-management screens: list, create, edit and enable/disable.
  *
  * All validation and normalisation is delegated to FormRepository — the
- * controller only marshals request input, decides the Turnstile pairing, and
+ * controller only marshals request input, decides what the Turnstile fields mean, and
  * re-renders inline on failure with the submitted values preserved. The
  * Turnstile secret is write-only: a stored one is never shown; the edit screen
  * shows a set/not-set indicator instead.
@@ -83,21 +83,21 @@ final class FormsController
         $input = self::readInput($data);
 
         try {
-            $privacy = self::privacy($input);
-            $pair = self::resolveTurnstile($input['tsSitekey'], $input['tsSecret'], null);
-            $checked = $pair[1] === null || self::turnstileKeys($c)->check($pair[1]);
+            $origins = self::forms($c)->normaliseOrigins($input['origins']);
+            $privacy = self::privacy($input, $origins, '');
+            $turnstile = self::resolveTurnstile($input, null);
+            $checked = !$turnstile['on'] || self::turnstileKeys($c)->check((string) $turnstile['secret']);
             $form = self::forms($c)->createForm(
                 $input['name'],
                 $input['recipient'],
-                $input['origins'],
+                $origins,
                 $input['keepDays'],
-                $input['isActive'],
+                true,
                 $input['allowNojs'],
-                $input['contact'],
                 $input['confetti']
             );
             self::forms($c)->setPrivacy((int) $form['id'], $privacy);
-            self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
+            self::turnstileKeys($c)->save((int) $form['id'], $turnstile['on'], $turnstile['sitekey'], $turnstile['secret']);
         } catch (InvalidArgumentException $e) {
             return self::renderInvalid($c, $request, $response, null, $data, $e->getMessage(), 422);
         }
@@ -128,7 +128,8 @@ final class FormsController
             return self::redirect($response, '/admin/forms');
         }
 
-        $vars = self::formVars($c, $form) + self::embedVars($form, self::installUrl($request));
+        $vars = self::formVars($c, $form) + self::embedVars($form, self::installUrl($request))
+            + ['showChanges' => ($request->getQueryParams()['changes'] ?? '') === '1'];
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms');
     }
@@ -164,40 +165,30 @@ final class FormsController
         }
 
         try {
-            $privacy = self::privacy($input);
-            $pair = self::resolveTurnstile($input['tsSitekey'], $input['tsSecret'], $form['turnstile_secret']);
-            $checked = $pair[1] === null
-                || $pair[1] === $form['turnstile_secret']
-                || self::turnstileKeys($c)->check($pair[1]);
+            $origins = self::forms($c)->normaliseOrigins($input['origins']);
+            $privacy = self::privacy($input, $origins, (string) $form['privacy_url']);
+            $turnstile = self::resolveTurnstile($input, $form['turnstile_secret']);
+            // A secret that is in use already needs no check; TurnstileKeys looks at its faults.
+            $checked = !$turnstile['on']
+                || ($turnstile['secret'] === $form['turnstile_secret'] && TurnstileKeys::on($form))
+                || self::turnstileKeys($c)->check((string) $turnstile['secret']);
             self::forms($c)->updateForm(
                 (int) $form['id'],
                 $input['name'],
                 $input['recipient'],
-                $input['origins'],
+                $origins,
                 $input['keepDays'],
-                $input['isActive'],
                 $input['allowNojs'],
-                $input['contact'],
                 $input['confetti']
             );
             self::forms($c)->setPrivacy((int) $form['id'], $privacy);
-            self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
+            self::turnstileKeys($c)->save((int) $form['id'], $turnstile['on'], $turnstile['sitekey'], $turnstile['secret']);
         } catch (InvalidArgumentException $e) {
             return self::renderInvalid($c, $request, $response, $form, $data, $e->getMessage(), 422);
         }
 
-        $saved = self::forms($c)->findById((int) $form['id']) ?? $form;
-        $settings = EmbedCode::settings($saved);
-        // Going back to the settings on the website is no change for the website.
-        if ($settings === EmbedCode::settings($form) || EmbedStatus::copiedSettings($saved) === $settings) {
-            self::flash($c)->success('Saved. Your website code has not changed.');
-        } else {
-            self::flash($c)->add(
-                'success',
-                'Saved. Your website code has changed. Copy it again and update your website.',
-                ['href' => '/admin/forms/' . (int) $form['id'] . '/edit#embed', 'text' => 'Go to the embed code']
-            );
-        }
+        // The bar on the page says so, unless it has something more important to say.
+        self::flash($c)->add('saved', 'Saved.');
         if (!$checked) {
             self::flash($c)->info(TurnstileKeys::NOT_CHECKED);
         }
@@ -236,10 +227,10 @@ final class FormsController
     // --- Embed code: what the website has ---------------------------------
 
     /**
-     * Remember that the shown embed code was copied: sent by admin.js after a
-     * copy, or by the "My website is up to date" button. The fingerprint says
-     * which code the page showed; if it is not the current one any more, nothing
-     * is recorded.
+     * Sent by admin.js after a copy. The first copy of a form records what the
+     * website has. While the page asks for new code, a copy records nothing: that
+     * is what Mark as done is for. The fingerprint says which code the page
+     * showed; if it is not the current one any more, nothing is recorded.
      */
     public static function embedCopied(
         ContainerInterface $c,
@@ -247,55 +238,48 @@ final class FormsController
         ResponseInterface $response,
         array $args
     ): ResponseInterface {
-        return self::embedAction($c, $request, $response, $args, static function (array $form, array $data) use ($c, $request): ?string {
-            $record = EmbedStatus::recordFor($form, self::installUrl($request), (string) ($data['fingerprint'] ?? ''));
-            if ($record === null) {
-                return 'The embed code has changed since you opened this page. Please copy it again.';
-            }
-            self::forms($c)->setEmbedCopied((int) $form['id'], $record);
-
-            return null;
-        }, 'Noted. This page will tell you when the embed code changes.');
+        return self::embedAction($c, $request, $response, $args, true);
     }
 
-    public static function embedDismiss(
+    /** The Mark as done button: the website has the code that the page showed. */
+    public static function embedDone(
         ContainerInterface $c,
         ServerRequestInterface $request,
         ResponseInterface $response,
         array $args
     ): ResponseInterface {
-        return self::embedAction($c, $request, $response, $args, static function (array $form) use ($c): ?string {
-            self::forms($c)->dismissEmbedNotice((int) $form['id']);
-
-            return null;
-        });
+        return self::embedAction($c, $request, $response, $args, false);
     }
 
     /**
-     * Check the token and the form, run the action, and answer: a status code
-     * for admin.js, a redirect with a message for a normal form post.
+     * Answers with a status code for admin.js, and with a redirect and a message for
+     * a normal form post.
      *
      * @param array<string, string> $args
-     * @param callable(array<string, mixed>, array<string, mixed>): ?string $action Returns an error, or null.
      */
     private static function embedAction(
         ContainerInterface $c,
         ServerRequestInterface $request,
         ResponseInterface $response,
         array $args,
-        callable $action,
-        string $done = ''
+        bool $onlyCopied
     ): ResponseInterface {
         $data = self::formData($request);
         $form = self::forms($c)->findById((int) ($args['id'] ?? 0));
+        $error = null;
         $status = 204;
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             [$status, $error] = [400, 'Your session expired. Please try again.'];
         } elseif ($form === null) {
             [$status, $error] = [404, 'That form no longer exists.'];
         } else {
-            $error = $action($form, $data);
-            $status = $error === null ? 204 : 409;
+            $url = self::installUrl($request);
+            $record = EmbedStatus::recordFor($form, $url, (string) ($data['fingerprint'] ?? ''));
+            if ($record === null) {
+                [$status, $error] = [409, 'The code has changed since you opened this page. Copy the new code first.'];
+            } elseif (!$onlyCopied || EmbedStatus::of($form, $url)->notice === EmbedStatus::NONE) {
+                self::forms($c)->setEmbedCopied((int) $form['id'], $record);
+            }
         }
 
         if (str_contains($request->getHeaderLine('Accept'), 'application/json')) {
@@ -303,14 +287,14 @@ final class FormsController
         }
         if ($error !== null) {
             self::flash($c)->error($error);
-        } elseif ($done !== '') {
-            self::flash($c)->success($done);
+        } else {
+            self::flash($c)->add('saved', 'Done. This page tells you when your website needs new code.');
         }
 
         return self::redirect($response, $form === null ? '/admin/forms' : '/admin/forms/' . (int) $form['id'] . '/edit');
     }
 
-    // --- Enable / disable -------------------------------------------------
+    // --- Active / paused --------------------------------------------------
 
     public static function enable(
         ContainerInterface $c,
@@ -319,6 +303,31 @@ final class FormsController
         array $args
     ): ResponseInterface {
         return self::setActive($c, $request, $response, $args, true);
+    }
+
+    /** Asks first: a paused form stops working on the website. */
+    public static function disableConfirm(
+        ContainerInterface $c,
+        ServerRequestInterface $request,
+        ResponseInterface $response,
+        array $args
+    ): ResponseInterface {
+        $form = self::forms($c)->findById((int) ($args['id'] ?? 0));
+        if ($form === null) {
+            self::flash($c)->error('That form no longer exists.');
+
+            return self::redirect($response, '/admin/forms');
+        }
+
+        $from = ($request->getQueryParams()['from'] ?? '') === 'edit' ? 'edit' : '';
+
+        return AdminView::renderPage($c, $response, 'form_disable_confirm', [
+            'title'    => 'Pause form',
+            'formId'   => (int) $form['id'],
+            'formName' => (string) $form['name'],
+            'from'     => $from,
+            'back'     => self::cameFrom($from, (int) $form['id']),
+        ], 'forms');
     }
 
     public static function disable(
@@ -338,22 +347,26 @@ final class FormsController
         bool $active
     ): ResponseInterface {
         $data = self::formData($request);
+        $form = self::forms($c)->findById((int) ($args['id'] ?? 0));
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             self::flash($c)->error('Your session expired. Please try again.');
-
-            return self::redirect($response, '/admin/forms');
-        }
-
-        $id = (int) ($args['id'] ?? 0);
-        $updated = self::forms($c)->setActive($id, $active);
-
-        if ($updated) {
-            self::flash($c)->success('Form ' . ($active ? 'enabled.' : 'disabled.'));
-        } else {
+        } elseif ($form === null) {
             self::flash($c)->error('That form no longer exists.');
+        } else {
+            self::forms($c)->setActive((int) $form['id'], $active);
+            self::flash($c)->success('Form "' . $form['name'] . '" is ' . ($active ? 'active.' : 'paused.'));
         }
 
-        return self::redirect($response, '/admin/forms');
+        return self::redirect(
+            $response,
+            $form === null ? '/admin/forms' : self::cameFrom((string) ($data['from'] ?? ''), (int) $form['id'])
+        );
+    }
+
+    /** The page that a switch or button was on: the form's own page, or the list. */
+    private static function cameFrom(string $from, int $formId): string
+    {
+        return $from === 'edit' ? '/admin/forms/' . $formId . '/edit' : '/admin/forms';
     }
 
     // --- Delete (cascades to submissions) ---------------------------------
@@ -453,9 +466,9 @@ final class FormsController
      *
      * @param array<string, mixed> $data
      * @return array{name: string, recipient: string, origins: array<int, string>,
-     *               keepDays: int, isActive: bool,
-     *               allowNojs: bool, contact: string, confetti: bool, owner: string, privacyUrl: string,
-     *               consent: bool, consentLabel: string, tsSitekey: string, tsSecret: string}
+     *               keepDays: int, allowNojs: bool, confetti: bool, owner: string, privacyUrl: string,
+     *               consent: bool, consentLabel: string,
+     *               tsOn: ?bool, tsSitekey: string, tsSecret: string}
      */
     private static function readInput(array $data): array
     {
@@ -465,14 +478,14 @@ final class FormsController
             'origins'       => self::splitOrigins((string) ($data['origins'] ?? '')),
             // 0, which the repository refuses, for anything but a whole number.
             'keepDays'      => ctype_digit($days = trim((string) ($data['retention_days'] ?? ''))) ? (int) $days : 0,
-            'isActive'      => isset($data['is_active']),
             'allowNojs'     => isset($data['allow_nojs']),
-            'contact'       => (string) ($data['contact_email'] ?? ''),
             'confetti'      => isset($data['confetti']),
             'owner'         => (string) ($data['website_owner'] ?? ''),
             'privacyUrl'    => (string) ($data['privacy_url'] ?? ''),
             'consent'       => isset($data['consent']),
             'consentLabel'  => (string) ($data['consent_label'] ?? ''),
+            // Null when the page was opened before the switch existed.
+            'tsOn'          => isset($data['turnstile_on']) ? $data['turnstile_on'] === '1' : null,
             'tsSitekey'     => (string) ($data['turnstile_sitekey'] ?? ''),
             'tsSecret'      => (string) ($data['turnstile_secret'] ?? ''),
         ];
@@ -480,12 +493,20 @@ final class FormsController
 
     /**
      * @param array<string, mixed> $input From readInput().
+     * @param array<int, string>   $origins
      *
      * @throws InvalidArgumentException if a value cannot be used.
      */
-    private static function privacy(array $input): PrivacySettings
+    private static function privacy(array $input, array $origins, string $savedUrl): PrivacySettings
     {
-        return PrivacySettings::fromInput($input['owner'], $input['privacyUrl'], $input['consent'], $input['consentLabel']);
+        return PrivacySettings::fromInput(
+            $input['owner'],
+            $input['privacyUrl'],
+            $input['consent'],
+            $input['consentLabel'],
+            $origins,
+            $savedUrl
+        );
     }
 
     /**
@@ -508,33 +529,33 @@ final class FormsController
     }
 
     /**
-     * Decide the Turnstile pair to store, enforcing both-or-neither with a
-     * "keep existing secret" convenience: a site key with a blank secret keeps
-     * the currently stored secret (so the write-only field need not be
-     * re-entered on every edit). Clearing the site key disables Turnstile.
+     * The Turnstile switch and keys to store. A blank secret keeps the stored one,
+     * because the field never shows it. Turning the switch off keeps the keys;
+     * clearing the site key as well deletes both.
      *
-     * @return array{0: ?string, 1: ?string} [sitekey, secret]
+     * @param array<string, mixed> $input From readInput().
      *
-     * @throws InvalidArgumentException when exactly one of the pair is supplied
-     *         and there is no existing secret to fall back on.
+     * @return array{on: bool, sitekey: ?string, secret: ?string}
+     *
+     * @throws InvalidArgumentException when it is on without both keys.
      */
-    private static function resolveTurnstile(string $sitekey, string $secret, ?string $existingSecret): array
+    private static function resolveTurnstile(array $input, ?string $savedSecret): array
     {
-        $sitekey = trim($sitekey);
-        $secret = trim($secret);
+        $sitekey = trim($input['tsSitekey']);
+        $typed = trim($input['tsSecret']);
+        $on = $input['tsOn'] ?? ($sitekey !== '' || $typed !== '');
 
-        if ($sitekey === '' && $secret === '') {
-            return [null, null];
+        if ($sitekey === '' && $typed === '' && !$on) {
+            return ['on' => false, 'sitekey' => null, 'secret' => null];
         }
-        if ($sitekey !== '' && $secret !== '') {
-            return [$sitekey, $secret];
-        }
-        if ($sitekey !== '' && $secret === '' && $existingSecret !== null && $existingSecret !== '') {
-            // Keep the stored secret; the site key may still change.
-            return [$sitekey, $existingSecret];
+        $secret = $typed !== '' ? $typed : (string) $savedSecret;
+        if ($on && ($sitekey === '' || $secret === '')) {
+            throw new InvalidArgumentException(
+                'Turnstile needs both a site key and a secret key. Enter both, or turn it off.'
+            );
         }
 
-        throw new InvalidArgumentException('Turnstile needs both a site key and a secret, or clear both to disable it.');
+        return ['on' => $on, 'sitekey' => $sitekey === '' ? null : $sitekey, 'secret' => $secret === '' ? null : $secret];
     }
 
     // --- View-var builders ------------------------------------------------
@@ -555,12 +576,12 @@ final class FormsController
             'keepDays'          => (string) FormRepository::KEEP_DAYS_DEFAULT,
             'isActive'          => true,
             'allowNojs'         => false,
-            'contact'           => '',
             'confetti'          => false,
             'owner'             => '',
             'privacyUrl'        => '',
             'consent'           => false,
             'consentLabel'      => '',
+            'turnstileOn'       => false,
             'turnstileSitekey'  => '',
             'turnstileSecretSet' => false,
             'error'             => '',
@@ -574,7 +595,8 @@ final class FormsController
     private static function formVars(ContainerInterface $c, array $form): array
     {
         return [
-            'title'             => 'Edit form',
+            'title'             => (string) $form['name'],
+            'savedName'         => (string) $form['name'],
             'isNew'             => false,
             'formId'            => (int) $form['id'],
             'formKey'           => (string) $form['form_key'],
@@ -584,12 +606,12 @@ final class FormsController
             'keepDays'          => (string) $form['retention_days'],
             'isActive'          => (int) $form['is_active'] === 1,
             'allowNojs'         => (int) $form['allow_nojs'] === 1,
-            'contact'           => (string) $form['contact_email'],
             'confetti'          => $form['confetti'] === 1,
             'owner'             => (string) $form['website_owner'],
             'privacyUrl'        => (string) $form['privacy_url'],
             'consent'           => $form['consent'] === 1,
             'consentLabel'      => (string) $form['consent_label'],
+            'turnstileOn'       => TurnstileKeys::on($form),
             'turnstileSitekey'  => (string) ($form['turnstile_sitekey'] ?? ''),
             'turnstileSecretSet' => ($form['turnstile_secret'] ?? null) !== null,
             'turnstileFault'    => self::turnstileFault($c, $form),
@@ -617,7 +639,8 @@ final class FormsController
         bool $keepSecret = false
     ): ResponseInterface {
         $vars = [
-            'title'              => $form === null ? 'New form' : 'Edit form',
+            'title'              => $form === null ? 'New form' : (string) $form['name'],
+            'savedName'          => (string) ($form['name'] ?? ''),
             'isNew'              => $form === null,
             'formId'             => $form === null ? null : (int) $form['id'],
             'formKey'            => $form === null ? null : (string) $form['form_key'],
@@ -625,14 +648,14 @@ final class FormsController
             'recipient'          => (string) ($data['recipient'] ?? ''),
             'origins'            => (string) ($data['origins'] ?? ''),
             'keepDays'           => (string) ($data['retention_days'] ?? ''),
-            'isActive'           => isset($data['is_active']),
+            'isActive'           => $form === null || (int) $form['is_active'] === 1,
             'allowNojs'          => isset($data['allow_nojs']),
-            'contact'            => (string) ($data['contact_email'] ?? ''),
             'confetti'           => isset($data['confetti']),
             'owner'              => (string) ($data['website_owner'] ?? ''),
             'privacyUrl'         => (string) ($data['privacy_url'] ?? ''),
             'consent'            => isset($data['consent']),
             'consentLabel'       => (string) ($data['consent_label'] ?? ''),
+            'turnstileOn'        => ($data['turnstile_on'] ?? '') === '1',
             'turnstileSitekey'   => (string) ($data['turnstile_sitekey'] ?? ''),
             'typedSecret'        => $keepSecret ? (string) ($data['turnstile_secret'] ?? '') : '',
             'askPassword'        => $form !== null && self::recipientChanges($form, $data),
@@ -641,7 +664,7 @@ final class FormsController
             'error'              => $message,
         ];
         // The embed panel only renders for an existing form (it needs a key).
-        $vars += $form === null ? [] : self::embedVars($form, self::installUrl($request));
+        $vars += $form === null ? [] : ['unsaved' => true] + self::embedVars($form, self::installUrl($request));
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms', $status);
     }
@@ -679,21 +702,37 @@ final class FormsController
      */
     private static function embedVars(array $form, string $installUrl): array
     {
+        $status = EmbedStatus::of($form, $installUrl);
+        $websiteUrl = $status->copiedUrl === '' ? $installUrl : $status->copiedUrl;
+
         return [
             'installUrl'  => $installUrl,
             'snippet'     => $installUrl === '' ? '' : EmbedCode::forForm($form, $installUrl),
+            // The same for the address that the website uses, for the bar.
+            'websiteSnippet' => $installUrl === '' ? '' : EmbedCode::forForm($form, $websiteUrl),
             'aiInstructions' => $installUrl === '' ? '' : AiInstructions::forForm($form, $installUrl),
             'embedFingerprint' => $installUrl === '' ? '' : EmbedStatus::fingerprint($form, $installUrl),
-            'embedStatus' => EmbedStatus::of($form, $installUrl),
+            'embedStatus' => $status,
             // As saved, for admin.js to compare with what is being typed.
-            'savedForm'   => [
-                'contact'   => (string) $form['contact_email'],
-                'nojs'      => $form['allow_nojs'] === 1,
-                'turnstile' => $form['turnstile_sitekey'] !== null && $form['turnstile_secret'] !== null,
-                'owner'     => (string) $form['website_owner'],
-                'privacy'   => (string) $form['privacy_url'],
-                'consent'   => $form['consent'] === 1,
-                'consentLabel' => (string) $form['consent_label'],
+            'savedSettings' => [
+                'fields' => [
+                    'name'              => (string) $form['name'],
+                    'recipient'         => (string) $form['recipient_email'],
+                    'origins'           => implode("\n", $form['allowed_origins']),
+                    'retention_days'    => (string) $form['retention_days'],
+                    'allow_nojs'        => $form['allow_nojs'] === 1,
+                    'confetti'          => $form['confetti'] === 1,
+                    'website_owner'     => (string) $form['website_owner'],
+                    'privacy_url'       => (string) $form['privacy_url'],
+                    'consent'           => $form['consent'] === 1,
+                    'consent_label'     => (string) $form['consent_label'],
+                    'turnstile_on'      => TurnstileKeys::on($form),
+                    'turnstile_sitekey' => (string) $form['turnstile_sitekey'],
+                    'turnstile_secret'  => '',
+                ],
+                'code'        => array_values(EmbedCode::settings($form)),
+                'website'     => array_values(EmbedStatus::copiedSettings($form) ?? []),
+                'consentText' => PrivacySettings::defaultConsentText('%owner%'),
             ],
         ];
     }
@@ -706,6 +745,9 @@ final class FormsController
      */
     private static function turnstileFault(ContainerInterface $c, array $form): ?string
     {
+        if (!TurnstileKeys::on($form)) {
+            return null;
+        }
         // Mid-upgrade the table may lack a column; the dashboard says so then.
         try {
             return self::turnstileFaults($c)->current((int) $form['id'])?->fault();

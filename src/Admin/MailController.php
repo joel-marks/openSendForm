@@ -443,6 +443,9 @@ final class MailController
             'fromAddress'    => $fromAddress,
             'fromName'       => $useSubmitted ? (string) ($data['mail_from_name'] ?? '') : $config->mailFromName(),
             'mailEnabled'    => $useSubmitted ? isset($data['mail_enabled']) : $config->mailEnabled(),
+            // What is in use now, which is not always what the fields show.
+            'smtpReady'      => $config->smtpHost() !== '',
+            'sending'        => $config->mailEnabled(),
             // Dev convenience: a one-click Mailpit prefill link, never in prod.
             'mailpitPrefill' => $config->appEnv() !== 'production',
             // Handoff / notices.

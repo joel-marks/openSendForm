@@ -204,13 +204,13 @@ openSendForm sends email through your mailbox, like an email program does. The d
 
 **Result:** the installer says "Test email sent to", followed by the address, and the email arrives. After you save, it also tells you whether the mail server accepts mail for your From address.
 
-**Can you skip it?** Yes, with **Skip**. Submissions are then not emailed, and openSendForm may delete them after a few days. You can do it later under **Email > Settings**, but do it before your forms go live.
+**Can you skip it?** Yes, with **Skip**. Submissions are then not emailed, and openSendForm may delete them after a few days. You can do it later under **System > Email settings**, but do it before your forms go live.
 
 ### 6. Scheduled tasks
 
 The page shows two commands. Keep it open and do [step 7](#step-7-add-the-scheduled-tasks) now. Then press **I've set these up**.
 
-**Can you skip it?** Yes, with **Skip**. The dashboard reminds you, and you find the commands later under **Email > Settings**.
+**Can you skip it?** Yes, with **Skip**. The dashboard reminds you, and you find the commands later under **System > Email settings**.
 
 ### 7. Bot protection
 
@@ -240,7 +240,7 @@ Always copy your own. Yours have other paths.
 5. Click **Add New Cron Job**.
 6. Add the second command in the same way, but change **Minute** from `0` to `5`. Then the two do not run at the same moment.
 
-**Result:** both jobs are listed under **Current Cron Jobs**. Within about an hour, **Status > Monitoring** in the admin panel shows **Last canary run** and **Passed**.
+**Result:** both jobs are listed under **Current Cron Jobs**. Within about an hour, **System > Monitoring** in the admin panel shows **Last canary run** and **Passed**.
 
 Once an hour is right for most sites. On a slow host, you can run the first job every few hours instead.
 
@@ -256,7 +256,7 @@ If you are asked to confirm it, or the job does not work:
 2. If there is none, ask your host for "the path to the PHP 8.1 (or newer) command line".
 3. If it differs, replace the path at the start of both commands.
 
-If a path is wrong, the job fails and **Status > Monitoring** still says "The hourly canary has not run yet." cPanel can also email you the error, if you enter your address under **Cron Email**.
+If a path is wrong, the job fails and **System > Monitoring** still says "The hourly canary has not run yet." cPanel can also email you the error, if you enter your address under **Cron Email**.
 
 ## Step 8: Check that it works
 
@@ -272,7 +272,7 @@ If a path is wrong, the job fails and **Status > Monitoring** still says "The ho
 1. Open **Forms** and press **New form**.
 2. Enter a **Name**, such as `Contact`.
 3. In **Recipient email**, enter the address that should get the messages.
-4. In **Website addresses**, enter the address of the website that will show the form, such as `https://www.example.com`. Do not add a page name. If your site also works without `www`, add `https://example.com` on its own line.
+4. In **Website addresses**, enter the address of the website that will show the form, such as `www.example.com`. openSendForm adds `https://` when you save. Do not add a page name. If your site also works without `www`, add `example.com` on its own line.
 5. Press **Create form**.
 
 **Result:** the form's page opens, with **Add this form to your website** at the bottom.
@@ -387,10 +387,10 @@ Open **Submissions** in the admin panel and look at the newest line.
 | What you see | Cause and fix |
 | --- | --- |
 | Nothing new | The message was treated as spam, for example because a browser extension filled in the hidden field. Try another browser |
-| **Waiting** (**received** in older versions) | Sending is off. Turn on **Send emails for new submissions** under **Email > Settings**. If the **Dashboard** says that `mbstring` is missing, turn that extension on. The waiting messages are then sent within the hour |
+| **Waiting** (**received** in older versions) | Sending is off. Turn on **Send emails for new submissions** under **System > Email settings**. If the **Dashboard** says that `mbstring` is missing, turn that extension on. The waiting messages are then sent within the hour |
 | **Trying again** (**failed** in older versions) | The mail server refused it. Read **Last error**, fix the settings, then press **Retry** on the same page. Do it soon: a message that cannot be delivered is deleted in the end |
 | **Not delivered** (**dead** in older versions) | openSendForm has given up on this message. Read **Last error** and fix the settings, so that the next one arrives |
-| **Delivered** (**sent** in older versions) | Your mail server accepted it. Look in the spam folder, then open **Email > Deliverability** and follow the advice there |
+| **Delivered** (**sent** in older versions) | Your mail server accepted it. Look in the spam folder, then open **System > Deliverability** and follow the advice there |
 
 ### The website says "This form is not available right now"
 

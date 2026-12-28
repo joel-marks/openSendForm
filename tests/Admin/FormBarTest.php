@@ -9,6 +9,7 @@ use OpenSendForm\Auth\AdminRepository;
 use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
 use OpenSendForm\Config;
+use OpenSendForm\Embed\EmbedCode;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
@@ -21,21 +22,21 @@ use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * What the admin panel says about the embed code on the website: which settings
- * change it, what a save did, and whether the last copied code is still current.
+ * The bar on a form's page and what it is based on: which settings change the embed
+ * code, what a save did, and whether the website still has the current code.
  * Everything here works without JavaScript; admin.js is tested in
- * tests/browser/embed-admin.mjs.
+ * tests/browser/form-page.mjs.
  */
-final class EmbedNoticesTest extends TestCase
+final class FormBarTest extends TestCase
 {
     private const PASSWORD = 'correct-horse-battery-staple';
     private const HOST = 'https://forms.example.test';
     private const OTHER = 'https://admin.example.test';
-    private const UNCHANGED = 'Saved. Your website code has not changed.';
-    private const CHANGED = 'Saved. Your website code has changed. Copy it again and update your website.';
-    private const AMBER = 'The embed code on your website is out of date.';
-    private const NEWER = 'Newer embed code is available. Your current code keeps working.';
-    private const LEGACY = 'Embed code was improved in version 0.6.0. Copy it again to protect visitors when the connection fails.';
+    private const UNSAVED = 'Unsaved changes.';
+    private const NEEDS = 'Your website needs the new code.';
+    private const NEWER = 'Newer code is available. Your current code keeps working.';
+    private const SAVED = 'Saved.';
+    private const ALL = 'Replace all of the code. Fields that you changed can stay.';
 
     private Database $db;
     private App $app;
@@ -70,24 +71,19 @@ final class EmbedNoticesTest extends TestCase
         $this->csrf = $m[1];
     }
 
-    // --- a. Marked settings ----------------------------------------------------
-
-    public function testTheSettingsThatChangeTheCodeAreMarked(): void
+    public function testTheSettingsAreNotMarkedAndANewFormHasNoBar(): void
     {
-        $page = $this->edit();
-
-        self::assertSame(1, substr_count($this->text($page), 'Only settings marked changes embed code need new code on your website.'));
-        self::assertMatchesRegularExpression('#Allow submissions without JavaScript <span[^>]*>changes embed code</span>#', $page);
-        self::assertMatchesRegularExpression('#Website owner \(optional\) <span[^>]*>changes embed code</span>#', $page);
-        self::assertMatchesRegularExpression('#Privacy policy \(recommended\) <span[^>]*>changes embed code</span>#', $page);
-        self::assertMatchesRegularExpression('#Ask for consent with a tick box <span[^>]*>changes embed code</span>#', $page);
-        self::assertMatchesRegularExpression('#Cloudflare Turnstile <span[^>]*>changes embed code</span>#', $page);
-
         $this->save(['allow_nojs' => '1']);
-        AdminUiFieldWrapperAssertions::assertNoOrphanControls($this->edit(), 'form edit');
+        $page = $this->edit();
+        self::assertStringNotContainsString('changes embed code', $page);
+        AdminUiFieldWrapperAssertions::assertNoOrphanControls($page, 'form edit');
 
-        // A form that does not exist yet has no embed code to change.
-        self::assertStringNotContainsString('changes embed code', $this->page('/admin/forms/new'));
+        $new = $this->page('/admin/forms/new');
+        self::assertStringNotContainsString('data-form-bar', $new);
+        self::assertStringNotContainsString('data-form-actions', $new);
+        self::assertStringContainsString('<button type="submit">Create form</button>', $new);
+        // Without JavaScript an existing form is saved with the button at the bottom.
+        self::assertMatchesRegularExpression('#<div class="osf-actions" data-form-actions>\s*<button type="submit">Save</button>#', $page);
     }
 
     // --- c. After saving -------------------------------------------------------
@@ -97,23 +93,24 @@ final class EmbedNoticesTest extends TestCase
      * @param array<string, string> $before
      * @param array<string, string> $after
      */
-    public function testSavingSaysWhetherTheWebsiteCodeChanged(array $before, array $after, bool $changed): void
+    public function testSavingSaysSavedOnceOrAsksForTheNewCode(array $before, array $after, bool $changed): void
     {
         if (isset($before['turnstile'])) {
             $this->forms->setTurnstile($this->id, 'site', 'secret');
         }
         unset($before['turnstile']);
         $this->save($before);
+        $this->copy();
         $this->edit();
 
         $response = $this->save($after);
         self::assertSame('/admin/forms/' . $this->id . '/edit', $response->getHeaderLine('Location'));
         $page = $this->edit();
 
-        self::assertStringContainsString($changed ? self::CHANGED : self::UNCHANGED, $page);
-        self::assertStringNotContainsString($changed ? self::UNCHANGED : self::CHANGED, $page);
-        self::assertSame($changed, str_contains($page, '/edit#embed">Go to the embed code</a>'));
-        self::assertStringNotContainsString('Saved.', $this->edit());
+        // With new code for the website, Saved is only for screen readers.
+        $this->assertBar($page, ...($changed ? [self::NEEDS, self::SAVED] : [self::SAVED]));
+        self::assertSame($changed, str_contains($page, '<span class="osf-visually-hidden" role="status">Saved. </span>'));
+        $this->assertBar($this->edit(), ...($changed ? [self::NEEDS] : []));
     }
 
     /** @return array<string, array{array<string, string>, array<string, string>, bool}> */
@@ -139,147 +136,267 @@ final class EmbedNoticesTest extends TestCase
         ];
     }
 
-    // --- d. and e. The last copied code ----------------------------------------
-
-    public function testANewFormThatWasNeverCopiedGetsNoWarning(): void
+    public function testARefusedSaveKeepsTheInputAndStaysUnsaved(): void
     {
-        $this->assertNotices($this->edit(), []);
+        $this->copy();
         $this->save(['website_owner' => 'Example Ltd']);
         $this->edit();
-        $this->assertNotices($this->edit(), []);
+        $response = $this->post('/admin/forms/' . $this->id, ['name' => 'Typed', 'privacy_url' => 'ftp://x'] + self::fields());
+        self::assertSame(422, $response->getStatusCode());
+        $page = (string) $response->getBody();
+
+        // More important than the new code, which waits behind it.
+        $this->assertBar($page, self::UNSAVED);
+        $bar = $this->bar($page);
+        self::assertStringContainsString('<button type="submit" form="form-settings" class="osf-btn-sm">Save</button>', $bar);
+        self::assertStringContainsString('<a href="/admin/forms/' . $this->id . '/edit" role="button" class="secondary osf-btn-sm" data-discard>Discard</a>', $bar);
+        self::assertStringContainsString('role="alert"', $page);
+        self::assertStringContainsString('value="Typed"', $page);
+        self::assertStringContainsString('<h1>Contact</h1>', $page);
+        self::assertMatchesRegularExpression('#<title>[^<]*Contact[^<]*</title>#', $page);
+        // What admin.js compares with is what is saved.
+        self::assertSame('Contact', $this->savedSettings($page)['fields']['name']);
+        self::assertSame('', $this->savedSettings($page)['fields']['privacy_url']);
+    }
+
+    /** admin.js needs the saved values, and never gets the Turnstile secret. */
+    public function testTheSavedValuesAreOnThePageWithoutTheSecret(): void
+    {
+        $this->forms->setTurnstile($this->id, 'site', 'very-secret');
+        $this->copy();
+        $this->save(['turnstile_sitekey' => 'site', 'consent' => '1', 'website_owner' => '"><b>', 'allow_nojs' => '1']);
+        $page = $this->edit();
+        $saved = $this->savedSettings($page);
+
+        self::assertStringNotContainsString('very-secret', $page);
+        self::assertStringNotContainsString('"><b>', $page);
+        self::assertTrue($saved['fields']['turnstile_on']);
+        self::assertSame('', $saved['fields']['turnstile_secret']);
+        self::assertSame([false, true, '"><b>', '', 'I agree that "><b> may use my details to respond to my message.'], $saved['code']);
+        self::assertSame([false, true, '', '', ''], $saved['website']);
+        foreach (array_keys($saved['fields']) as $name) {
+            self::assertMatchesRegularExpression('/ name="' . $name . '"/', $page, $name);
+        }
+    }
+
+    // --- The code that the website has --------------------------------------------
+
+    public function testAFormThatWasNeverCopiedHasNothingToSay(): void
+    {
+        $this->assertBar($this->edit());
+        $this->save(['website_owner' => 'Example Ltd']);
+        $this->assertBar($this->edit(), self::SAVED);
+        $this->assertBar($this->edit());
+        self::assertSame([], $this->savedSettings($this->edit())['website']);
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
     }
 
-    public function testAChangeAfterCopyingIsShownUntilTheCodeIsCopiedAgain(): void
+    public function testNewCodeIsAskedForUntilMarkAsDone(): void
     {
         $this->copy();
-        self::assertStringContainsString('Noted.', $this->edit());
-        $this->assertNotices($this->edit(), []);
+        $this->edit();
+        $this->assertBar($this->edit());
 
         $this->save(['website_owner' => 'Example Ltd']);
         $this->edit();
-        $page = $this->edit();
-        $this->assertNotices($page, [self::AMBER]);
-        $notice = $this->notice($page);
-        self::assertStringContainsString('(website owner)', $notice);
-        self::assertStringContainsString('Example Ltd will use', $notice);
-        self::assertStringContainsString('would overwrite your own fields', $notice);
-        // Nothing else changed, so nothing else is offered.
-        self::assertSame(1, substr_count($notice, 'data-copied-part'));
-        self::assertStringNotContainsString('openSendForm starter', $notice);
+        $this->assertBar($this->edit(), self::NEEDS);
         self::assertStringContainsString('embed code changed', $this->page('/admin/forms'));
+
+        // Copying does not end it, with or without JavaScript.
+        $before = $this->form()['embed_copied'];
+        $this->copy();
+        $this->copy('embed-done', self::HOST, 'copied');
+        $this->edit();
+        $this->assertBar($this->edit(), self::NEEDS);
+        self::assertSame($before, $this->form()['embed_copied']);
 
         // Back to what the website has: nothing to do.
         $this->save([]);
-        $page = $this->edit();
-        self::assertStringContainsString(self::UNCHANGED, $page);
-        $this->assertNotices($page, []);
+        $this->assertBar($this->edit(), self::SAVED);
+        $this->assertBar($this->edit());
 
         $this->save(['website_owner' => 'Example Ltd']);
-        $this->copy('embed-up-to-date');
-        $this->edit();
-        $this->assertNotices($this->edit(), []);
+        $this->done();
+        $this->assertBar($this->edit(), 'Done. This page tells you when your website needs new code.');
+        $this->assertBar($this->edit());
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
+        self::assertSame('Example Ltd', $this->form()['embed_copied']['owner']);
     }
 
-    public function testEveryChangedLineIsOfferedSeparately(): void
+    /** The code to copy is the new one, whole, and What changed opens without JavaScript. */
+    public function testTheBarHasTheNewCodeAndWhatChanged(): void
+    {
+        $this->copy();
+        $this->save(['website_owner' => 'Example Ltd']);
+        $this->edit();
+        $page = $this->edit();
+        $bar = $this->bar($page);
+        self::assertSame(1, preg_match('/data-copy="([^"]*)" data-copied-form="embed-done"[^>]* hidden>.*?Copy code/s', $bar, $m));
+        self::assertSame(1, preg_match('/ data-copy="([^"]*)" data-copied-form="embed-copied"/', $page, $full));
+        self::assertSame($full[1], $m[1]);
+        self::assertStringContainsString('<noscript><a href="#embed">', $bar);
+
+        $link = 'name="changes" value="1" data-bar-toggle aria-expanded="false" aria-controls="bar-changes">What changed';
+        self::assertStringContainsString($link, $bar);
+        self::assertMatchesRegularExpression('/id="bar-changes"[^>]* hidden>/', $bar);
+        $open = $this->bar($this->page('/admin/forms/' . $this->id . '/edit?changes=1'));
+        self::assertStringContainsString('name="changes" value="0" data-bar-toggle aria-expanded="true"', $open);
+        self::assertDoesNotMatchRegularExpression('/id="bar-changes"[^>]* hidden>/', $open);
+        self::assertStringContainsString('Fields that you changed can stay.', $open);
+
+        // Nothing to show, nothing to open.
+        $this->done();
+        $this->edit();
+        $this->assertBar($this->page('/admin/forms/' . $this->id . '/edit?changes=1'));
+    }
+
+    public function testEveryChangedLineIsShownWithTheOldOne(): void
     {
         $this->copy();
         $this->save(['allow_nojs' => '1']);
-        $notice = $this->notice($this->edit());
-        self::assertStringContainsString('(sending without JavaScript)', $notice);
-        self::assertStringContainsString('method=&quot;post&quot; data-osf-nojs', $notice);
-        self::assertStringContainsString('&lt;button type=&quot;submit&quot;&gt;Send&lt;/button&gt;', $notice);
-        self::assertStringContainsString('Remove this line', $notice);
-        self::assertStringContainsString('This form needs JavaScript.', $notice);
+        $changes = $this->changes($this->edit());
+        self::assertSame(
+            ['The opening form tag', 'The line for visitors without JavaScript, above the button', 'The button'],
+            array_keys($changes)
+        );
+        [$old, $new, $copy] = $changes['The opening form tag'];
+        self::assertStringNotContainsString('data-osf-nojs', $old);
+        self::assertStringContainsString('method="post" data-osf-nojs', $new);
+        self::assertSame($new, $copy);
+        self::assertStringContainsString('data-osf-key="' . $this->form()['form_key'] . '"', $old);
+        [$old, $new, $copy] = $changes['The line for visitors without JavaScript, above the button'];
+        self::assertStringContainsString('This form needs JavaScript.', $old);
+        self::assertSame(['', null], [$new, $copy]);
+        self::assertSame(
+            ['<button type="submit" disabled>Send</button>', '<button type="submit">Send</button>', '<button type="submit">Send</button>'],
+            array_map('trim', $changes['The button'])
+        );
 
-        $this->copy('embed-up-to-date');
+        // Signs, not only colours.
+        $bar = $this->bar($this->edit());
+        self::assertStringContainsString('<del>- ', $bar);
+        self::assertStringContainsString('<ins>+ ', $bar);
+
+        $this->done();
         $this->save(['website_owner' => 'Example Ltd']);
-        $notice = $this->notice($this->edit());
-        self::assertStringContainsString('(website owner)', $notice);
-        self::assertStringContainsString('A new line above the button', $notice);
-        self::assertStringContainsString('&lt;button type=&quot;submit&quot; disabled&gt;', $notice);
-        self::assertStringNotContainsString('Remove this line', $notice);
+        [$old, $new] = $this->changes($this->edit())['The line for visitors without JavaScript, above the button'];
+        self::assertSame('', $old);
+        self::assertStringContainsString('This form needs JavaScript.', $new);
     }
 
-    public function testTurningTurnstileOnOrOffIsShownUntilTheCodeIsCopiedAgain(): void
+    /** Old and new lines together are the code before and after, so none is missing or wrong. */
+    public function testTheChangesTurnTheOldCodeIntoTheNewCode(): void
+    {
+        $settings = [
+            [],
+            ['allow_nojs' => '1', 'consent' => '1'],
+            ['website_owner' => 'A & "B"', 'privacy_url' => '/privacy', 'consent' => '1', 'consent_label' => '<Yes>'],
+            ['privacy_url' => 'https://example.org/p', 'allow_nojs' => '1'],
+        ];
+        foreach ($settings as $before) {
+            foreach ($settings as $after) {
+                $this->save($before);
+                $this->done();
+                $code = EmbedCode::forForm($this->form(), self::HOST);
+                $this->save($after);
+                foreach ($before === $after ? [] : $this->changes($this->edit()) as [$old, $new]) {
+                    if ($old !== '') {
+                        self::assertSame(1, substr_count($code, $old), $old);
+                        $code = str_replace($old, $new === '' ? '@gone@' : $new, $code);
+                    } else {
+                        // A new line, above the notice or the button.
+                        $below = str_contains($new, 'type="checkbox"') ? '<p data-osf-notice' : '<button type="submit"';
+                        $code = (string) preg_replace('/^( *)(?=' . preg_quote($below, '/') . ')/m', '$1@new@$1', $code, 1);
+                        $code = str_replace('@new@', $new . "\n", $code);
+                    }
+                }
+                $flat = static fn (string $c): string => (string) preg_replace('/\s*@gone@|\s+/', ' ', $c);
+                self::assertSame(
+                    $flat(preg_replace('/\s*@gone@/', '', $code)),
+                    $flat(EmbedCode::forForm($this->form(), self::HOST))
+                );
+            }
+        }
+    }
+
+    public function testTurnstileOnOrOffNeedsNewCode(): void
     {
         $this->copy();
         $this->forms->setTurnstile($this->id, 'site', 'secret');
-        $notice = $this->notice($this->edit());
-        self::assertStringContainsString('(Turnstile)', $notice);
-        self::assertStringContainsString('data-osf-load=&quot;focus&quot; data-osf-turnstile&gt;', $notice);
-        self::assertSame(1, substr_count($notice, 'data-copied-part'));
+        $changes = $this->changes($this->edit());
+        self::assertSame(['The opening form tag'], array_keys($changes));
+        self::assertStringNotContainsString('data-osf-turnstile', $changes['The opening form tag'][0]);
+        self::assertStringContainsString('data-osf-load="focus" data-osf-turnstile>', $changes['The opening form tag'][1]);
         self::assertStringContainsString('embed code changed', $this->page('/admin/forms'));
 
-        $this->copy('embed-up-to-date');
+        $this->done();
         self::assertTrue($this->form()['embed_copied']['turnstile']);
         $this->edit();
-        $this->assertNotices($this->edit(), []);
+        $this->assertBar($this->edit());
 
         $this->forms->setTurnstile($this->id, null, null);
-        $notice = $this->notice($this->edit());
-        self::assertStringContainsString('(Turnstile)', $notice);
-        self::assertStringNotContainsString('data-osf-turnstile', $notice);
+        [$old, $new] = $this->changes($this->edit())['The opening form tag'];
+        self::assertStringContainsString('data-osf-turnstile', $old);
+        self::assertStringNotContainsString('data-osf-turnstile', $new);
     }
 
     // --- The notice and the consent tick box ------------------------------------
 
     /**
-     * After copying, each change offers its own lines and nothing else, until it is copied.
+     * Each setting changes its own lines and nothing else.
      *
      * @dataProvider privacyChanges
-     * @param array<string, string> $before
-     * @param array<string, string> $after
-     * @param array<int, string>    $offered
+     * @param array<string, string>             $before
+     * @param array<string, string>             $after
+     * @param array<string, array{string, string}> $expected Name of the part to a piece of the old and new line.
      */
-    public function testEachPrivacySettingOffersItsOwnLines(array $before, array $after, array $offered, ?string $removed): void
+    public function testEachPrivacySettingChangesItsOwnLines(array $before, array $after, array $expected): void
     {
         $this->save($before);
         $this->copy();
         $this->edit();
-        $this->assertNotices($this->edit(), []);
+        $this->assertBar($this->edit());
 
         $this->save($after);
         $this->edit();
         $page = $this->edit();
-        $this->assertNotices($page, [self::AMBER]);
-        $notice = $this->notice($page);
-        self::assertSame(count($offered), substr_count($notice, 'data-copied-part'), $notice);
-        foreach ($offered as $part) {
-            self::assertStringContainsString($part, html_entity_decode($notice, ENT_QUOTES));
+        $this->assertBar($page, self::NEEDS);
+        $changes = $this->changes($page);
+        self::assertSame(array_keys($expected), array_keys($changes));
+        foreach ($expected as $name => $pieces) {
+            foreach ($pieces as $i => $piece) {
+                $piece === ''
+                    ? self::assertSame('', $changes[$name][$i])
+                    : self::assertStringContainsString($piece, $changes[$name][$i]);
+            }
         }
-        self::assertSame($removed !== null, str_contains($notice, 'Remove this line'));
-        self::assertStringContainsString((string) $removed, html_entity_decode($notice, ENT_QUOTES));
-        self::assertStringContainsString('embed code changed', $this->page('/admin/forms'));
 
-        // Going back needs nothing; copying ends it.
+        // Going back needs nothing.
         $this->save($before);
         $this->edit();
-        $this->assertNotices($this->edit(), []);
-        $this->save($after);
-        $this->copy();
-        $this->edit();
-        $this->assertNotices($this->edit(), []);
-        self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
+        $this->assertBar($this->edit());
     }
 
-    /** @return array<string, array{array<string, string>, array<string, string>, array<int, string>, ?string}> */
+    /** @return array<string, array{array<string, string>, array<string, string>, array<string, array{string, string}>}> */
     public static function privacyChanges(): array
     {
         $owner = ['website_owner' => 'Example Ltd'];
-        $policy = ['privacy_url' => '/privacy'];
         $box = '<label><input type="checkbox" name="consent" value="yes" required> ';
+        $boxName = 'The consent tick box, above the notice';
+        $notice = 'The notice about personal details, above the button';
+        $ltd = '<p data-osf-notice>Example Ltd will use';
+        $we = '<p data-osf-notice>We will use';
 
         return [
-            'owner' => [[], $owner, ['<p data-osf-notice>Example Ltd will use'], null],
-            'owner removed' => [$owner, [], ['<p data-osf-notice>We will use'], null],
-            'policy' => [$owner, $owner + $policy, ['<a href="/privacy"'], null],
-            'box on' => [[], ['consent' => '1'], [$box . 'I agree that you may'], null],
-            'box off' => [$owner + ['consent' => '1'], $owner, [], $box . 'I agree that Example Ltd may'],
-            'box text' => [['consent' => '1'], ['consent' => '1', 'consent_label' => 'Yes.'], [$box . 'Yes.</label>'], null],
+            'owner'          => [[], $owner, [$notice => [$we, $ltd]]],
+            'owner removed'  => [$owner, [], [$notice => [$ltd, $we]]],
+            'policy'         => [$owner, $owner + ['privacy_url' => '/privacy'], [$notice => [$ltd, '<a href="/privacy"']]],
+            'box on'         => [[], ['consent' => '1'], [$boxName => ['', $box . 'I agree that you may']]],
+            'box off'        => [$owner + ['consent' => '1'], $owner, [$boxName => [$box . 'I agree that Example Ltd may', '']]],
+            'box text'       => [['consent' => '1'], ['consent' => '1', 'consent_label' => 'Yes.'],
+                [$boxName => [$box . 'I agree that you', $box . 'Yes.</label>']]],
             'owner, in both' => [['consent' => '1'], $owner + ['consent' => '1'],
-                [$box . 'I agree that Example Ltd', '<p data-osf-notice>Example Ltd will use'], null],
+                [$boxName => ['that you may', 'that Example Ltd may'], $notice => [$we, $ltd]]],
         ];
     }
 
@@ -291,10 +408,12 @@ final class EmbedNoticesTest extends TestCase
         $record = array_diff_key($this->form()['embed_copied'], ['owner' => 1, 'privacy' => 1, 'consent' => 1]);
         $record['fingerprint'] = hash('sha256', 'code without a notice');
         $this->forms->setEmbedCopied($this->id, $record);
-        $this->assertNotices($this->edit(), [self::NEWER]);
+        $this->assertBar($this->edit(), self::NEWER);
+        // The website has no notice, so there is no old line.
+        self::assertSame('', $this->changes($this->edit())['The notice about personal details, above the button'][0]);
 
         $this->save(['website_owner' => 'Example Ltd']);
-        $this->assertNotices($this->edit(), [self::AMBER]);
+        $this->assertBar($this->edit(), self::NEEDS, self::SAVED);
     }
 
     public function testThePolicyIsAPathInTheCodeAfterTheWebsiteAddress(): void
@@ -357,19 +476,27 @@ final class EmbedNoticesTest extends TestCase
         unset($record['turnstile']);
         $this->forms->setEmbedCopied($this->id, $record);
 
-        $this->assertNotices($this->edit(), [self::NEWER]);
+        $this->assertBar($this->edit(), self::NEWER);
+        self::assertStringEndsWith(
+            ' data-osf-embed="1">',
+            $this->changes($this->edit())['The opening form tag'][0]
+        );
         $this->forms->setTurnstile($this->id, 'site', 'secret');
-        $this->assertNotices($this->edit(), [self::NEWER]);
+        $this->assertBar($this->edit(), self::NEWER);
     }
 
-    public function testCopyingIsRecordedOnlyWithATokenAndForTheCurrentCode(): void
+    /**
+     * @testWith ["copied"]
+     *           ["done"]
+     */
+    public function testCopiedAndDoneNeedATokenAndTheCurrentCode(string $action): void
     {
-        $url = '/admin/forms/' . $this->id . '/embed/copied';
+        $url = '/admin/forms/' . $this->id . '/embed/' . $action;
         $json = ['Accept' => 'application/json'];
         $old = $this->fingerprint($this->edit());
 
         self::assertSame(400, $this->send($url, ['_csrf' => 'wrong', 'fingerprint' => $old], $json)->getStatusCode());
-        self::assertSame(404, $this->post('/admin/forms/999/embed/copied', ['fingerprint' => $old], $json)->getStatusCode());
+        self::assertSame(404, $this->post('/admin/forms/999/embed/' . $action, ['fingerprint' => $old], $json)->getStatusCode());
         self::assertSame(409, $this->post($url, [], $json)->getStatusCode());
         self::assertNull($this->form()['embed_copied']);
 
@@ -392,19 +519,26 @@ final class EmbedNoticesTest extends TestCase
         $this->copy();
         $this->edit();
         $this->copiedBeforeAnUpgrade();
-        $this->assertNotices($this->edit(), [self::NEWER]);
+        $page = $this->edit();
+        $this->assertBar($page, self::NEWER);
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
+        // The script has no lines to compare, only a copy button.
+        $changes = $this->changes($page);
+        self::assertSame(['The script'], array_keys($changes));
+        self::assertSame(['', ''], array_slice($changes['The script'], 0, 2));
+        self::assertSame(EmbedCode::script(), $changes['The script'][2]);
+        self::assertStringContainsString('<p>Replace the script.</p>', $page);
 
         // Together with a changed setting, the script is one of the parts.
         $this->save(['website_owner' => 'Example Ltd']);
         $page = $this->edit();
-        $this->assertNotices($page, [self::AMBER]);
-        self::assertStringContainsString('The script', $this->notice($page));
-        self::assertStringContainsString('improved in an upgrade', $this->notice($page));
+        $this->assertBar($page, self::NEEDS, self::SAVED);
+        self::assertCount(2, $this->changes($page));
 
         $this->save([]);
-        $this->copy();
-        $this->assertNotices($this->edit(), []);
+        $this->done();
+        $this->edit();
+        $this->assertBar($this->edit());
     }
 
     /** The address is in the website's code and works on, so new code is only an improvement. */
@@ -416,57 +550,35 @@ final class EmbedNoticesTest extends TestCase
         $this->forms->setEmbedCopied($this->id, ['contact' => 'hi@example.com', 'fingerprint' => str_repeat('0', 64)] + $record);
         $this->edit();
 
-        $this->assertNotices($this->edit(), [self::NEWER]);
+        $page = $this->edit();
+        $this->assertBar($page, self::NEWER);
+        self::assertStringEndsWith("\n      data-osf-contact=\"hi@example.com\">", $this->changes($page)['The opening form tag'][0]);
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
         $this->save(['name' => 'Other']);
-        $this->assertNotices($this->edit(), [self::NEWER]);
+        $this->assertBar($this->edit(), self::NEWER, self::SAVED);
     }
 
     // --- g. Forms from before 0.6.0 --------------------------------------------
 
-    public function testAFormFromBeforeThisReleaseIsAdvisedOnceUntilDismissedOrCopied(): void
+    /** Nobody knows its code, so all of it is replaced. */
+    public function testAFormFromBeforeVersion06HasNewerCodeUntilMarkAsDone(): void
     {
         $this->db->execute('UPDATE forms SET embed_notice = 1');
-        $this->assertNotices($this->edit(), [self::LEGACY]);
+        $page = $this->edit();
+        $this->assertBar($page, self::NEWER);
+        self::assertStringContainsString(self::ALL, $page);
+        self::assertSame([], $this->changes($page));
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
 
-        $dismiss = '/admin/forms/' . $this->id . '/embed/dismiss';
-        $this->send($dismiss, ['_csrf' => 'wrong']);
-        $this->edit();
-        $this->assertNotices($this->edit(), [self::LEGACY]);
-        $this->post($dismiss, []);
-        $this->assertNotices($this->edit(), []);
-
-        $this->db->execute('UPDATE forms SET embed_notice = 1');
         $this->copy();
         $this->edit();
-        $this->assertNotices($this->edit(), []);
-    }
+        $this->assertBar($this->edit(), self::NEWER);
+        self::assertNull($this->form()['embed_copied']);
 
-    /** One button for a website that has the new code already, without JavaScript too. */
-    public function testEveryNoticeAboutNewCodeCanBeAnsweredWithMyWebsiteIsUpToDate(): void
-    {
-        $button = 'My website is up to date</button>';
-        self::assertStringNotContainsString($button, $this->edit());
-
-        $states = [
-            self::LEGACY => fn () => $this->db->execute('UPDATE forms SET embed_notice = 1'),
-            self::NEWER => fn () => $this->copiedBeforeAnUpgrade(),
-            self::AMBER => fn () => $this->save(['website_owner' => 'Example Ltd']),
-        ];
-        foreach ($states as $notice => $make) {
-            $make();
-            $this->edit();
-            $page = $this->edit();
-            $this->assertNotices($page, [$notice]);
-            self::assertSame(1, substr_count($page, $button), $notice);
-            self::assertStringNotContainsString('I have copied it', $page);
-
-            $this->copy('embed-up-to-date');
-            self::assertStringContainsString('Noted.', $this->edit());
-            $this->assertNotices($this->edit(), []);
-            self::assertStringNotContainsString($button, $this->edit());
-        }
+        $this->done();
+        $this->edit();
+        $this->assertBar($this->edit());
+        self::assertSame(self::HOST, $this->form()['embed_copied']['url']);
     }
 
     public function testTheMigrationMarksOnlyFormsThatExistAlready(): void
@@ -505,21 +617,22 @@ final class EmbedNoticesTest extends TestCase
         $this->copy();
         $this->edit();
         $page = $this->edit(self::OTHER);
-        $this->assertNotices($page, []);
-        $text = $this->text($page);
+        $this->assertBar($page);
+        $text = $this->text((string) strstr($page, '<section id="embed"'));
         self::assertStringContainsString('You opened this page at ' . self::OTHER, $text);
-        self::assertStringContainsString('last copied uses ' . self::HOST, $text);
+        self::assertStringContainsString('code on your website uses ' . self::HOST, $text);
         self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms', self::OTHER));
         self::assertStringNotContainsString('You opened this page at', $this->text($this->edit()));
 
         // A real change is still noticed there, for the address that the website uses.
         $this->save(['website_owner' => 'Example Ltd'], self::OTHER);
         $page = $this->edit(self::OTHER);
-        $this->assertNotices($page, [self::AMBER]);
-        self::assertStringNotContainsString(self::OTHER, $this->notice($page));
+        $this->assertBar($page, self::NEEDS, self::SAVED);
+        self::assertStringNotContainsString(self::OTHER, $this->bar($page));
+        self::assertStringContainsString('data-osf-url=&quot;' . self::HOST, $this->bar($page));
 
-        // Copying the parts keeps the address; copying the full code takes the new one.
-        $this->copy('embed-up-to-date', self::OTHER);
+        // The bar keeps that address. Copying the full code below it takes the new one.
+        $this->done(self::OTHER);
         self::assertSame(self::HOST, $this->form()['embed_copied']['url']);
         $this->copy('embed-copied', self::OTHER);
         self::assertSame(self::OTHER, $this->form()['embed_copied']['url']);
@@ -546,13 +659,57 @@ final class EmbedNoticesTest extends TestCase
 
     // --- Helpers -----------------------------------------------------------------
 
-    /** @param array<int, string> $expected */
-    private function assertNotices(string $page, array $expected): void
+    /** The rows that can be seen, or are read out, hold exactly these texts. */
+    private function assertBar(string $page, string ...$expected): void
     {
-        $text = $this->text($page);
-        foreach ([self::AMBER, self::NEWER, self::LEGACY] as $notice) {
-            self::assertSame(in_array($notice, $expected, true) ? 1 : 0, substr_count($text, $notice), $notice);
+        $bar = $this->bar($page);
+        self::assertSame($expected === [], preg_match('/^<div class="osf-bar"[^>]* hidden>/', $bar) === 1, $bar);
+        preg_match_all('/<div class="osf-bar-row"([^>]*)>\s*<p[^>]*>(.*?)<\/p>/s', $bar, $rows, PREG_SET_ORDER);
+        $text = '';
+        foreach ($rows as [, $attributes, $line]) {
+            if (!str_contains($attributes, ' hidden')) {
+                $text .= preg_replace('#<span[^>]* hidden>.*?</span>#s', '', $line);
+            }
         }
+        $text = trim($this->text($text));
+        foreach ($expected as $line) {
+            self::assertStringContainsString($line, $text);
+            $text = trim(str_replace($line, '', $text));
+        }
+        self::assertSame('', $text);
+    }
+
+    private function bar(string $page): string
+    {
+        self::assertSame(1, preg_match('/<div class="osf-bar".*?(?=<div class="osf-title-row">)/s', $page, $m));
+
+        return $m[0];
+    }
+
+    /** @return array<string, array{string, string, ?string}> Old lines, new lines and the copy button, by name. */
+    private function changes(string $page): array
+    {
+        $found = [];
+        foreach (array_slice(explode('<div class="osf-change">', $this->bar($page)), 1) as $part) {
+            preg_match('#<strong>(.*?)</strong>#', $part, $name);
+            $lines = static function (string $tag) use ($part): string {
+                preg_match_all("#<{$tag}>[-+] (.*?)</{$tag}>#", $part, $m);
+
+                return html_entity_decode(implode("\n", $m[1]), ENT_QUOTES);
+            };
+            $copy = preg_match('/data-copy="([^"]*)"/', $part, $m) === 1 ? html_entity_decode($m[1], ENT_QUOTES) : null;
+            $found[$name[1]] = [$lines('del'), $lines('ins'), $copy];
+        }
+
+        return $found;
+    }
+
+    /** @return array<string, mixed> */
+    private function savedSettings(string $page): array
+    {
+        self::assertSame(1, preg_match('/data-form-settings="([^"]*)"/', $page, $m));
+
+        return json_decode(html_entity_decode($m[1], ENT_QUOTES), true, 8, JSON_THROW_ON_ERROR);
     }
 
     private function copiedBeforeAnUpgrade(): void
@@ -563,12 +720,18 @@ final class EmbedNoticesTest extends TestCase
         $this->forms->setEmbedCopied($this->id, $record);
     }
 
-    private function copy(string $form = 'embed-copied', string $host = self::HOST): void
+    private function done(string $host = self::HOST): void
     {
-        $page = $this->edit($host);
+        // Before the first copy there is no such button.
+        $form = str_contains($this->edit($host), 'id="embed-done"') ? 'embed-done' : 'embed-copied';
+        $this->copy($form, $host, 'done');
+    }
+
+    private function copy(string $form = 'embed-copied', string $host = self::HOST, string $action = 'copied'): void
+    {
         $response = $this->post(
-            '/admin/forms/' . $this->id . '/embed/copied',
-            ['fingerprint' => $this->fingerprint($page, $form)],
+            '/admin/forms/' . $this->id . '/embed/' . $action,
+            ['fingerprint' => $this->fingerprint($this->edit($host), $form)],
             [],
             $host
         );
@@ -580,13 +743,6 @@ final class EmbedNoticesTest extends TestCase
         self::assertSame(1, preg_match('/<form id="' . $form . '".*?name="fingerprint" value="([a-f0-9]{64})"/s', $page, $m));
 
         return $m[1];
-    }
-
-    private function notice(string $page): string
-    {
-        self::assertSame(1, preg_match('/<section id="embed-notice".*?<\/section>/s', $page, $m));
-
-        return $m[0];
     }
 
     private function text(string $page): string

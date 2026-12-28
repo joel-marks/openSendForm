@@ -128,7 +128,8 @@ final class FormsController
             return self::redirect($response, '/admin/forms');
         }
 
-        $vars = self::formVars($c, $form) + self::embedVars($form, self::installUrl($request));
+        $vars = self::formVars($c, $form) + self::embedVars($form, self::installUrl($request))
+            + ['showChanges' => ($request->getQueryParams()['changes'] ?? '') === '1'];
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms');
     }
@@ -186,18 +187,8 @@ final class FormsController
             return self::renderInvalid($c, $request, $response, $form, $data, $e->getMessage(), 422);
         }
 
-        $saved = self::forms($c)->findById((int) $form['id']) ?? $form;
-        $settings = EmbedCode::settings($saved);
-        // Going back to the settings on the website is no change for the website.
-        if ($settings === EmbedCode::settings($form) || EmbedStatus::copiedSettings($saved) === $settings) {
-            self::flash($c)->success('Saved. Your website code has not changed.');
-        } else {
-            self::flash($c)->add(
-                'success',
-                'Saved. Your website code has changed. Copy it again and update your website.',
-                ['href' => '/admin/forms/' . (int) $form['id'] . '/edit#embed', 'text' => 'Go to the embed code']
-            );
-        }
+        // The bar on the page says so, unless it has something more important to say.
+        self::flash($c)->add('saved', 'Saved.');
         if (!$checked) {
             self::flash($c)->info(TurnstileKeys::NOT_CHECKED);
         }
@@ -236,10 +227,10 @@ final class FormsController
     // --- Embed code: what the website has ---------------------------------
 
     /**
-     * Remember that the shown embed code was copied: sent by admin.js after a
-     * copy, or by the "My website is up to date" button. The fingerprint says
-     * which code the page showed; if it is not the current one any more, nothing
-     * is recorded.
+     * Sent by admin.js after a copy. The first copy of a form records what the
+     * website has. While the page asks for new code, a copy records nothing: that
+     * is what Mark as done is for. The fingerprint says which code the page
+     * showed; if it is not the current one any more, nothing is recorded.
      */
     public static function embedCopied(
         ContainerInterface $c,
@@ -247,55 +238,48 @@ final class FormsController
         ResponseInterface $response,
         array $args
     ): ResponseInterface {
-        return self::embedAction($c, $request, $response, $args, static function (array $form, array $data) use ($c, $request): ?string {
-            $record = EmbedStatus::recordFor($form, self::installUrl($request), (string) ($data['fingerprint'] ?? ''));
-            if ($record === null) {
-                return 'The embed code has changed since you opened this page. Please copy it again.';
-            }
-            self::forms($c)->setEmbedCopied((int) $form['id'], $record);
-
-            return null;
-        }, 'Noted. This page will tell you when the embed code changes.');
+        return self::embedAction($c, $request, $response, $args, true);
     }
 
-    public static function embedDismiss(
+    /** The Mark as done button: the website has the code that the page showed. */
+    public static function embedDone(
         ContainerInterface $c,
         ServerRequestInterface $request,
         ResponseInterface $response,
         array $args
     ): ResponseInterface {
-        return self::embedAction($c, $request, $response, $args, static function (array $form) use ($c): ?string {
-            self::forms($c)->dismissEmbedNotice((int) $form['id']);
-
-            return null;
-        });
+        return self::embedAction($c, $request, $response, $args, false);
     }
 
     /**
-     * Check the token and the form, run the action, and answer: a status code
-     * for admin.js, a redirect with a message for a normal form post.
+     * Answers with a status code for admin.js, and with a redirect and a message for
+     * a normal form post.
      *
      * @param array<string, string> $args
-     * @param callable(array<string, mixed>, array<string, mixed>): ?string $action Returns an error, or null.
      */
     private static function embedAction(
         ContainerInterface $c,
         ServerRequestInterface $request,
         ResponseInterface $response,
         array $args,
-        callable $action,
-        string $done = ''
+        bool $onlyCopied
     ): ResponseInterface {
         $data = self::formData($request);
         $form = self::forms($c)->findById((int) ($args['id'] ?? 0));
+        $error = null;
         $status = 204;
         if (!self::csrf($c)->validate($data['_csrf'] ?? null)) {
             [$status, $error] = [400, 'Your session expired. Please try again.'];
         } elseif ($form === null) {
             [$status, $error] = [404, 'That form no longer exists.'];
         } else {
-            $error = $action($form, $data);
-            $status = $error === null ? 204 : 409;
+            $url = self::installUrl($request);
+            $record = EmbedStatus::recordFor($form, $url, (string) ($data['fingerprint'] ?? ''));
+            if ($record === null) {
+                [$status, $error] = [409, 'The code has changed since you opened this page. Copy the new code first.'];
+            } elseif (!$onlyCopied || EmbedStatus::of($form, $url)->notice === EmbedStatus::NONE) {
+                self::forms($c)->setEmbedCopied((int) $form['id'], $record);
+            }
         }
 
         if (str_contains($request->getHeaderLine('Accept'), 'application/json')) {
@@ -303,8 +287,8 @@ final class FormsController
         }
         if ($error !== null) {
             self::flash($c)->error($error);
-        } elseif ($done !== '') {
-            self::flash($c)->success($done);
+        } else {
+            self::flash($c)->add('saved', 'Done. This page tells you when your website needs new code.');
         }
 
         return self::redirect($response, $form === null ? '/admin/forms' : '/admin/forms/' . (int) $form['id'] . '/edit');
@@ -680,7 +664,7 @@ final class FormsController
             'error'              => $message,
         ];
         // The embed panel only renders for an existing form (it needs a key).
-        $vars += $form === null ? [] : self::embedVars($form, self::installUrl($request));
+        $vars += $form === null ? [] : ['unsaved' => true] + self::embedVars($form, self::installUrl($request));
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms', $status);
     }
@@ -718,20 +702,37 @@ final class FormsController
      */
     private static function embedVars(array $form, string $installUrl): array
     {
+        $status = EmbedStatus::of($form, $installUrl);
+        $websiteUrl = $status->copiedUrl === '' ? $installUrl : $status->copiedUrl;
+
         return [
             'installUrl'  => $installUrl,
             'snippet'     => $installUrl === '' ? '' : EmbedCode::forForm($form, $installUrl),
+            // The same for the address that the website uses, for the bar.
+            'websiteSnippet' => $installUrl === '' ? '' : EmbedCode::forForm($form, $websiteUrl),
             'aiInstructions' => $installUrl === '' ? '' : AiInstructions::forForm($form, $installUrl),
             'embedFingerprint' => $installUrl === '' ? '' : EmbedStatus::fingerprint($form, $installUrl),
-            'embedStatus' => EmbedStatus::of($form, $installUrl),
+            'embedStatus' => $status,
             // As saved, for admin.js to compare with what is being typed.
-            'savedForm'   => [
-                'nojs'      => $form['allow_nojs'] === 1,
-                'turnstile' => TurnstileKeys::on($form),
-                'owner'     => (string) $form['website_owner'],
-                'privacy'   => (string) $form['privacy_url'],
-                'consent'   => $form['consent'] === 1,
-                'consentLabel' => (string) $form['consent_label'],
+            'savedSettings' => [
+                'fields' => [
+                    'name'              => (string) $form['name'],
+                    'recipient'         => (string) $form['recipient_email'],
+                    'origins'           => implode("\n", $form['allowed_origins']),
+                    'retention_days'    => (string) $form['retention_days'],
+                    'allow_nojs'        => $form['allow_nojs'] === 1,
+                    'confetti'          => $form['confetti'] === 1,
+                    'website_owner'     => (string) $form['website_owner'],
+                    'privacy_url'       => (string) $form['privacy_url'],
+                    'consent'           => $form['consent'] === 1,
+                    'consent_label'     => (string) $form['consent_label'],
+                    'turnstile_on'      => TurnstileKeys::on($form),
+                    'turnstile_sitekey' => (string) $form['turnstile_sitekey'],
+                    'turnstile_secret'  => '',
+                ],
+                'code'        => array_values(EmbedCode::settings($form)),
+                'website'     => array_values(EmbedStatus::copiedSettings($form) ?? []),
+                'consentText' => PrivacySettings::defaultConsentText('%owner%'),
             ],
         ];
     }

@@ -174,7 +174,7 @@ final class AdminRoutes
                 ->add($auth);
             $group->post('/forms/{id}/embed/copied', self::handlerWithArgs($container, [FormsController::class, 'embedCopied']))
                 ->add($auth);
-            $group->post('/forms/{id}/embed/dismiss', self::handlerWithArgs($container, [FormsController::class, 'embedDismiss']))
+            $group->post('/forms/{id}/embed/done', self::handlerWithArgs($container, [FormsController::class, 'embedDone']))
                 ->add($auth);
             $group->get('/forms/{id}/delete', self::handlerWithArgs($container, [FormsController::class, 'deleteConfirm']))
                 ->add($auth);

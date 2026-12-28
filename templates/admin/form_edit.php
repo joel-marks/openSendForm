@@ -30,6 +30,7 @@ use function OpenSendForm\Admin\icon;
  * @var string      $error
  * @var string      $csrf
  * @var string      $snippet    The embed code; empty hides its panel.
+ * @var string      $websiteSnippet, $showChanges, $unsaved, $flashes See _form_bar.php.
  * @var string      $aiInstructions The embed code with instructions for an AI coding tool.
  * @var string      $embedFingerprint Says which code the page shows.
  * @var bool        $confetti
@@ -38,19 +39,21 @@ use function OpenSendForm\Admin\icon;
  * @var string      $privacyUrl   The privacy policy: a path, a full address, or empty.
  * @var bool        $consent      Whether the embed code has a consent tick box.
  * @var string      $consentLabel Its text, or empty for the standard one.
- * @var array{nojs: bool, turnstile: bool, owner: string, privacy: string, consent: bool, consentLabel: string} $savedForm Existing forms only: as saved.
+ * @var array<string, mixed> $savedSettings Existing forms only: as saved, for admin.js.
  */
 $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 
 $snippet = $snippet ?? '';
-$marks = !$isNew && $snippet !== '';
-$mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
 // The first website address, shown in front of the privacy policy.
 $website = trim((string) strtok($origins, "\r\n"));
 $website = $website === '' || str_contains($website, '://') ? $website : 'https://' . $website;
 $guide = static fn (string $url, string $text): string
     => '<a href="' . $url . '" target="_blank" rel="noopener">' . $text . '</a>';
 ?>
+<?php if (!$isNew) {
+    require __DIR__ . '/_form_bar.php';
+} ?>
+
 <?php if ($isNew): ?>
 <h1>New form</h1>
 <?php else: ?>
@@ -71,10 +74,6 @@ $guide = static fn (string $url, string $text): string
     <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($error) ?></strong></p>
 <?php endif; ?>
 
-<?php if ($marks) {
-    require __DIR__ . '/_embed_notices.php';
-} ?>
-
 <?php if (($turnstileFault ?? null) !== null): ?>
     <div class="osf-flash osf-flash--error" role="alert">
         <?= icon('alert-triangle') ?>
@@ -83,19 +82,8 @@ $guide = static fn (string $url, string $text): string
     </div>
 <?php endif; ?>
 
-<?php if ($marks): ?>
-    <p>Only settings marked <?= $mark ?> need new code on your website.</p>
-<?php endif; ?>
-
-<form method="post" action="<?= h($action) ?>"<?php if ($marks): ?>
-
-      data-embed-settings
-      data-saved-nojs="<?= $savedForm['nojs'] ? '1' : '' ?>"
-      data-saved-turnstile="<?= $savedForm['turnstile'] ? '1' : '' ?>"
-      data-saved-owner="<?= h($savedForm['owner']) ?>"
-      data-saved-privacy="<?= h($savedForm['privacy']) ?>"
-      data-saved-consent="<?= $savedForm['consent'] ? '1' : '' ?>"
-      data-saved-consent-label="<?= h($savedForm['consentLabel']) ?>"<?php endif; ?>>
+<form method="post" action="<?= h($action) ?>"<?php if (!$isNew): ?> id="form-settings"
+      data-form-settings="<?= h((string) json_encode($savedSettings, JSON_INVALID_UTF8_SUBSTITUTE)) ?>"<?php endif; ?>>
     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
 
     <?php // Two independent stacks, so that uneven cards leave no gaps. The order here is the tab order. ?>
@@ -163,10 +151,8 @@ $guide = static fn (string $url, string $text): string
                     <label for="allow_nojs">
                         <input type="checkbox" id="allow_nojs" name="allow_nojs" value="1"
                                <?= $allowNojs ? 'checked' : '' ?><?= $turnstileOn ? ' disabled' : '' ?>>
-                        Allow submissions without JavaScript <?= $marks ? $mark : '' ?>
-
+                        Allow submissions without JavaScript
                     </label>
-                    <p class="osf-embed-warning" data-embed-warning="nojs" role="status"></p>
                     <small data-nojs-help<?= $turnstileOn ? ' hidden' : '' ?>>Lets visitors without JavaScript send messages. Reduces spam protection.</small>
                     <small data-nojs-off<?= $turnstileOn ? '' : ' hidden' ?>>Not available with Turnstile, which needs JavaScript.</small>
                 </div>
@@ -176,9 +162,8 @@ $guide = static fn (string $url, string $text): string
                     <input type="hidden" name="turnstile_on" value="0">
                     <label class="osf-switch-field" for="turnstile_on">
                         <input type="checkbox" class="osf-switch" role="switch" id="turnstile_on" name="turnstile_on" value="1" <?= $turnstileOn ? 'checked' : '' ?>>
-                        <span>Cloudflare Turnstile <?= $marks ? $mark : '' ?></span>
+                        <span>Cloudflare Turnstile</span>
                     </label>
-                    <p class="osf-embed-warning" data-embed-warning="turnstile" role="status"></p>
                     <small>A spam check by Cloudflare. <?= $guide('https://opensendform.com/guides/turnstile/', 'How to set it up') ?></small>
                 </div>
 
@@ -204,32 +189,28 @@ $guide = static fn (string $url, string $text): string
                 <h2 id="group-privacy">Privacy</h2>
 
                 <div class="osf-field">
-                    <label for="website_owner">Website owner (optional) <?= $marks ? $mark : '' ?></label>
+                    <label for="website_owner">Website owner (optional)</label>
                     <input type="text" id="website_owner" name="website_owner" value="<?= h($owner) ?>"
                            maxlength="<?= PrivacySettings::OWNER_MAX ?>">
-                    <p class="osf-embed-warning" data-embed-warning="owner" role="status"></p>
                     <small>Named in the form as who uses the visitor's details.
                         <?= $guide('https://opensendform.com/guides/embed/#the-notice-about-personal-details', 'About the notice') ?></small>
                 </div>
 
                 <div class="osf-field">
-                    <label for="privacy_url">Privacy policy (recommended) <?= $marks ? $mark : '' ?></label>
+                    <label for="privacy_url">Privacy policy (recommended)</label>
                     <div class="osf-prefixed">
                         <?php // The first website address, unless the field has a full address itself. ?>
                         <span class="osf-prefix" id="privacy-website" data-website<?= $website === '' || str_contains($privacyUrl, '://') ? ' hidden' : '' ?>><?= h($website) ?></span>
                         <input type="text" id="privacy_url" name="privacy_url" value="<?= h($privacyUrl) ?>" inputmode="url"
                                placeholder="/privacy" aria-describedby="privacy-website" autocapitalize="none" spellcheck="false">
                     </div>
-                    <p class="osf-embed-warning" data-embed-warning="privacy" role="status"></p>
                 </div>
 
                 <div class="osf-field">
                     <label for="consent">
                         <input type="checkbox" id="consent" name="consent" value="1" <?= $consent ? 'checked' : '' ?>>
-                        Ask for consent with a tick box <?= $marks ? $mark : '' ?>
-
+                        Ask for consent with a tick box
                     </label>
-                    <p class="osf-embed-warning" data-embed-warning="consent" role="status"></p>
                     <small>Most contact forms do not need this.
                         <?= $guide('https://opensendform.com/guides/data-protection/#the-consent-tick-box', 'When to use it') ?></small>
                 </div>
@@ -245,8 +226,9 @@ $guide = static fn (string $url, string $text): string
         </div>
     </div>
 
-    <div class="osf-actions">
-        <button type="submit"><?= $isNew ? 'Create form' : 'Save changes' ?></button>
+    <?php // On the page of an existing form, the bar replaces these when admin.js runs. ?>
+    <div class="osf-actions"<?= $isNew ? '' : ' data-form-actions' ?>>
+        <button type="submit"><?= $isNew ? 'Create form' : 'Save' ?></button>
         <a href="/admin/forms" role="button" class="secondary">Cancel</a>
     </div>
 </form>
@@ -258,12 +240,12 @@ $guide = static fn (string $url, string $text): string
         <h2 id="embed-heading">Add this form to your website</h2>
         <p>Paste this code where the form should appear. You can change the fields and labels. <?= $guide('https://opensendform.com/guides/embed/', 'Full guide') ?></p>
         <div class="osf-code" data-code-box>
-            <pre id="embed-code" tabindex="0" role="region" aria-label="Embed code"><code data-copied-form="embed-copied"><?= CodeColours::html($snippet) ?></code></pre>
-            <button type="button" class="secondary osf-btn-sm osf-code-copy" data-copy="<?= h($snippet) ?>" data-copied-form="embed-copied" hidden><?= icon('copy') ?> Copy<span class="osf-visually-hidden"> the embed code</span></button>
+            <pre id="embed-code" tabindex="0" role="region" aria-label="Embed code"><code data-copied-form="embed-copied" data-fingerprint="<?= h($embedFingerprint) ?>"><?= CodeColours::html($snippet) ?></code></pre>
+            <button type="button" class="secondary osf-btn-sm osf-code-copy" data-copy="<?= h($snippet) ?>" data-copied-form="embed-copied" data-fingerprint="<?= h($embedFingerprint) ?>" hidden><?= icon('copy') ?> Copy<span class="osf-visually-hidden"> the embed code</span></button>
         </div>
         <p><button type="button" class="secondary outline osf-btn-sm" data-code-toggle aria-expanded="true" aria-controls="embed-code" hidden>Show less</button></p>
         <p class="osf-ai-line">Using an AI tool to build your site?
-            <button type="button" class="secondary outline osf-btn-sm" data-copy="<?= h($aiInstructions) ?>" data-copied-form="embed-copied" hidden><?= icon('copy') ?> Copy AI instructions</button>
+            <button type="button" class="secondary outline osf-btn-sm" data-copy="<?= h($aiInstructions) ?>" data-copied-form="embed-copied" data-fingerprint="<?= h($embedFingerprint) ?>" hidden><?= icon('copy') ?> Copy AI instructions</button>
             <?= $guide('https://opensendform.com/guides/build-with-ai/', 'How it works') ?></p>
         <p class="osf-key-line">Form key:
             <span class="osf-copy"><code><?= h((string) $formKey) ?></code>
@@ -271,12 +253,13 @@ $guide = static fn (string $url, string $text): string
         <?php if ($embedStatus->copiedUrl !== ''): ?>
             <div class="osf-flash osf-flash--info" role="note">
                 <?= icon('info') ?>
-                <span>You opened this page at <strong><?= h($installUrl) ?></strong>. The embed code that you last copied
-                    uses <strong><?= h($embedStatus->copiedUrl) ?></strong>. Your website keeps using that address, so you do
-                    not have to change anything. The code above uses <?= h($installUrl) ?>: copy it only if your website
+                <span>You opened this page at <strong><?= h($installUrl) ?></strong>. The code on your website uses
+                    <strong><?= h($embedStatus->copiedUrl) ?></strong>, which keeps working, so you do not have to
+                    change anything. The code above uses <?= h($installUrl) ?>: copy it only if your website
                     should use this address.</span>
             </div>
         <?php endif; ?>
+        <p class="osf-embed-status" data-embed-status role="status"></p>
         <?php // Sent by admin.js after a copy. ?>
         <form id="embed-copied" method="post" action="/admin/forms/<?= (int) $formId ?>/embed/copied" hidden>
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">

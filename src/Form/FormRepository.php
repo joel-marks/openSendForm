@@ -354,7 +354,7 @@ final class FormRepository
     }
 
     /**
-     * Remember the embed code that the admin copied (see Embed\EmbedStatus).
+     * Remember the embed code that is on the website (see Embed\EmbedStatus).
      *
      * @param array<string, mixed> $record
      */
@@ -364,12 +364,6 @@ final class FormRepository
             'UPDATE forms SET embed_copied = :record, embed_notice = 0 WHERE id = :id',
             ['record' => json_encode($record, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), 'id' => $id]
         );
-    }
-
-    /** Stop recommending the new embed code for a form from before 0.6.0. */
-    public function dismissEmbedNotice(int $id): void
-    {
-        $this->db->execute('UPDATE forms SET embed_notice = 0 WHERE id = :id', ['id' => $id]);
     }
 
     /**

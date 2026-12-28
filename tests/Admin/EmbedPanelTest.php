@@ -86,7 +86,7 @@ final class EmbedPanelTest extends TestCase
         $this->login();
 
         $panel = $this->panel((string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody());
-        self::assertSame(1, preg_match('#<pre id="embed-code" tabindex="0"[^>]*><code data-copied-form="embed-copied">(.*?)</code></pre>#s', $panel, $code));
+        self::assertSame(1, preg_match('#<pre id="embed-code" tabindex="0"[^>]*><code data-copied-form="embed-copied" data-fingerprint="[a-f0-9]{64}">(.*?)</code></pre>#s', $panel, $code));
         self::assertStringStartsWith('<span class="osf-syntax-tag">&lt;form</span> <span class="osf-syntax-attribute">data-osf-key</span>', $code[1]);
         // Shown in colours, and still the same as the copy button gives.
         self::assertSame(1, preg_match('/ data-copy="([^"]*)" data-copied-form="embed-copied"/', $panel, $copy));

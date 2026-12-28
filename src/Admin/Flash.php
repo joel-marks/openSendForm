@@ -27,7 +27,7 @@ final class Flash
 
     /**
      * Queue a message. Type is one of success|error|info (anything else is
-     * treated as info by the renderer). A link follows the message.
+     * treated as info by the renderer), or saved, which only the bar on a form's page shows. A link follows the message.
      *
      * @param array{href: string, text: string}|null $link
      */

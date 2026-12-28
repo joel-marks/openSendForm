@@ -1141,34 +1141,99 @@ input[type="checkbox"].osf-switch:focus-visible {
 .osf-badge[hidden] { display: none; }
 .osf-badge--wrap   { white-space: normal; border-radius: var(--osf-radius); }
 
-/* --- Embed code notices (form edit page) ------------------------------- */
+/* --- The bar on a form's page (_form_bar.php): what to do next -----------
+   It sticks to the top of the window. Its top border and corners are then above
+   the edge, so that it looks like a part of the window. ------------------- */
+
+.osf-bar {
+    position: sticky;
+    top: calc(-1 * (var(--osf-radius) + 0.0625rem));
+    z-index: 10;   /* over the copy buttons, below the account menu */
+    margin-bottom: var(--osf-space-4);
+    padding: var(--osf-space-3);
+    border: 0.0625rem solid var(--osf-bar-line);
+    border-radius: var(--osf-radius);
+    background: linear-gradient(var(--osf-bar-tint), var(--osf-bar-tint)), var(--osf-bg);
+}
+
+.osf-bar[data-tone="info"]    { --osf-bar-line: var(--osf-info);    --osf-bar-tint: var(--osf-info-subtle); }
+.osf-bar[data-tone="warning"] { --osf-bar-line: var(--osf-warning); --osf-bar-tint: var(--osf-warning-subtle); }
+.osf-bar[data-tone="success"] { --osf-bar-line: var(--osf-success); --osf-bar-tint: var(--osf-success-subtle); }
+
+.osf-bar[hidden],
+.osf-bar [hidden],
+[data-form-actions][hidden] { display: none; }
+
+.osf-bar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--osf-space-2) var(--osf-space-4);
+}
+
+.osf-bar p,
+.osf-bar form { margin: 0; }
+
+.osf-bar-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--osf-space-2);
+}
+
+/* Scrolls by itself, so that the bar never fills the window. */
+.osf-bar-changes {
+    max-height: min(24rem, 50vh);
+    margin-top: var(--osf-space-3);
+    padding-top: var(--osf-space-3);
+    border-top: 0.0625rem solid var(--osf-border);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.osf-change { margin-top: var(--osf-space-3); }
+
+.osf-diff {
+    margin: var(--osf-space-1) 0 0;
+    padding: var(--osf-space-2) 0;
+}
+
+/* As wide as the longest line, so that the colour does not stop when it scrolls. */
+.osf-diff code {
+    display: inline-block;
+    min-width: 100%;
+    font-size: 0.8rem;
+}
+
+.osf-diff del,
+.osf-diff ins {
+    display: block;
+    padding: 0 var(--osf-space-3);
+    color: var(--osf-text);
+    text-decoration: none;
+}
+
+.osf-diff del { background: var(--osf-danger-subtle); }
+.osf-diff ins { background: var(--osf-success-subtle); }
+
+/* What is scrolled to, or gets the focus, is never behind the bar. admin.js
+   measures the bar; the lengths here are for a page without JavaScript. */
+html:has(.osf-bar:not([hidden])) { scroll-padding-top: var(--osf-bar-height, 4.5rem); }
+
+@media (max-width: 47.99rem) {
+    html:has(.osf-bar:not([hidden])) { scroll-padding-top: var(--osf-bar-height, 8rem); }
+    .osf-bar { font-size: 0.9rem; padding: var(--osf-space-2) var(--osf-space-3); }
+    /* Three buttons in one row on most phones. */
+    .osf-bar-buttons { gap: var(--osf-space-1); }
+    .osf-bar-buttons .osf-btn-sm { padding: var(--osf-space-1) var(--osf-space-2); font-size: 0.8rem; }
+    .osf-bar-buttons svg { display: none; }
+}
 
 /* Filled in by admin.js; no gap while empty. */
-.osf-embed-status:empty,
-.osf-embed-warning:empty { margin: 0; }
+.osf-embed-status:empty { margin: 0; }
 
-.osf-embed-warning {
-    margin: var(--osf-space-1) 0;
-    color: var(--osf-warning);
-    font-size: 0.875rem;
-    font-weight: 600;
-}
-
-.osf-embed-parts {
-    margin: 0 0 var(--osf-space-4);
-    padding: 0;
-    list-style: none;
-}
-
-.osf-embed-parts pre {
-    max-height: 12rem;
-    margin: var(--osf-space-1) 0 var(--osf-space-3);
-    padding: var(--osf-space-2) var(--osf-space-3);
-}
-
-.osf-flash > form { margin-bottom: 0; }
-
-.osf-flash > form,
+/* The button of a note on the dashboard, below its text. */
 .osf-nudge > div > form { margin-top: var(--osf-space-2); }
 
 /* --- Code box: the copy button inside it, and a short version ----------- */

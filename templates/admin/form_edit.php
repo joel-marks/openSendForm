@@ -159,7 +159,7 @@ $guide = static fn (string $url, string $text): string
 
         <fieldset>
             <legend><strong>Cloudflare Turnstile</strong> (optional)
-                <?php if ($marks): ?><span class="osf-badge osf-badge--info" data-embed-mark="turnstile">on or off changes embed code</span><?php endif; ?></legend>
+                <?php if ($marks): ?><span class="osf-badge osf-badge--info osf-badge--wrap" data-embed-mark="turnstile">on or off changes embed code</span><?php endif; ?></legend>
             <p class="osf-embed-warning" data-embed-warning="turnstile" role="status"></p>
             <p><small>A spam check that needs both keys. <?= $guide('https://opensendform.com/guides/turnstile/', 'How to set it up') ?></small></p>
 

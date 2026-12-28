@@ -2,9 +2,9 @@
  * OpenSendForm — what the admin panel says about embed code (REAL Firefox and Chromium).
  *
  * The form edit page marks the settings that change the embed code, warns while
- * they are edited, remembers a press of Copy, and shows a notice while the website
- * has older code. Everything but the live warning must also work without
- * JavaScript. The server side is tested in tests/Admin/EmbedNoticesTest.php.
+ * they are edited, remembers a copy by button or by hand, and shows a notice while the
+ * website has older code. The code box shows its first lines, with the copy button
+ * inside it. Without JavaScript all code is shown and the notices still work. The server side is tested in tests/Admin/EmbedNoticesTest.php.
  *
  * The script starts its own PHP server with a scratch database in a temporary
  * folder; your installation is not touched. Not part of `composer test` or CI.
@@ -25,6 +25,7 @@ import { chromium, firefox } from 'playwright';
 
 const ROOT = join(import.meta.dirname, '../..');
 const WIDTHS = [280, 375, 768, 1280];
+const THEMES = ['light', 'dark'];
 const PASSWORD = 'correct-horse-battery-staple';
 
 const base = mkdtempSync(join(tmpdir(), 'osf-embed-admin-'));
@@ -76,6 +77,7 @@ async function admin(browser, options = {}, host = HOST) {
   // Pages of one browser share the clipboard, so keep each page's copies apart.
   await context.addInitScript(() => {
     if (navigator.clipboard) navigator.clipboard.writeText = async (text) => { window.copiedText = text; };
+    document.addEventListener('copy', () => { window.copiedByHand = String(getSelection()); });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -90,6 +92,21 @@ const edit = (page, id, host = HOST) => page.goto(`${host}/admin/forms/${id}/edi
 const save = (page) => page.getByRole('button', { name: 'Save changes' }).click();
 const amber = (page) => page.locator('#embed-notice');
 const warnings = (page) => page.locator('.osf-embed-warning').evaluateAll((all) => all.filter((n) => n.textContent).map((n) => n.dataset.embedWarning));
+const COPY = { name: 'Copy the embed code' };
+const code = (page) => page.locator('#embed-code');
+const toggle = (page) => page.locator('[data-code-toggle]');
+/** Press the copy button in the code box, and wait until the server knows. */
+const copyCode = async (page) => {
+  const answer = copied(page);
+  await page.getByRole('button', COPY).click();
+  equal('recorded', (await answer).status(), 204);
+};
+/** Requests that record a copy. */
+const counter = (page) => {
+  const seen = { count: 0 };
+  page.on('request', (r) => { if (r.url().endsWith('/embed/copied')) seen.count++; });
+  return seen;
+};
 const copied = (page) => page.waitForResponse((r) => r.url().endsWith('/embed/copied'));
 const CHANGED = 'Saved. Your website code has changed. Copy it again and update your website.';
 const UNCHANGED = 'Saved. Your website code has not changed.';
@@ -142,13 +159,12 @@ const tests = {
     const page = await admin(b);
     const id = newForm();
     await edit(page, id);
-    let answer = copied(page);
-    await page.getByRole('button', { name: 'Copy embed code' }).click();
-    equal('recorded', (await answer).status(), 204);
+    let answer;
+    await copyCode(page);
     await page.locator('[data-embed-status]').getByText('This page will tell you').waitFor();
     equal('address', record(id).url, HOST);
-    const code = await page.locator('#embed > pre').innerText();
-    equal('clipboard', (await page.evaluate(() => window.copiedText)).trim(), code.trim());
+    const text = await code(page).innerText();
+    equal('clipboard', (await page.evaluate(() => window.copiedText)).trim(), text.trim());
 
     await page.fill('#contact_email', 'hi@example.com');
     await save(page);
@@ -181,8 +197,7 @@ const tests = {
     await page.locator('[data-embed-status]').getByText('This page will tell you').waitFor();
     equal('address', record(id).url, HOST);
     const text = await page.evaluate(() => window.copiedText);
-    const code = await page.locator('#embed > pre').textContent();
-    ok('the exact embed code', text.includes('````html\n' + code + '````\n'));
+    ok('the exact embed code', text.includes('````html\n' + await code(page).textContent() + '````\n'));
     ok('the whole file', text.endsWith(readFileSync(join(ROOT, 'templates/embed/osf-integration.md'), 'utf8')));
     ok('not the recipient', !text.includes('owner@example.com'));
 
@@ -196,37 +211,267 @@ const tests = {
     await edit(page, id);
     equal('gone for good', await amber(page).count(), 0);
   },
-  async 'without JavaScript: the AI instructions can be opened and selected'(b) {
+  async 'without JavaScript: all code is shown, and no button that does nothing'(b) {
     const page = await admin(b, { javaScriptEnabled: false });
+    await edit(page, newForm());
+    ok('the code', /^<form[\s\S]*<\/script>$/.test((await code(page).innerText()).trim()));
+    ok('all of it', await code(page).evaluate((n) => n.scrollHeight <= n.clientHeight + 1 && n.clientHeight > 2000));
+    equal('no buttons', await page.locator('#embed button').evaluateAll((all) => all.filter((n) => n.offsetWidth).length), 0);
+    ok('links', await page.getByRole('link', { name: 'Full guide' }).isVisible() && await page.getByRole('link', { name: 'How it works' }).isVisible());
+    await code(page).focus();
+    ok('keyboard scrolls long lines', await code(page).evaluate((n) => n === document.activeElement));
+  },
+  async 'the code box: ten lines, all of them, and back'(b) {
+    for (const width of [375, 1280]) {
+      const page = await admin(b, { viewport: { width, height: 900 } });
+      await edit(page, newForm());
+      const state = () => code(page).evaluate((n) => ({ lines: Math.round((n.clientHeight - 16) / parseFloat(getComputedStyle(n).lineHeight)),
+        hidden: n.scrollHeight - n.clientHeight > 20, fade: getComputedStyle(n.parentNode, '::after').content !== 'none', tab: n.tabIndex }));
+      equal('at first', await state(), { lines: 10, hidden: true, fade: true, tab: -1 });
+      equal('button', [await toggle(page).innerText(), await toggle(page).getAttribute('aria-expanded')], ['Show all code', 'false']);
+
+      // Tab goes from the guide to Copy, then to the button below: never into hidden code.
+      const stops = async () => {
+        const found = [];
+        await page.getByRole('link', { name: 'Full guide' }).focus();
+        for (let i = 0; i < 3; i++) {
+          await page.keyboard.press('Tab');
+          found.push(await page.evaluate(() => document.activeElement.id || document.activeElement.textContent.trim()));
+        }
+        return found;
+      };
+      equal('stops', await stops(), ['Copy the embed code', 'Show all code', 'Copy AI instructions']);
+      await toggle(page).focus();
+      await page.keyboard.press('Enter');
+      const all = await state();
+      ok('all lines', all.lines > 200);
+      equal('expanded', { ...all, lines: 0 }, { lines: 0, hidden: false, fade: false, tab: 0 });
+      equal('button', [await toggle(page).innerText(), await toggle(page).getAttribute('aria-expanded')], ['Show less', 'true']);
+      equal('stops', await stops(), ['embed-code', 'Copy the embed code', 'Show less']);
+      await toggle(page).click();
+      equal('back', await state(), { lines: 10, hidden: true, fade: true, tab: -1 });
+      ok('the button is still in view', await toggle(page).evaluate((n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+      await page.context().close();
+    }
+  },
+  async 'Copy: always all of the code, by mouse and by keyboard, and it says so'(b) {
+    const page = await admin(b);
+    for (const expanded of [false, true]) {
+      for (const keyboard of [false, true]) {
+        const id = newForm();
+        await edit(page, id);
+        if (expanded) await toggle(page).click();
+        const button = page.locator('#embed .osf-code-copy');
+        const opacity = () => button.evaluate((n) => getComputedStyle(n).opacity);
+        const label = await button.innerHTML();
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(300);
+        equal('not shown at first', await opacity(), '0');
+        const answer = copied(page);
+        if (keyboard) {
+          await page.getByRole('link', { name: 'Full guide' }).focus();
+          for (let i = 0; i < (expanded ? 2 : 1); i++) await page.keyboard.press('Tab');
+          await page.waitForFunction((n) => getComputedStyle(n).opacity === '1', await button.elementHandle());
+          await page.keyboard.press('Enter');
+        } else {
+          await code(page).hover({ position: { x: 20, y: 20 } });
+          await page.waitForFunction((n) => getComputedStyle(n).opacity === '1', await button.elementHandle());
+          await button.click();
+        }
+        equal('says so', await button.innerText(), 'Copied');
+        equal('announced', await page.locator('body > [role=status]').textContent(), 'Copied');
+        equal('recorded', (await answer).status(), 204);
+        equal('all of it', await page.evaluate(() => window.copiedText), await code(page).textContent());
+        equal('address', record(id).url, HOST);
+        await page.waitForFunction(([n, html]) => n.innerHTML === html, [await button.elementHandle(), label]);
+      }
+    }
+  },
+  async 'Copy without the clipboard API, as on http: the page and the focus stay'(b) {
+    const page = await admin(b);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
     const id = newForm();
     await edit(page, id);
-    const text = page.locator('.osf-ai-instructions pre');
-    ok('closed at first', await text.isHidden());
-    await page.getByText('Show the AI instructions').click();
-    ok('open', await text.isVisible());
-    ok('form and file', /osf_[0-9a-f]+[\s\S]*# Add an openSendForm form to a website[\s\S]*More help/.test(await text.innerText()));
-    await page.locator('#embed-copied button').click();
-    await page.getByText('Noted. This page will tell you').waitFor();
-    equal('recorded', record(id).url, HOST);
+    const button = page.locator('#embed .osf-code-copy');
+    await button.focus();
+    // Where the button is in the window: the line above may appear, and the browser makes up for it.
+    const place = () => button.evaluate((n) => Math.round(n.getBoundingClientRect().top / 4));
+    const before = await place();
+    const answer = copied(page);
+    await page.keyboard.press('Enter');
+    equal('recorded', (await answer).status(), 204);
+    equal('says so', await button.innerText(), 'Copied');
+    equal('place', await place(), before);
+    equal('focus', await page.evaluate(() => [document.activeElement.className.includes('osf-code-copy'), document.querySelectorAll('#embed textarea').length]), [true, 0]);
+  },
+  async 'copied by hand: counts only with all of the code'(b) {
+    const page = await admin(b);
+    const sent = counter(page);
+    const copy = () => page.keyboard.press('ControlOrMeta+c');
+    /** Click at one place and Shift-click at another, as people select long text. */
+    const select = async (from, to) => {
+      const at = (which) => code(page).evaluate((n, last) => {
+        const text = n.querySelector('code').firstChild, range = document.createRange(), end = text.data.trimEnd().length;
+        range.setStart(text, last === 'end' ? end - 1 : last === 'line 5' ? text.data.split('\n', 5).join('\n').length - 1 : 0);
+        range.setEnd(text, range.startOffset + 1);
+        n.parentNode.scrollIntoView({ block: last === 'end' ? 'end' : 'start' });
+        const r = range.getBoundingClientRect();
+        return { x: last === 'start' ? r.left + 1 : r.right - 1, y: r.top + r.height / 2 };
+      }, which);
+      await page.locator('#embed-heading').click(); // lets go of an earlier selection
+      let p = await at(from);
+      await page.mouse.click(p.x, p.y);
+      p = await at(to);
+      await page.keyboard.down('Shift');
+      await page.mouse.click(p.x, p.y);
+      await page.keyboard.up('Shift');
+    };
+
+    // Expanded: a part, then all of it.
+    let id = newForm();
+    await edit(page, id);
+    await toggle(page).click();
+    await select('start', 'line 5');
+    await copy();
+    await page.waitForFunction(() => window.copiedByHand?.startsWith('<form'));
+    await page.waitForTimeout(300);
+    equal('a part does not count', [sent.count, record(id)], [0, null]);
+    await select('start', 'end');
+    let answer = copied(page);
+    await copy();
+    equal('recorded', (await answer).status(), 204);
+    const all = (await code(page).textContent()).trim();
+    const got = (await page.evaluate(() => window.copiedByHand)).trim();
+    equal('the same code', [got.length, got.slice(0, 60), got.slice(-60)], [all.length, all.slice(0, 60), all.slice(-60)]);
+    ok('exactly', got === all);
+    equal('address', record(id).url, HOST);
+    await page.locator('[data-embed-status]').getByText('This page will tell you').waitFor();
+
+    // Collapsed: what can be seen, then everything.
+    id = newForm();
+    await edit(page, id);
+    sent.count = 0;
+    await select('start', 'line 5');
+    await copy();
+    await page.waitForTimeout(300);
+    equal('the visible lines do not count', [sent.count, record(id)], [0, null]);
+    await page.evaluate(() => getSelection().selectAllChildren(document.querySelector('#embed-code')));
+    answer = copied(page);
+    await copy();
+    equal('recorded', (await answer).status(), 204);
+    equal('the same code', (await page.evaluate(() => window.copiedByHand)).trim(), (await code(page).textContent()).trim());
+    ok('address', record(id).url === HOST);
+
+    // Other text, and text in a field.
+    id = newForm();
+    await edit(page, id);
+    sent.count = 0;
+    await page.locator('#name').selectText();
+    await copy();
+    await page.waitForTimeout(300);
+    equal('a field does not count', [sent.count, record(id)], [0, null]);
+  },
+  async 'no hover: Copy is always visible'(b, engine) {
+    // Firefox has no touch emulation, but a setting for what the pointer can do: coarse, no hover.
+    const own = engine.name() === 'firefox'
+      ? await engine.launch({ firefoxUserPrefs: { 'ui.primaryPointerCapabilities': 1, 'ui.allPointerCapabilities': 1 } }) : null;
+    const page = await admin(own ?? b, { viewport: { width: 375, height: 800 }, ...(own ? {} : { isMobile: true, hasTouch: true }) });
+    const id = newForm();
+    await edit(page, id);
+    ok('no hover here', await page.evaluate(() => matchMedia('(hover: none)').matches));
+    const button = page.getByRole('button', COPY);
+    equal('visible', await button.evaluate((n) => getComputedStyle(n).opacity), '1');
+    const answer = copied(page);
+    await (own ? button.click() : button.tap());
+    equal('recorded', (await answer).status(), 204);
+    await own?.close();
+  },
+  async 'Turnstile greys out sending without JavaScript, and its value is kept'(b) {
+    const box = (page) => page.locator('#allow_nojs');
+    const OFF = 'Not available with Turnstile, which needs JavaScript.';
+    const greyed = async (page) => [await box(page).isDisabled(), await page.getByText(OFF).isVisible(), await page.getByText('Lets visitors without JavaScript').isVisible()];
+    const saved = (id) => JSON.parse(php("$f = $repo->findById((int) $argv[1]); echo json_encode([$f['allow_nojs'], $f['turnstile_sitekey'] !== null]);", String(id)));
+    for (const javaScriptEnabled of [true, false]) {
+      for (const nojs of [true, false]) {
+        const page = await admin(b, { javaScriptEnabled });
+        const id = newForm('', nojs, true);
+        await edit(page, id);
+        equal('greyed out', await greyed(page), [true, true, false]);
+        equal('still ticked or not', await box(page).isChecked(), nojs);
+        await page.fill('#name', 'Other');
+        await save(page);
+        await page.getByText(UNCHANGED).waitFor();
+        equal('kept', saved(id), [Number(nojs), true]);
+        // Turnstile off again.
+        await page.fill('#turnstile_sitekey', '');
+        if (javaScriptEnabled) equal('at once', await greyed(page), [false, false, true]);
+        await save(page);
+        await page.getByText('Saved.').waitFor();
+        equal('kept', saved(id), [Number(nojs), false]);
+        equal('available', await greyed(page), [false, false, true]);
+        await page.context().close();
+      }
+    }
+    // Live, on a new form, and a change made after turning Turnstile off.
+    const page = await admin(b);
+    await page.goto(`${HOST}/admin/forms/new`);
+    equal('available', await greyed(page), [false, false, true]);
+    await page.fill('#turnstile_sitekey', 'site');
+    equal('one key is not enough', await greyed(page), [false, false, true]);
+    await page.fill('#turnstile_secret', 'secret');
+    equal('both keys', await greyed(page), [true, true, false]);
+    const id = newForm('', true, true);
+    await edit(page, id);
+    await page.fill('#turnstile_sitekey', '');
+    await box(page).uncheck();
+    await save(page);
+    await page.getByText('Saved.').waitFor();
+    equal('the change counts', saved(id), [0, false]);
+  },
+  async 'My website is up to date: one button in every notice'(b) {
+    for (const javaScriptEnabled of [true, false]) {
+      const page = await admin(b, { javaScriptEnabled });
+      const button = page.getByRole('button', { name: 'My website is up to date' });
+      const press = async (id) => {
+        equal('one button', await button.count(), 1);
+        await button.click();
+        await page.getByText('Noted. This page will tell you').waitFor();
+        equal('gone', await button.count(), 0);
+        equal('recorded', record(id).url, HOST);
+      };
+      const id = newForm();
+      await edit(page, id);
+      equal('nothing to answer', await button.count(), 0);
+      legacy(id);
+      await edit(page, id);
+      await press(id);
+      upgrade(id);
+      await edit(page, id);
+      await press(id);
+      await page.fill('#contact_email', 'hi@example.com');
+      await save(page);
+      await page.getByText(CHANGED).waitFor();
+      await press(id);
+      await page.context().close();
+    }
   },
   async 'the owner, the policy and the tick box: saved, offered, copied'(b) {
     const page = await admin(b);
     const id = newForm();
     await edit(page, id);
-    ok('recommended', await page.getByText('add the address of your privacy policy').isVisible());
-    let answer = copied(page);
-    await page.getByRole('button', { name: 'Copy embed code' }).click();
-    await answer;
+    ok('recommended', await page.getByText('Recommended:').isVisible());
+    let answer;
+    await copyCode(page);
     await page.fill('#website_owner', 'Example Ltd');
     await page.fill('#privacy_url', 'https://example.com/privacy');
     await page.check('#consent');
     await save(page);
     await page.getByText(CHANGED).waitFor();
-    equal('no advice any more', await page.getByText('add the address of your privacy policy').count(), 0);
+    equal('no advice any more', await page.getByText('Recommended:').count(), 0);
     equal('no warnings after saving', await warnings(page), []);
-    const code = await page.locator('#embed > pre').innerText();
-    ok('notice', code.includes('<p data-osf-notice>Example Ltd will use') && code.includes('<a href="https://example.com/privacy"'));
-    ok('tick box', code.includes('name="consent" value="yes" required> I agree that Example Ltd may'));
+    const text = await code(page).innerText();
+    ok('notice', text.includes('<p data-osf-notice>Example Ltd will use') && text.includes('<a href="https://example.com/privacy"'));
+    ok('tick box', text.includes('name="consent" value="yes" required> I agree that Example Ltd may'));
     const buttons = amber(page).getByRole('button', { name: /^Copy: / });
     equal('parts', await buttons.count(), 2);
     await buttons.nth(0).click();
@@ -241,9 +486,8 @@ const tests = {
     const page = await admin(b);
     const id = newForm();
     await edit(page, id);
-    let answer = copied(page);
-    await page.getByRole('button', { name: 'Copy embed code' }).click();
-    await answer;
+    let answer;
+    await copyCode(page);
     await page.check('#allow_nojs');
     await save(page);
     let sent = 0;
@@ -267,7 +511,7 @@ const tests = {
     await tab.fill('#contact_email', 'hi@example.com');
     await save(tab);
     await tab.getByText(CHANGED).waitFor();
-    await page.getByRole('button', { name: 'Copy embed code' }).click();
+    await page.getByRole('button', COPY).click();
     await page.getByText('Reload the page and copy it again.').waitFor();
     equal('nothing recorded', record(id), null);
   },
@@ -279,7 +523,9 @@ const tests = {
     await page.getByText('Embed code was improved in version 0.6.0.').waitFor();
     await page.getByRole('button', { name: 'Dismiss' }).click();
     equal('dismissed', await page.getByText('Embed code was improved').count(), 0);
-    await page.locator('#embed-copied button').click();
+    legacy(id);
+    await edit(page, id);
+    await page.getByRole('button', { name: 'My website is up to date' }).click();
     await page.getByText('Noted. This page will tell you').waitFor();
 
     await page.fill('#name', 'Other');
@@ -290,7 +536,7 @@ const tests = {
     await save(page);
     await page.getByText(CHANGED).waitFor();
     ok('the new form tag can be selected', (await amber(page).locator('pre').innerText()).includes('data-osf-contact="hi@example.com"'));
-    await amber(page).getByRole('button', { name: 'I have copied it' }).click();
+    await amber(page).getByRole('button', { name: 'My website is up to date' }).click();
     equal('gone', await amber(page).count(), 0);
 
     upgrade(id);
@@ -302,9 +548,7 @@ const tests = {
     const page = await admin(b);
     const id = newForm();
     await edit(page, id);
-    const answer = copied(page);
-    await page.getByRole('button', { name: 'Copy embed code' }).click();
-    await answer;
+    await copyCode(page);
     const other = await admin(b, {}, OTHER);
     await edit(other, id, OTHER);
     const note = await other.locator('[data-embed-notice]').innerText();
@@ -318,12 +562,10 @@ for (const width of WIDTHS) {
     const page = await admin(b, { viewport: { width, height: 900 } });
     const id = newForm();
     await edit(page, id);
-    const answer = copied(page);
-    await page.getByRole('button', { name: 'Copy embed code' }).click();
-    await answer;
+    await copyCode(page);
     await page.check('#allow_nojs');
     await page.fill('#contact_email', 'someone.with.a.long.address@subdomain.example.com');
-    equal('warnings', await warnings(page), ['contact', 'nojs']);
+    equal('warnings', await warnings(page), ['nojs', 'contact']);
     /** Nothing sticks out of the page, and nothing in the notices out of its box. */
     const fits = () => page.evaluate(() => {
       const wide = document.documentElement.scrollWidth - innerWidth;
@@ -333,7 +575,20 @@ for (const width of WIDTHS) {
       }).map((n) => n.outerHTML.slice(0, 80));
       return [wide > 0 ? wide : 0, out];
     });
-    await page.getByText('Show the AI instructions').click();
+    for (const theme of THEMES) {
+      await page.evaluate((t) => localStorage.setItem('osf-theme', t), theme);
+      await edit(page, id);
+      equal(`${theme}, short`, await fits(), [0, []]);
+      equal('theme', await page.evaluate(() => document.documentElement.dataset.theme), theme);
+      ok('the copy button is in the box', await page.locator('.osf-code').evaluate((n) => {
+        const box = n.getBoundingClientRect(), r = n.querySelector('button').getBoundingClientRect();
+        return r.right <= box.right && r.left >= box.left && r.top >= box.top && r.bottom <= box.bottom;
+      }));
+      await toggle(page).click();
+      equal(`${theme}, all code`, await fits(), [0, []]);
+    }
+    await page.check('#allow_nojs');
+    await page.fill('#contact_email', 'someone.with.a.long.address@subdomain.example.com');
     equal('while editing', await fits(), [0, []]);
     await save(page);
     ok('amber', await amber(page).isVisible());
@@ -347,55 +602,43 @@ for (const width of WIDTHS) {
 async function screenshots(folder) {
   mkdirSync(folder, { recursive: true });
   const b = await chromium.launch();
-  let count = 0;
-  for (const theme of ['light', 'dark']) {
-    const page = await admin(b, { viewport: { width: 1100, height: 760 }, deviceScaleFactor: 2 });
+  const made = await Promise.all(THEMES.flatMap((theme) => [['wide', 1280], ['narrow', 375]].map(async ([size, width]) => {
+    let count = 0;
+    const page = await admin(b, { viewport: { width, height: 900 }, deviceScaleFactor: 2, ...(size === 'narrow' ? { isMobile: true, hasTouch: true } : {}) });
     await page.evaluate((t) => localStorage.setItem('osf-theme', t), theme);
-    const shot = async (name) => { await page.screenshot({ path: join(folder, `${name}-${theme}.png`) }); count++; };
-    const copy = async () => { const answer = copied(page); await page.getByRole('button', { name: 'Copy embed code' }).click(); await answer; };
+    const shot = async (name, part) => {
+      await (part ? page.locator(part).first() : page).screenshot({ path: join(folder, `${name}-${theme}-${size}.png`), ...(part ? {} : { fullPage: true }) });
+      count++;
+    };
     const id = newForm();
-    legacy(id);
     await edit(page, id);
-    await shot('notice-before-0.6.0');
-    await copy();
-    await page.evaluate(() => scrollTo(0, 0));
-    await shot('notice-copied');
-    await page.locator('#embed').scrollIntoViewIfNeeded();
-    await page.evaluate(() => document.querySelector('#embed').scrollIntoView());
-    await shot('embed-panel');
-    await edit(page, id);
+    await shot('page');
+    if (size === 'wide') await code(page).hover({ position: { x: 20, y: 20 } });
+    await page.waitForTimeout(300);
+    await shot('code', '#embed');
+    await copyCode(page);
+    await shot('code-copied', '#embed');
+    await toggle(page).click();
+    await shot('code-all', '#embed');
     await page.fill('#contact_email', 'hello@example.com');
-    await page.check('#allow_nojs');
-    await page.locator('#contact_email').evaluate((n) => n.closest('.osf-field').scrollIntoView({ block: 'center' }));
-    await shot('warning-contact-while-editing');
-    await page.locator('#allow_nojs').evaluate((n) => n.closest('.osf-field').scrollIntoView({ block: 'center' }));
-    await shot('warning-javascript-and-marks');
-    await page.uncheck('#allow_nojs');
     await save(page);
-    await shot('saved-changed-and-amber-notice');
-    await page.goto(`${HOST}/admin/forms`);
-    await shot('forms-list-badge');
-    await edit(page, id);
-    await copy();
-    await page.check('#allow_nojs');
-    await save(page);
-    await edit(page, id);
-    await shot('amber-notice-several-parts');
-    await copy();
-    await page.fill('#name', 'Contact us');
-    await save(page);
-    await shot('saved-not-changed');
+    await shot('notice-changed', '#embed-notice');
+    await copyCode(page);
     upgrade(id);
     await edit(page, id);
-    await shot('notice-newer-code');
-    await copy();
-    php("$r = $repo->findById((int) $argv[1])['embed_copied']; $r['url'] = 'https://forms.example.com'; $f = $repo->findById((int) $argv[1]); $r['fingerprint'] = OpenSendForm\\Embed\\EmbedStatus::fingerprint($f, $r['url']); $repo->setEmbedCopied((int) $argv[1], $r);", String(id));
-    await edit(page, id);
-    await shot('notice-other-address');
+    await shot('notice-newer', '[data-embed-notice]');
+    const old = newForm('', true, true);
+    legacy(old);
+    await edit(page, old);
+    await shot('notice-before-0.6.0', '[data-embed-notice]');
+    await shot('greyed-out', 'section[aria-labelledby=group-spam]');
+    await page.goto(`${HOST}/admin/forms/new`);
+    await shot('new-form');
     await page.context().close();
-  }
+    return count;
+  })));
   await b.close();
-  console.log(`${count} screenshots in ${folder}`);
+  console.log(`${made.reduce((a, n) => a + n)} screenshots in ${folder}`);
 }
 
 let failed = 0;
@@ -410,7 +653,7 @@ try {
       let passed = 0;
       await Promise.all(Array.from({ length: 4 }, async () => {
         for (let next; (next = queue.shift());) {
-          await next[1](browser).then(() => { passed++; }, (e) => {
+          await next[1](browser, engine).then(() => { passed++; }, (e) => {
             failed++;
             console.log(`FAILED ${engine.name()}: ${next[0]}\n  ${e.message.slice(0, 600)}`);
           });

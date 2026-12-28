@@ -32,7 +32,8 @@
  *   TRACE=<folder> node tests/browser/embed-resilience.mjs   save a trace and the state of the page
  *                                                       for each check that fails
  *   STARTER=v0.6.0 node tests/browser/embed-resilience.mjs   with the starter of that release,
- *                                                       without the checks of the reserved box
+ *                                                       without the checks of the reserved box (before 0.10)
+ *                                                       and of the current layout
  *
  * About ten minutes in one go, one browser at a time. EXIT CODE: 0 iff every check passed in both browsers.
  */
@@ -2417,7 +2418,9 @@ try {
     const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
     const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? ''))
       // Older starters make no box. That they work without one is checked in the normal run.
-      .filter(([name]) => !OLD_BOX || !name.startsWith('box:')).filter((_, i) => i % parts === part - 1);
+      .filter(([name]) => !OLD_BOX || !name.startsWith('box:'))
+      // About the current code. What older code does in the same places is in 'nothing moves on connecting', in the normal run.
+      .filter(([name]) => !process.env.STARTER || !/^(last row|nothing moves on connecting|notice: smaller|box: square)/.test(name)).filter((_, i) => i % parts === part - 1);
     const { BROWSER, TRACE } = process.env;
     await Promise.all((BROWSER ?? 'firefox,chromium').split(',').map(async (name) => {
       const engine = playwright[name];

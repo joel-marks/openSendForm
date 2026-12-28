@@ -309,10 +309,10 @@
       unrow();
     }
 
-    /** Without a box, only a row that places the button stays. */
+    /** Without a box, only format 3 keeps its button on the right. */
     function unrow() {
       var row = state.row;
-      if (row && !(row.className === 'osf-bar' && row.contains(findSubmit(form)))) { plain(row); }
+      if (row && !(form.dataset.osfEmbed > 2 && row.contains(findSubmit(form)))) { plain(row); }
     }
 
     function plain(node) { node.className = node.style.cssText = ''; }
@@ -602,7 +602,7 @@
     var submit = findSubmit(form);
     if (submit) { submit.disabled = false; }
     // Older code keeps its button where it is.
-    if (form.getAttribute('data-osf-embed') > 2) { osf.arrange(form.hasAttribute('data-osf-turnstile')); }
+    if (form.dataset.osfEmbed > 2) { osf.arrange(form.hasAttribute('data-osf-turnstile')); }
 
     form.addEventListener('submit', function (event) {
       event.preventDefault();

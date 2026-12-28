@@ -3223,3 +3223,25 @@ and operator-approved.
   not change. Docs build, link check and 19 checker tests OK. The zip is about 1,029,400 bytes.
 - Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, edit form page.
 - After Joel's review: all decisions confirmed, and local addresses without a scheme now get http://.
+
+## 2026-12-28 - Success message, last row, fade and rate limiter, version 0.12.0
+- Branch: feature/success-message, from main (0.11.0 released). Pull request to main open, not merged, not released.
+- Tasks: all 6, and the addition that Joel approved during the sprint (A to F): starter.js and the embed code may change, embed format 3, version
+  0.12.0 instead of 0.11.1.
+- One success message over the hidden form; confetti from Send another; the last row with the box left and the button right; `<small>` in the
+  notice; square box; older starters keep their row; AI instructions version 5 (18,773 bytes, limit 19 KB); guides, README, manual test page.
+- Fade with the real widget and Cloudflare's test keys, frame by frame: clearly visible (three or more steps between 10% and 90%) in 10 of 10 in
+  Chromium and 10 of 10 in Firefox, twice in a row. Kept.
+- Rate limiter: 50 simultaneous requests to a server with 50 workers: exactly 5 of 50 allowed with a limit of 5 for sign-in, two-factor codes
+  and submissions, no errors. The same test with the old limiter let 6 sign-ins through in one of two runs.
+- Test results: PHPUnit 1512 tests OK, run file by file, 6 at a time. `embed-resilience.mjs` with the final code: 195 of 195 in Firefox 153 and in
+  Chromium 151, which includes the checks of old code without a starter; with the 0.10.0 starter 184 of 184 in Chromium.
+  `form-page.mjs`: 26 of 27 in Chromium and 25 of 27 in Firefox; the two that failed (a test that did not know `<small>`, and one that timed out
+  beside other work) passed when repeated. `turnstile-real.mjs` OK, before two last small changes in `osf.js` that do not touch the fade.
+  Docs build, link check and 19 checker tests OK.
+- Joel reduced the testing at the end: no full run of the final code with the 0.6.0, 0.7.0 and 0.11.0 starters, no recordings, four screenshots. A
+  full run with those starters just before the last fix showed one fault, an invisible widget with older code moved the button to the right.
+  It was fixed and that check passed with all four old starters in both browsers. The other failures there were checks of the new
+  layout, which do not apply to older code and are now left out, and one timeout that passed when repeated.
+- Deviations: `osf.js` was at its limit, so some code for very old browsers and some comments were shortened; behaviour is the same.
+  Decisions beyond the prompt are in QUESTIONS.md, success message and last row.

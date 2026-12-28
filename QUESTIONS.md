@@ -1033,3 +1033,24 @@ Nothing blocks. Please confirm or correct:
 9. **Forms from before 0.6.0** get the "newer code" text too. What changed then says to replace all of the code, as nobody knows what they have.
 10. **CLAUDE.md:** one line was changed, because the sub-navigation is now on System only.
 11. **CONTEXT.md is about twice its limit of 150 lines,** as it was before. Shortening it means deciding which rulings to drop.
+
+## Success message and last row (2026-12-28, feature/success-message)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Code of format 1 on a form with Turnstile still moves once.** That is code from before 0.10.0, or without a starter. It keeps no place free for
+   the box, so when it connects, the box needs room and the button goes to the right. "Must not jump" and "code without a starter box gets
+   the new layout" cannot both hold there. The fields above do not move, and nothing moves again when the widget appears. Formats 2 and 3, and
+   all code without Turnstile, move by 0 px. The new code is the cure.
+2. **The box is square on older code too,** also where a website rounded it as the guides said until now. Such a box changes its corners when
+   the form connects, as osf.js then adds the rule. Nothing moves.
+3. **"It" gets the focus: the message, not the button.** A screen reader then reads the heading and the text once, Tab goes to Send another, and Enter
+   pressed twice does not bring back the form by accident.
+4. **When the visitor is typing elsewhere, the page does not scroll to the message either.**
+5. **Without `--osf-accent`, Send another looks like the text around it.** Before, it was blue, which is not a colour of the website.
+6. **A form that is lower than the message** grows with it, so there the content below does move. An example is a form with one field.
+7. **A button at full width in the website's CSS** stays at full width in a form without Turnstile. Beside the box it gets its own width.
+8. **Confetti waits until the page has stopped scrolling** to the message, two seconds at most. After that there is none.
+9. **The spinner made the send button 2 to 5 px higher while sending,** so the page below moved. Fixed here, as the message must not move it.
+10. **`turnstile-real.mjs` did not work since 0.11.0:** it still passed the contact email to `EmbedCode::build()`. Fixed.
+11. **Firefox could show the widget for one frame before the fade,** also in 0.11.0. The wrapper is now transparent from the start.

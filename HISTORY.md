@@ -3245,3 +3245,4 @@ and operator-approved.
   layout, which do not apply to older code and are now left out, and one timeout that passed when repeated.
 - Deviations: `osf.js` was at its limit, so some code for very old browsers and some comments were shortened; behaviour is the same.
   Decisions beyond the prompt are in QUESTIONS.md, success message and last row.
+- After Joel's review: three points accepted (older code that moves once, the square box on older code, a form lower than the message).

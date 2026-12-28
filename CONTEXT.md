@@ -1,13 +1,13 @@
 # openSendForm — current state
 
-Last updated: 2026-12-28 (0.12.0: success message, last row, fade, rate limiter; branch `feature/success-message`, pull request to main, not released, Claude Code)
+Last updated: 2026-12-28 (0.12.0: success message, last row, fade, rate limiter; pull request #73, released as v0.12.0 from main, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end, **v0.11.0** (released): a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, **v0.12.0**: a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
-with rollback, and zero-noise monitoring. **0.12.0** (this branch): one success message in place of the form, a new last
+with rollback, and zero-noise monitoring. New in **0.12.0**: one success message in place of the form, a new last
 row (embed format 3, websites need the new code once), a visible fade, and a rate limiter that simultaneous requests cannot pass.
 Suite: **1512 tests**, plus 195 embed and 27 form page browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**

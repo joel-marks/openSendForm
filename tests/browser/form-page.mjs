@@ -82,10 +82,15 @@ async function admin(browser, options = {}, host = HOST) {
 const edit = (page, id, host = HOST) => page.goto(`${host}/admin/forms/${id}/edit`);
 /** The bar's button with JavaScript, and the one at the bottom without. */
 const save = (page) => page.locator('button[type=submit]:visible', { hasText: /^\s*Save\s*$/ }).last().click();
+/**
+ * A page that was just saved shows the bar before admin.js has run, which then
+ * changes it. So both wait for the page to have loaded.
+ */
+const loaded = (page) => page.waitForLoadState();
 /** What the bar says, or null without one. */
-const bar = async (page) => (await page.locator('.osf-bar').isVisible()
+const bar = async (page) => (await loaded(page), await page.locator('.osf-bar').isVisible()
   ? (await page.locator('.osf-bar-row:visible > p').innerText()).replace(/\s+/g, ' ').trim() : null);
-const barButtons = (page) => page.locator('.osf-bar-row:visible .osf-bar-buttons :is(button, [role=button])').evaluateAll((all) => all.filter((n) => n.offsetWidth).map((n) => n.textContent.trim()));
+const barButtons = async (page) => (await loaded(page), page.locator('.osf-bar-row:visible .osf-bar-buttons :is(button, [role=button])').evaluateAll((all) => all.filter((n) => n.offsetWidth).map((n) => n.textContent.trim())));
 /** Away from unsaved changes, without the question. */
 const leave = (page) => page.locator('[data-discard]').click();
 /** At the end of the name, key by key: browsers ask before leaving only after a real key. */
@@ -315,8 +320,7 @@ const tests = {
     await page.fill('#website_owner', 'Example Ltd');
     await save(page);
     await page.locator('.osf-bar', { hasText: NEEDS }).waitFor();
-    // The bar is there before admin.js has run.
-    await page.waitForLoadState();
+    await loaded(page);
     const button = page.getByRole('button', { name: 'What changed' });
     const panel = page.locator('#bar-changes');
     ok('closed', !(await panel.isVisible()) && await button.getAttribute('aria-expanded') === 'false');

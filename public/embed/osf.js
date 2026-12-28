@@ -696,7 +696,7 @@
           + (code === 'maintenance' ? '' : ' If you use a VPN or privacy tool, that may be why.');
       }
       return code === 'token_failed' && isLocal()
-        ? text + ' This form is not connected. Add ' + location.origin + ' to Allowed origins in openSendForm.'
+        ? text + ' This form is not connected. Add ' + location.origin + ' to Website addresses in openSendForm.'
         : text;
     }
 

@@ -48,7 +48,7 @@ Add the website **where the form is shown**. Do not add the address of your open
 - A hostname also covers its subdomains. `example.com` covers `www.example.com`, but not the other way round.
 - The free plan allows 10 hostnames per widget.
 
-This list is separate from **Allowed origins** in openSendForm. Your website must be in both.
+This list is separate from **Website addresses** in openSendForm. Your website must be in both.
 
 ## 2. Add the keys to your form
 
@@ -62,6 +62,8 @@ This list is separate from **Allowed origins** in openSendForm. Your website mus
 openSendForm asks Cloudflare whether the secret key is right. If it is not, nothing is saved and the page says so. If Cloudflare cannot be reached, the key is saved and you are told that it could not be checked.
 
 The list of forms now shows **on** in the **Turnstile** column.
+
+While Turnstile is on, **Allow submissions without JavaScript** is not available, because Turnstile needs JavaScript.
 
 Turning Turnstile on or off changes the embed code. The form's page says so and shows what to replace. The old code keeps working, but the new code keeps a place free for the box, so that nothing moves when it appears.
 
@@ -101,7 +103,7 @@ openSendForm moves the send button into one row with the Turnstile box. To keep 
 ### The widget does not appear
 
 - Check that the **Turnstile** column says **on** in the list of forms.
-- Check that the whole embed code is on your page, including the script. Press **Copy embed code** on the form's page to get it again.
+- Check that the whole embed code is on your page, including the script. You can copy it again on the form's page.
 - Your website may have a Content Security Policy that blocks Turnstile. Allow `https://challenges.cloudflare.com` in both `script-src` and `frame-src`.
 - An ad blocker or privacy extension may block it. Try another browser.
 

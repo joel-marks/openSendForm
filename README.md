@@ -528,7 +528,7 @@ the left (above the content on narrow screens). Bookmarks from before version
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
   recipient, an optional public contact email, the website owner and privacy policy address
-  for the notice in the form, an optional consent tick box, allowed origins (one per line),
+  for the notice in the form, an optional consent tick box, website addresses (one per line),
   how many days undelivered messages are kept, active state and the optional Turnstile
   key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
   form's page, say when a website needs new embed code.
@@ -820,12 +820,12 @@ unreachable - so enable HSTS at the web-server/host level if you want it.
 
 The guides explain this step by step: [Embed a form](https://opensendform.com/guides/embed/), and
 [Build with AI](https://opensendform.com/guides/build-with-ai/) for AI coding tools. **Copy AI
-instructions**, beside *Copy embed code*, copies the form's embed code and public details together with
+instructions**, below the code on the form's page, copies the form's embed code and public details together with
 [the rules for using it](templates/embed/osf-integration.md). That file is the one master: the website
 publishes it as https://opensendform.com/osf-integration.md. Raise its version and date when you change it.
 
 Paste one piece of code into any website. The admin **form-edit** screen shows it ready-filled
-with your form's key and this installation's URL (**Embed code** panel, with a copy button).
+with your form's key and this installation's URL (**Add this form to your website**, with a copy button in the code).
 It is a plain HTML form and a small script, the *starter*. Edit the fields to taste; keep the
 `<form>` tag with its `data-osf-*` attributes, the hidden `_osf_hp` field, the button's `type`
 and the script as they are. Style and translate the notice about personal details, but keep it:
@@ -918,7 +918,7 @@ const adopt = (form) => {
 			+ ' Everything you typed is still here.';
 		if (empty ? code !== 'maintenance' : 0) text += ' If you use a VPN or privacy tool, that may be why.';
 		if (local ? code === 'token_failed' : 0) {
-			text += `\n\nThis form is not connected. Add ${origin} to Allowed origins in openSendForm.`;
+			text += `\n\nThis form is not connected. Add ${origin} to Website addresses in openSendForm.`;
 		}
 		const news = code !== fault || pending || asked;
 		if (code !== fault) console.warn(`openSendForm: ${code} on ${origin}. Help: https://opensendform.com/guides/${
@@ -1070,7 +1070,8 @@ without JavaScript** on (`forms.allow_nojs`): its code keeps the `action` and a 
 visitor without JavaScript is taken to the openSendForm address, which shows whether the message was
 sent. That knowingly gives up the token's min-time bot check for those messages; the origin
 allowlist, rate limits, honeypot and email validation still apply. A form with Turnstile cannot be
-sent without JavaScript either way, so it gets the default code.
+sent without JavaScript either way, so it gets the default code, and the setting is greyed out.
+Its saved value is kept.
 
 **The notice** (`<p data-osf-notice>`) says who uses the visitor's details, and that openSendForm
 normally deletes its copy after delivery. It is plain HTML, so it can be read without JavaScript.
@@ -1087,7 +1088,8 @@ stop working. So a missing line in the email means that no consent was given the
 *Contact email*, *Website owner*, *Privacy policy address*, the consent tick box and its text, *Allow
 submissions without JavaScript*, and turning Turnstile on or off. They are marked on the form's page. The page remembers the code that you last copied,
 says when your website needs new code, and offers the changed lines separately, so that you can keep
-your own fields.
+your own fields. A copy counts when a button is used or when all of the code is selected and copied by hand.
+*My website is up to date* is for websites that have the new code already.
 
 **Connecting.** Nothing is requested from openSendForm or Cloudflare until someone clicks in the form,
 moves into a field or presses Send; opening a link in the form does not count. Then the starter loads
@@ -1194,7 +1196,7 @@ It respects `prefers-reduced-motion` and the success dialog is focus-trapped
 | Code | Meaning |
 | --- | --- |
 | `script_failed` | `osf.js` did not load |
-| `token_failed` | no valid answer to the token request: blocked, offline, or the origin is not allowed |
+| `token_failed` | no valid answer to the token request: blocked, offline, or the website address is not in the form's list |
 | `turnstile_failed_to_load` | connected, but the Turnstile widget did not load |
 | `maintenance` | openSendForm is being upgraded |
 | `network_error` | no valid answer when sending, so the message may or may not have arrived |
@@ -1319,7 +1321,7 @@ your host to exempt the openSendForm address.
 **A form says that it is not available, or that it cannot send?** It got no valid answer from
 openSendForm. Open `/health` on the openSendForm address: it must show JSON. If you see a check page
 ("One moment, please" or similar), ask your host to exempt that address from its bot protection. If
-`/health` is fine, check the form's allowed origins.
+`/health` is fine, check the form's website addresses.
 
 **Host resource warnings?** The hourly `monitor:run` drives exactly one real
 submission through the full pipeline (token fetch, a short min-submit-time wait,

@@ -990,3 +990,21 @@ Nothing blocks. Please confirm or correct:
 9. **Turnstile box, 11 (rounded corners)** is decided by the prompt: `border-radius` and `overflow: hidden` on `.osf-cf`. Documented.
    Turnstile box, 12 (sentences no longer true) is done.
 10. **The AI instructions are 97 bytes under the limit of 18 KB.** The next addition needs room first.
+
+## Form page (2026-12-28, feature/form-page)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Where the settings went.** Contact email and confetti are in Extras, the days for undelivered messages in Delivery, Active in The form.
+2. **Without JavaScript in the admin's browser, a copy cannot be recorded** now that "I have copied it" is gone. Such a person gets no notice
+   about later changes, unless a notice was there once and they pressed "My website is up to date". The embed guide says so.
+3. **Copy AI instructions still counts as copying the code,** as it contains the code. The prompt only names the copy button and copying by hand.
+4. **Select all on the whole page, then copy, counts too:** the selection holds all of the code.
+5. **"My website is up to date" is in all three notices:** changed, newer, and from before 0.6.0. The last one keeps its small dismiss button.
+6. **Error texts for website addresses** no longer say "origin", also in `bin/osf`, which shares them. The API message "Origin is not allowed for
+   this form." is unchanged, as part of the API.
+7. **The AI instructions stay version 3.** Version 3 has not been published yet, so the new name is simply part of it.
+8. **The text under Website addresses says "starting with https://".** `http://` still works, and local testing needs it.
+9. **A failed copy** in the code box selects the code, so that "Press Ctrl+C" works.
+10. **Little room left:** `osf.js` has 5 bytes, `starter.js` 13, the AI instructions 96, and the zip about 26 KB before installs older than
+    0.5.1 on hosts with small limits cannot upload it.

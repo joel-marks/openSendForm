@@ -263,7 +263,7 @@ final class AdminUiTest extends TestCase
         ]);
 
         self::assertSame(422, $response->getStatusCode());
-        self::assertStringContainsString('Invalid origin', (string) $response->getBody());
+        self::assertStringContainsString('A website address must start with https:// or http://', (string) $response->getBody());
         self::assertCount(0, $this->forms->listForms());
     }
 
@@ -365,7 +365,7 @@ final class AdminUiTest extends TestCase
         $body = (string) $this->get("/admin/forms/{$id}/edit")->getBody();
         self::assertStringNotContainsString('the-super-secret-value', $body);
         self::assertStringContainsString('the-site-key', $body);       // sitekey is public
-        self::assertStringContainsString('currently', $body);          // set/not-set hint
+        self::assertStringContainsString('A secret key is saved and is never shown.', $body);
     }
 
     public function testBlankSecretOnEditKeepsExistingSecret(): void

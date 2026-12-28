@@ -48,6 +48,8 @@ const ROOT = join(import.meta.dirname, '../..');
 const SITE = 'https://shop.example.net';
 const OSF = 'https://forms.example.org';
 const EMAIL = 'visitor@example.com';
+/** Starters from before 0.10.0 use the old name of the setting. */
+const ADDRESSES = process.env.STARTER ? 'Allowed origins' : 'Website addresses';
 const PARALLEL = Number(process.env.PARALLEL ?? 10);
 
 // --- The scratch installation -------------------------------------------------
@@ -736,8 +738,8 @@ const tests = {
       const t = await open(b, plain.code, { url, fault: { token: html(403) } });
       await panel(t.page).waitFor();
       const hint = await t.page.locator('.osf-panel p').innerText();
-      equal(`hint on ${origin}`, hint.includes(`This form is not connected. Add ${origin} to Allowed origins in openSendForm.`), local);
-      ok('no other hint', local || !hint.includes('Allowed origins'));
+      equal(`hint on ${origin}`, hint.includes(`This form is not connected. Add ${origin} to ${ADDRESSES} in openSendForm.`), local);
+      ok('no other hint', local || !hint.includes(ADDRESSES));
       await press(t.page, 'Try again');
       await until('a second try', () => t.count('token') === 2);
       equal('warnings', t.warnings.length, 1);
@@ -793,7 +795,7 @@ const tests = {
     const context = await b.newContext();
     const page = await context.newPage();
     await page.goto(`${LOCAL}/embed/manual.html?key=${plain.key}&contact=a@example.com`);
-    await panel(page).getByText(`Add ${LOCAL} to Allowed origins`).waitFor();
+    await panel(page).getByText(`Add ${LOCAL} to Website addresses`).waitFor();
     equal('buttons', await panel(page).locator('button,a').allInnerTexts(), ['Try again', 'Email us instead']);
     await page.getByText('osf:error').first().waitFor();
     await page.goto(`${LOCAL}/embed/manual.html`);

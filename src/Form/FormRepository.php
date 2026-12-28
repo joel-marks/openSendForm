@@ -486,7 +486,7 @@ final class FormRepository
         }
 
         if ($normalised === []) {
-            throw new InvalidArgumentException('At least one allowed origin is required.');
+            throw new InvalidArgumentException('Enter at least one website address.');
         }
 
         return $normalised;
@@ -501,30 +501,30 @@ final class FormRepository
     {
         $origin = trim($origin);
         if ($origin === '') {
-            throw new InvalidArgumentException('Origin must not be empty.');
+            throw new InvalidArgumentException('A website address must not be empty.');
         }
 
         $parts = parse_url($origin);
         if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
-            throw new InvalidArgumentException("Invalid origin (need scheme and host): {$origin}");
+            throw new InvalidArgumentException("This is not a full website address, such as https://example.com: {$origin}");
         }
 
         $scheme = strtolower($parts['scheme']);
         if ($scheme !== 'http' && $scheme !== 'https') {
-            throw new InvalidArgumentException("Invalid origin scheme (http/https only): {$origin}");
+            throw new InvalidArgumentException("A website address must start with https:// or http://: {$origin}");
         }
 
         // An origin carries no path, query or fragment. A bare trailing
         // slash is tolerated (and stripped); anything more is rejected.
         $path = $parts['path'] ?? '';
         if ($path !== '' && $path !== '/') {
-            throw new InvalidArgumentException("Origin must not contain a path: {$origin}");
+            throw new InvalidArgumentException("A website address must not contain a page name: {$origin}");
         }
         if (isset($parts['query']) || isset($parts['fragment'])) {
-            throw new InvalidArgumentException("Origin must not contain a query or fragment: {$origin}");
+            throw new InvalidArgumentException("A website address must not contain ? or #: {$origin}");
         }
         if (isset($parts['user']) || isset($parts['pass'])) {
-            throw new InvalidArgumentException("Origin must not contain credentials: {$origin}");
+            throw new InvalidArgumentException("A website address must not contain sign-in details: {$origin}");
         }
 
         $host = strtolower($parts['host']);

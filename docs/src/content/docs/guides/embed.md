@@ -12,19 +12,26 @@ If an AI tool builds your website, read [Build with AI](/guides/build-with-ai/) 
 You need:
 
 - openSendForm on your hosting. See [Install on cPanel shared hosting](/guides/install/)
-- a form in the admin panel, with your website's address under **Allowed origins (one per line)**
+- a form in the admin panel, with your website's address under **Website addresses**. Before version 0.10.0 this field was called **Allowed origins**
 - a way to edit the HTML of your website
 
 ## Copy the code
 
 1. In the admin panel, open **Forms** and press **Edit** beside the form.
-2. Go to **Embed code** and press **Copy embed code**.
+2. Go to **Add this form to your website**. The **Copy** button is in the top right corner of the code. It appears when you point at the code, and it always copies all of it.
 3. Paste the code into the page, where the form should be.
 4. Publish the page.
 
-If you select the code by hand, press **I have copied it** afterwards.
+You can also press **Show all code**, select all of the code and copy it by hand.
 
 Always copy the code from your own admin panel. It contains the address of your installation and the key of your form. The key is public, so it may be in your website's code.
+
+### The two parts of the code
+
+- **The form,** from `<form` to `</form>`: plain HTML with your fields, the notice about personal details and the button.
+- **The script,** from `<script>` to `</script>`: it connects the form to your installation. If that fails, it keeps the visitor's message and says what happened.
+
+Both parts are needed. Keep them together, and leave the script as it is.
 
 ## Change the fields
 
@@ -107,6 +114,18 @@ If your CSS makes text fields as wide as the form, it may stretch the tick box t
 
 openSendForm accepts a message without the tick, because a website with older embed code would otherwise stop working. More in [the data protection guide](/guides/data-protection/#the-consent-tick-box).
 
+## Visitors without JavaScript
+
+By default they cannot send the form. It says "This form needs JavaScript." and its button does nothing.
+
+To accept their messages, turn on **Allow submissions without JavaScript** on the form's page, save, and copy the code again. Then:
+
+- a visitor without JavaScript is taken to the address of your openSendForm installation, which shows whether the message was sent
+- there is less spam protection for those messages
+- nothing changes for visitors with JavaScript
+
+The setting is not available while the form uses Turnstile, because Turnstile needs JavaScript. openSendForm remembers your choice for when you turn Turnstile off.
+
 ## Attributes
 
 These are on the `<form>` tag. The first six are filled in for you.
@@ -174,6 +193,23 @@ Put it in CSS for the whole website. Styles that belong to one component, as in 
 
 The widget has a fixed size: 300 by 65 pixels, or 150 by 140 in a very narrow form. Do not scale it.
 
+## Events
+
+You do not need these for a normal form. Your own script can listen for them on the `<form>` element, for example to count sent messages:
+
+| Event | When |
+| --- | --- |
+| `osf:ready` | The form is connected, also after a failure |
+| `osf:submit` | Sending starts |
+| `osf:success` | openSendForm has confirmed the message |
+| `osf:error` | Something went wrong. `detail.code` and `detail.message` say what |
+
+```js
+document.addEventListener('osf:success', () => {
+  console.log('Message sent');
+});
+```
+
 ## WordPress and page builders
 
 ### WordPress
@@ -186,7 +222,7 @@ The widget has a fixed size: 300 by 65 pixels, or 150 by 140 in a very narrow fo
 In the classic editor, paste the whole code on the **Code** tab. Older versions call it **Text**. Do not paste it on the **Visual** tab.
 
 :::caution[Code from before version 0.7.0]
-WordPress breaks the script of older embed code, and the form keeps saying "This form needs JavaScript." Upgrade openSendForm, press **Copy embed code** again and replace the whole code. If you changed the fields, keep them and replace only the script.
+WordPress breaks the script of older embed code, and the form keeps saying "This form needs JavaScript." Upgrade openSendForm, copy the code again and replace all of it. If you changed the fields, keep them and replace only the script.
 :::
 
 ### Page builders
@@ -230,7 +266,7 @@ An upgrade of openSendForm does not force you to change your website. Only the s
 - **Privacy policy address**
 - **Ask for consent with a tick box**, and its text
 - **Contact email**
-- **Allow submissions without JavaScript**
+- **Allow submissions without JavaScript**, see [above](#visitors-without-javascript)
 - turning **Cloudflare Turnstile** on or off
 
 When you replace the code, keep your own fields, classes, translations and the attributes that you added yourself.
@@ -243,7 +279,9 @@ The form's page remembers the code you last copied, and tells you where you stan
 | "Newer embed code is available. Your current code keeps working." | Nothing, unless you want the improvements or your website runs on WordPress. See [WordPress](#wordpress) |
 | "Embed code was improved in version 0.6.0." | Copy the code again. Older code cannot protect visitors when the connection fails |
 
-openSendForm cannot see your website. It only knows what you copied. **Copy AI instructions** counts as well, because it contains the same code.
+openSendForm cannot see your website. It only knows what you copied: with the **Copy** button, by hand if you selected all of the code, or with **Copy AI instructions**, which contains the same code. Without JavaScript in your browser it cannot notice that you copied something.
+
+If your website already has the new code and the notice is still there, press **My website is up to date**.
 
 ## Test it
 

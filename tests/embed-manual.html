@@ -19,7 +19,7 @@
 
   Usage:
     1. composer serve           # http://localhost:8080
-    2. Create a form whose allowed origin includes http://localhost:8080, e.g.
+    2. Create a form whose Website addresses include http://localhost:8080, e.g.
          bin/osf form:create --name="Manual test" \
            --recipient="owner@example.com" --origin="http://localhost:8080"
     3. Open  http://localhost:8080/embed/manual.html?key=THE_FORM_KEY
@@ -258,7 +258,7 @@ const adopt = (form) => {
 			+ ' Everything you typed is still here.';
 		if (empty ? code !== 'maintenance' : 0) text += ' If you use a VPN or privacy tool, that may be why.';
 		if (local ? code === 'token_failed' : 0) {
-			text += `\n\nThis form is not connected. Add ${origin} to Allowed origins in openSendForm.`;
+			text += `\n\nThis form is not connected. Add ${origin} to Website addresses in openSendForm.`;
 		}
 		const news = code !== fault || pending || asked;
 		if (code !== fault) console.warn(`openSendForm: ${code} on ${origin}. Help: https://opensendform.com/guides/${

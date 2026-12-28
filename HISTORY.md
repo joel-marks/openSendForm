@@ -3179,3 +3179,17 @@ and operator-approved.
   both browsers. `embed-resilience.mjs` 157 of 157 in Firefox 153 and 156 of 157 in Chromium 151: one check
   ("submit answered with HTML 403") timed out while a build ran beside it, and passed 4 of 4 times when repeated.
 - Deviations: a link in the form no longer connects it (starter). Decisions beyond the prompt are in QUESTIONS.md, privacy notice.
+
+
+## 2026-12-28 - Form page, version 0.10.0
+- Branch: feature/form-page, from release/forms (pull request to release/forms open, not merged, not released)
+- Tasks: all 10. New embed panel with a short code box and the copy button inside it; a copy by hand is recorded; "My website is up to date"
+  in each notice; the old panel's explanations in the embed guide (two parts, visitors without JavaScript, events; the variables were there);
+  short help texts; "Website addresses"; sending without JavaScript greyed out with Turnstile; five groups; version and release notes.
+- Upgrade test: the published 0.7.0 zip, installed with its web installer, with two forms and one sent, one failed and one dead message, all
+  made by 0.7.0 itself. Upgraded in the admin panel with the built 0.10.0 zip, then rolled back there. Forms, messages and tables were as before
+  the upgrade, and a new message was delivered after each step. The zip was signed with a throwaway key that only the scratch copy trusted,
+  as the real key is only on GitHub.
+- Test results: PHPUnit 1488 tests OK. `embed-admin.mjs` 20 of 20 and `embed-resilience.mjs` 157 of 157, each in Firefox 153 and Chromium 151.
+  `remember-device.mjs` OK. Docs build, link check and 19 checker tests OK. Release zip builds and verifies.
+- Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, form page.

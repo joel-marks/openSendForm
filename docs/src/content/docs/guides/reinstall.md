@@ -108,7 +108,7 @@ This permanently deletes your forms, submissions and admin accounts. Every snipp
    - `var/install.lock`
 3. Visit your openSendForm address and go through the setup pages.
 4. Create your forms again. Each one gets a **new form key**.
-5. On each form's page, press **Copy embed code**, and replace the old snippet on your website.
+5. On each form's page, copy the code under **Add this form to your website**, and replace the old snippet on your website.
 
 Keep the `var` and `var/data` folders themselves, and the `.htaccess` file in `var`. That file helps to keep your data private.
 

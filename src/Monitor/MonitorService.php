@@ -331,7 +331,7 @@ final class MonitorService
         $origins = is_array($form['allowed_origins'] ?? null) ? $form['allowed_origins'] : [];
         $origin = $origins[0] ?? null;
         if (!is_string($origin) || $origin === '') {
-            return $this->fail('form has no allowed origin to submit from');
+            return $this->fail('form has no website address to submit from');
         }
 
         $base = $this->config->monitorBaseUrl();

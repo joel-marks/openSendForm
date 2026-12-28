@@ -315,6 +315,8 @@ const tests = {
     await page.fill('#website_owner', 'Example Ltd');
     await save(page);
     await page.locator('.osf-bar', { hasText: NEEDS }).waitFor();
+    // The bar is there before admin.js has run.
+    await page.waitForLoadState();
     const button = page.getByRole('button', { name: 'What changed' });
     const panel = page.locator('#bar-changes');
     ok('closed', !(await panel.isVisible()) && await button.getAttribute('aria-expanded') === 'false');

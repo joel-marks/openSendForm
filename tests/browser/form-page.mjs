@@ -331,7 +331,7 @@ const tests = {
     await page.keyboard.press('Enter');
     ok('open, on the same page', await panel.isVisible() && await button.getAttribute('aria-expanded') === 'true' && !page.url().includes('changes'));
     const text = await panel.innerText();
-    for (const line of ['- <button type="submit" disabled>Send</button>', '+ <button type="submit">Send</button>', '- <p data-osf-notice>We will', '+ <p data-osf-notice>Example Ltd will', 'can stay']) {
+    for (const line of ['- <button type="submit" disabled>Send</button>', '+ <button type="submit">Send</button>', '- <p data-osf-notice><small>We will', '+ <p data-osf-notice><small>Example Ltd will', 'can stay']) {
       ok(line, text.includes(line));
     }
     const copies = panel.getByRole('button', { name: /^Copy: / });

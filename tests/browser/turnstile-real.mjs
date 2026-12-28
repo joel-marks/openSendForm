@@ -14,8 +14,10 @@
  * HOW TO RUN
  * ----------
  *   node tests/browser/turnstile-real.mjs [folder for screenshots]
+ *   OSF=<file> node tests/browser/turnstile-real.mjs    with another osf.js, to compare the fade
+ *   ONLY=fade node tests/browser/turnstile-real.mjs     one check, by a part of its name
  *
- * About half a minute; not beside other heavy work, or the fade is not seen. EXIT CODE: 0 iff every check passed in both browsers.
+ * About a minute; not beside other heavy work, or the fade is not seen. EXIT CODE: 0 iff every check passed in both browsers.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -34,14 +36,14 @@ if (folder) mkdirSync(folder, { recursive: true });
 const pages = [];
 const server = createServer((request, response) => {
   const { pathname, searchParams } = new URL(request.url, 'http://localhost');
-  if (pathname === '/embed/osf.js') return response.setHeader('content-type', 'text/javascript').end(readFileSync(join(ROOT, 'public/embed/osf.js')));
+  if (pathname === '/embed/osf.js') return response.setHeader('content-type', 'text/javascript').end(readFileSync(process.env.OSF ?? join(ROOT, 'public/embed/osf.js')));
   if (pathname.endsWith('/token')) return response.setHeader('content-type', 'application/json').end(JSON.stringify({ ok: true, token: 'stub', turnstile: { sitekey: pathname.split('/')[3] } }));
   return response.setHeader('content-type', 'text/html').end(pages[searchParams.get('page')]);
 });
 await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
 const SITE = `http://localhost:${server.address().port}`;
 const code = execFileSync('php', ['-r', `require '${ROOT}/vendor/autoload.php';
-  echo OpenSendForm\\Embed\\EmbedCode::build($argv[1], 'osf_test', '', false, true);`, '--', SITE], { encoding: 'utf8' });
+  echo OpenSendForm\\Embed\\EmbedCode::build($argv[1], 'osf_test', false, true);`, '--', SITE], { encoding: 'utf8' });
 
 const ok = (what, value) => { if (!value) throw new Error(what); };
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
@@ -124,27 +126,43 @@ const checks = {
       }
     }));
   },
-  async 'the fade: smooth, no flash, ends visible, and the check still passes'(browser, reader, name) {
-    for (const key of [PASSES, INTERACTIVE]) {
+  /**
+   * Seen as a visitor sees it: how much of the logo is there in each frame. Clearly visible is
+   * three or more different steps between 10% and 90%. Nine of ten times is the least (Joel, 0.12.0).
+   */
+  async 'the fade: clearly visible, no flash, ends visible, and the check still passes'(browser, reader, name) {
+    const runs = [];
+    for (const key of [...Array(10).fill(PASSES), INTERACTIVE]) {
       const { page, context } = await open(browser, { theme: 'light', key });
       const box = await rect(page, '.osf-cf');
-      // The orange of the logo: blue 248 when empty, about 31 when there.
-      const logo = [[Math.round(box[0]) + 280, Math.round(box[1]) + 20]];
+      const clip = { x: box[0] + 270, y: box[1] + 10, width: 20, height: 20 };
       await page.click('[name=email]');
       const shots = [];
-      for (let end = Date.now() + 2500; Date.now() < end;) shots.push(await page.screenshot());
-      const blue = [];
-      for (const shot of shots) blue.push((await pixels(reader, shot, logo))[0][2]);
-      ok(`it only gets more visible: ${blue}`, blue.every((v, i) => !i || v <= blue[i - 1] + 2));
-      ok(`parts of the way were seen: ${blue}`, blue.some((v) => v > 45 && v < 235));
-      ok(`visible at the end: ${blue.at(-1)}`, blue.at(-1) < 45);
-      const log = Object.fromEntries(await page.evaluate(() => window.log));
-      ok(`started and ended: ${JSON.stringify(log)}`, log.animationend - log.animationstart < 600);
+      for (let end = Date.now() + 8000, over = 0; Date.now() < end && !over;) {
+        shots.push([Date.now(), await page.screenshot({ clip })]);
+        if (shots.length % 5 === 0) over = await page.evaluate(() => window.log.some(([what, at]) => what === 'animationend' && performance.now() - at > 250));
+      }
+      const steps = [];
+      for (const [at, shot] of shots) {
+        // The orange of the logo: blue 248 when empty, about 31 when there.
+        const [[, , blue]] = await pixels(reader, shot, [[10, 10]]);
+        steps.push([at - shots[0][0], Math.round((248 - blue) / 2.17)]);
+      }
+      const seen = steps.map(([, v]) => v), between = [...new Set(seen.filter((v) => v > 10 && v < 90))];
+      ok(`it only gets more visible: ${seen}`, seen.every((v, i) => !i || v >= seen[i - 1] - 2));
+      ok(`visible at the end: ${seen.at(-1)}`, seen.at(-1) > 93);
       ok('full opacity', await page.locator('.osf-cf > div').evaluate((n) => getComputedStyle(n).opacity) === '1');
-      if (key === PASSES) await passed(page);
-      console.log(`  ${name}, ${key.slice(-2)}: ${blue.filter((v, i) => v !== blue[i - 1]).join(' ')}`);
+      if (key === PASSES) {
+        await passed(page);
+        runs.push(between.length);
+      }
+      const log = Object.fromEntries(await page.evaluate(() => window.log));
+      console.log(`  ${name}, ${key.slice(-2)}: ${steps.filter(([, v], i) => v !== seen[i - 1]).map(([at, v]) => `${v}%@${at}`).join(' ')} | ${JSON.stringify(log)}`);
       await context.close();
     }
+    const clear = runs.filter((n) => n >= 3).length;
+    console.log(`  ${name}: clearly visible in ${clear} of ${runs.length}, steps ${runs}`);
+    ok(`clearly visible in ${clear} of ${runs.length}`, clear >= 9);
     const { page, context } = await open(browser, { extra: { reducedMotion: 'reduce' } });
     await use(page);
     await passed(page);
@@ -170,8 +188,9 @@ const browsers = await Promise.all(['chromium', 'firefox'].map(async (name) => {
   return [browser, await browser.newPage(), name];
 }));
 // The fade alone, as a busy computer drops the frames that it looks for.
-const [fade, ...others] = Object.keys(checks).sort((a, b) => b.startsWith('the fade') - a.startsWith('the fade'));
-for (const one of browsers) await run(...one, fade);
+const wanted = Object.keys(checks).filter((title) => title.includes(process.env.ONLY ?? ''));
+const others = wanted.filter((title) => !title.startsWith('the fade'));
+if (others.length < wanted.length) await Promise.all(browsers.map((one) => run(...one, wanted.find((title) => title.startsWith('the fade')))));
 await Promise.all(browsers.flatMap((one) => others.map((title) => run(...one, title))));
 await Promise.all(browsers.map(([browser]) => browser.close()));
 server.close();

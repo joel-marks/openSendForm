@@ -115,7 +115,7 @@ const adopt = (form) => {
 		clearTimeout(timer);
 		try {
 			await load(`${osfUrl}/embed/osf.js${fault ? '?retry=' + Date.now() : ''}`);
-			if (row) if (!api.box) {
+			if (cell) if (!api.box) {
 				// An older osf.js makes its own.
 				await released();
 				row.firstChild.remove();
@@ -169,21 +169,23 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
-	// Room for Turnstile. osf.js has the same CSS.
-	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
+	// The last row: room for Turnstile, then the button. osf.js has the same CSS.
+	const free = osfLayout !== 'none', check = 'osfTurnstile' in form.dataset;
+	if (button.isConnected) if (osfUi !== 'none') if (free || check) {
 		const { marginBlock } = getComputedStyle(button);
-		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });
-		row = make('div', { className: 'osf-row' });
-		row.append(make('style', { textContent: `.osf-row{display:flex;flex-flow:row-reverse wrap;justify-content:start;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
-.osf-row>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:center!important}
-.osf-row>:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content;margin-inline-end:auto!important}
-.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8}
+		row = make('div', { className: 'osf-bar' });
+		row.append(make('style', { textContent: `.osf-bar{display:flex;flex-wrap:wrap;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
+.osf-bar>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:flex-end!important}
+.osf-bar>:is(button,[type]){flex:0 1 auto;margin-inline-start:auto!important}
+.osf-bar>.osf-cf~:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content}
+.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8;border-radius:0!important}
 @container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}
 @media(prefers-color-scheme:dark){form:not([data-osf-theme=light]) .osf-cf{background:#313131}}
-[data-osf-theme=dark] .osf-cf{background:#313131}` }), cell);
+[data-osf-theme=dark] .osf-cf{background:#313131}` }));
+		if (check) row.append(cell = make('div', { className: 'osf-cf', ariaHidden: 'true' }));
 		button.before(row);
 		row.style.marginBottom = '1em';
-		if (osfLayout !== 'none') {
+		if (free) {
 			row.append(button);
 			row.style = `margin-block:${marginBlock};--_osf:${Math.max(480, button.offsetWidth + 340)}px`;
 		}

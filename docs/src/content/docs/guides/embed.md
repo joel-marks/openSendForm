@@ -89,10 +89,10 @@ Fill it in on the form's page, under **Forms**:
 2. **Privacy policy (recommended):** the page on your website, such as `/privacy` or `/legal/privacy`. The code then has only that path, so the same code works on every website address of the form. If the policy is on another website, enter its full address, starting with `https://`. Without it there is no link.
 3. Press **Save** in the bar at the top. If the form is on your website already, [the bar says what to do next](#when-you-need-new-code).
 
-The notice is plain HTML with the attribute `data-osf-notice`, so your own CSS applies to it. For example:
+The notice is plain HTML with the attribute `data-osf-notice`, and its text is in a `<small>` element. So it is a little smaller than your other text, and your own CSS applies to it. For example:
 
 ```css
-[data-osf-notice] {
+[data-osf-notice] small {
   font-size: 0.875rem;
 }
 ```
@@ -143,7 +143,7 @@ You can add these yourself:
 | Attribute | What it does |
 | --- | --- |
 | `data-osf-theme` | `light` or `dark` for the Turnstile box. Without it, or with `system`, the box follows the visitor's device |
-| `data-osf-layout="none"` | Leaves the button in its place when the form uses Turnstile |
+| `data-osf-layout="none"` | Leaves the button where your page puts it |
 | `data-osf-ui="none"` | Shows no messages. You must then show every message yourself, with your own script |
 
 ### When the form connects
@@ -160,15 +160,13 @@ For the parts that openSendForm adds, set these variables in your CSS:
 
 | Variable | What it changes |
 | --- | --- |
-| `--osf-accent` | The buttons in the "Message sent" box |
-| `--osf-on-accent` | The text on those buttons |
+| `--osf-accent` | The **Send another** button. Without it, the button looks like the text around it |
+| `--osf-on-accent` | The text on that button |
 | `--osf-error` | Error messages, and the outline of a field with an error |
-| `--osf-radius` | Rounded corners |
+| `--osf-radius` | Rounded corners of messages and their buttons |
 | `--osf-border` | The border of messages |
-| `--osf-surface` | The background of the "Message sent" box |
-| `--osf-overlay-bg` | The layer behind that box |
 
-On a dark website, set at least the last two. They are light by default.
+Variables from older versions that are not in this table do nothing now. You can leave them or remove them.
 
 ```css
 form {
@@ -177,18 +175,19 @@ form {
 }
 ```
 
-If the form uses Turnstile, the button moves into one row with the Turnstile box: the button on the left, the box on the right. In a narrow form the box is above the button. Until the form is used, the box is an empty grey area. A CSS rule such as `form > button` then no longer applies. Give the button a class instead.
+### After a message is sent
 
-To give the Turnstile box the rounded corners of your fields, style the wrapper around it, never the widget inside:
+One message takes the place of the form: "Message sent", with the button **Send another**. It uses the font and colours of your form. It is at least as high as the form was, so the rest of your page does not move.
 
-```css
-.osf-cf {
-  border-radius: 8px;
-  overflow: hidden;
-}
-```
+### The button and the Turnstile box
 
-Put it in CSS for the whole website. Styles that belong to one component, as in Astro or Vue, do not reach it.
+The send button is at the right edge of the form, below the notice. If the form uses Turnstile, the box is at the left edge of the same row. In a narrow form the button is below the box. Until the form is used, the box is an empty grey area.
+
+The button moves into that row when the page loads, so a CSS rule such as `form > button` does not apply. Give the button a class instead. To place the button yourself, add `data-osf-layout="none"`.
+
+Code from before version 0.12.0 keeps its own layout, with the button on the left. Copy the new code once to change that. Only a form with Turnstile and code from before version 0.10.0 changes by itself: that code keeps no place free for the box, so the row is made when the form connects.
+
+The Turnstile box always has square corners. If your CSS has a rule for `.osf-cf`, for example with `border-radius`, remove it.
 
 The widget has a fixed size: 300 by 65 pixels, or 150 by 140 in a very narrow form. Do not scale it.
 
@@ -242,7 +241,7 @@ If your website has a Content Security Policy, see [the list of entries](/osf-in
 
 ## What visitors see
 
-When everything works, the button shows that it is sending. Then a box says **Message sent**. That box only appears when openSendForm has confirmed the message.
+When everything works, the button shows that it is sending. Then a message in the place of the form says **Message sent**. It only appears when openSendForm has confirmed the message.
 
 If the connection fails, the visitor stays on your website and keeps the text:
 
@@ -273,7 +272,7 @@ The bar at the top of the form's page tells you where you stand:
 | --- | --- |
 | "Unsaved changes." | Press **Save** or **Discard**. The bar also says so if your website will need new code after saving |
 | "Your website needs the new code." | Update your website, then press **Mark as done** |
-| "Newer code is available. Your current code keeps working." | Nothing, unless you want the improvements or your website runs on WordPress. See [WordPress](#wordpress) |
+| "Newer code is available. Your current code keeps working." | Nothing, unless you want the improvements, such as the [layout](#the-button-and-the-turnstile-box) of version 0.12.0, or your website runs on WordPress. See [WordPress](#wordpress) |
 
 To update your website:
 

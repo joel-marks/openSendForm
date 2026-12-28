@@ -20,7 +20,8 @@ use RuntimeException;
  *
  * data-osf-load="focus": no request to the installation or Cloudflare before the
  * form is used. Opening a link in it, such as the privacy policy, does not count.
- * data-osf-turnstile: the starter makes room for the widget.
+ * data-osf-turnstile: the starter makes room for the widget. It also makes the last row:
+ * the Turnstile box at the left edge, the button at the right edge.
  *
  * Above the button is a notice about the visitor's details, as plain HTML, so that
  * the website can style and translate it and it needs no JavaScript. It must never
@@ -33,7 +34,7 @@ use RuntimeException;
 final class EmbedCode
 {
     /** The number in data-osf-embed. Raise it only when the format changes. */
-    public const FORMAT = 2;
+    public const FORMAT = 3;
 
     /**
      * The form settings that the embed code depends on, as they affect it.
@@ -105,11 +106,12 @@ final class EmbedCode
     public static function notice(string $owner, string $privacyUrl): string
     {
         // A new tab, so that nobody loses what they typed.
-        return '<p data-osf-notice>' . ($owner === '' ? 'We' : self::text($owner))
+        // Smaller by <small>, which needs neither JavaScript nor CSS and is easy to restyle.
+        return '<p data-osf-notice><small>' . ($owner === '' ? 'We' : self::text($owner))
             . ' will use your details to respond to your message.'
             . ' Our form system normally deletes its copy once the message has been delivered.'
             . ($privacyUrl === '' ? '' : ' <a href="' . self::esc($privacyUrl) . '" target="_blank" rel="noopener">Privacy policy</a>')
-            . '</p>';
+            . '</small></p>';
     }
 
     /** The consent tick box: required, and never ticked in advance. */

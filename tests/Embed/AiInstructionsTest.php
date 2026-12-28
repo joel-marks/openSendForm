@@ -154,7 +154,7 @@ final class AiInstructionsTest extends TestCase
         $code = self::code();
         foreach ([
             'Your message has not been sent', 'This form is not available right now', 'This form needs JavaScript.',
-            '_osf_hp', 'cf-turnstile-response', 'g-recaptcha-response', 'osf-row', 'openSendForm:',
+            '_osf_hp', 'cf-turnstile-response', 'g-recaptcha-response', 'osf-bar', 'openSendForm:',
         ] as $quoted) {
             self::assertStringContainsString($quoted, $text);
             self::assertStringContainsString($quoted, $code);

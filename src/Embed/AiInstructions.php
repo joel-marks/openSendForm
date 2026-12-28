@@ -20,7 +20,7 @@ use RuntimeException;
 final class AiInstructions
 {
     /** The size limit of the general file, in bytes. */
-    public const MAX_BYTES = 18432;
+    public const MAX_BYTES = 19456;
 
     /**
      * @param array<string, mixed> $form    A hydrated form (see FormRepository).

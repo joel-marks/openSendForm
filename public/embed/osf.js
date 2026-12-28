@@ -1,11 +1,10 @@
 /*
- * OpenSendForm — embed script (public/embed/osf.js).
+ * OpenSendForm - embed script (public/embed/osf.js).
  *
- * ONE static, dependency-free file. Vanilla ES2017, no build step. It sends
- * forms marked with data-osf-key + data-osf-url to the installation.
+ * One static file, vanilla ES2017, limited in size.
  *
- * Current embed code contains a small inline starter (templates/embed/starter.js)
- * that loads this file and owns connecting, failing and recovering. It calls
+ * Embed code has a small inline starter (templates/embed/starter.js) that loads this
+ * file and owns connecting, failing and recovering. It calls
  *   openSendForm.attach(form, host) -> { connect(), send() }
  * where host is { say(text), connect(), fail(code, sent) }. Starters stay on
  * websites for years, so THIS CONTRACT MUST NOT CHANGE. sent (older starters
@@ -17,7 +16,6 @@
  * A form is never sent natively, and success is shown only when the server
  * answered {"ok":true}. Reserved wire fields: _osf_token, _osf_hp (honeypot),
  * _osf_cf (Turnstile). See the README.
- * Its size is limited.
  */
 (function () {
   'use strict';
@@ -27,7 +25,7 @@
   }
 
   var api = window.openSendForm = window.openSendForm || {};
-  // For the starter: its box is used.
+  // Its box is used.
   api.box = !api.attach || api.box;
   if (api.attach) {
     // Loaded again: only look for new forms.
@@ -51,38 +49,38 @@
     '.osf-field-error{color:var(--osf-error,#b00020);font-size:.875em;margin:.3em 0 0}',
     '.osf-invalid{outline:2px solid var(--osf-error,#b00020);outline-offset:1px}',
     '.osf-form-error{color:var(--osf-error,#b00020);border:1px solid currentColor;border-radius:var(--osf-radius,6px);padding:.6em .8em;margin:0 0 1em}',
-    '.osf-spinner{display:inline-block;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.15em;margin-right:.45em;animation:osf-spin .6s linear infinite}',
+    // Its margins: the button must not grow.
+    '.osf-spinner{display:inline-block;box-sizing:border-box;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:.35em;margin:-.5em .45em -.5em 0;animation:osf-spin .6s linear infinite}',
     '@keyframes osf-spin{to{transform:rotate(360deg)}}',
-    // The same as in the starter. The box is first, so that Tab reaches the check before
-    // Send. Under --_osf it is above the button. Never style the widget itself.
-    // Its sizes and colours, measured with Cloudflare's test keys on 2026-12-27: 300 x 65,
-    // compact 150 x 140, #f8f8f8, dark #313131. Without color-scheme:normal, "auto" follows
-    // the website instead of the visitor's system in Firefox.
-    '.osf-row{display:flex;flex-flow:row-reverse wrap;justify-content:start;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}',
-    '.osf-row>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:center!important}',
-    '.osf-row>:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content;margin-inline-end:auto!important}',
-    '.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8}',
+    // The last row, as in the starter: the Turnstile box, then the button, which goes below
+    // the box under --_osf. Up to 0.11 it was .osf-row, and those starters bring their own
+    // rules: give a new layout a new name. Never style the widget itself. Its sizes and
+    // colours are measured. color-scheme:normal, or "auto" follows the website in Firefox.
+    '.osf-bar{display:flex;flex-wrap:wrap;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}',
+    '.osf-bar>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:flex-end!important}',
+    '.osf-bar>:is(button,[type]){flex:0 1 auto;margin-inline-start:auto!important}',
+    '.osf-bar>.osf-cf~:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content}',
+    '.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8;border-radius:0!important}',
     '@container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}',
     '@media(prefers-color-scheme:dark){form:not([data-osf-theme=light]) .osf-cf{background:#313131}}',
     '[data-osf-theme=dark] .osf-cf{background:#313131}',
-    '@media(prefers-reduced-motion:no-preference){.osf-in{animation:osf-in .3s}}',
+    // The widget is drawn a while after its box has a size. Paused before that, or Firefox
+    // may flash it.
+    '@media(prefers-reduced-motion:no-preference){.osf-in{animation:osf-in .4s .25s backwards paused}}',
     '@keyframes osf-in{from{opacity:0}}',
-    '.osf-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:1em;background:var(--osf-overlay-bg,rgba(255,255,255,.92));z-index:20}',
-    '.osf-dialog{max-width:22rem;width:100%;text-align:center;padding:1.5em;border-radius:var(--osf-radius,6px);background:var(--osf-surface,#fff);box-shadow:0 6px 30px rgba(0,0,0,.18)}',
-    '.osf-dialog h2,.osf-submitted h2{margin:0 0 .4em}',
-    '.osf-dialog p,.osf-submitted p{margin:0 0 1.1em}',
-    '.osf-btn{font:inherit;cursor:pointer;color:var(--osf-on-accent,#fff);background:var(--osf-accent,#2563eb);border:0;border-radius:var(--osf-radius,6px);padding:.55em 1.2em}',
-    '.osf-submitted{text-align:center;padding:1.5em;border:1px solid var(--osf-border,#d7d7d7);border-radius:var(--osf-radius,6px)}',
+    // The message lies over the form, which keeps its place: nothing moves.
+    '.osf-done *{visibility:hidden!important}',
+    '.osf-sent{position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 1em;text-align:center;overflow-wrap:anywhere;outline:0}',
+    '.osf-sent>div{scroll-margin:1em}',
+    '.osf-sent h2,.osf-sent p{margin:0 0 .6em}',
+    '.osf-btn{font:inherit;cursor:pointer;color:inherit;background:none;border:1px solid var(--osf-border,currentColor);border-radius:var(--osf-radius,6px);padding:.55em 1.2em}',
+    '.osf-accent{color:var(--osf-on-accent,#fff);background:var(--osf-accent);border-color:transparent}',
     '@media (prefers-reduced-motion:reduce){.osf-spinner{animation:none}}'
   ].join('');
 
   function el(tag, props, text) {
     var node = document.createElement(tag);
-    if (props) {
-      for (var k in props) {
-        if (props.hasOwnProperty(k)) { node.setAttribute(k, props[k]); }
-      }
-    }
+    Object.keys(props || {}).forEach(function (k) { node.setAttribute(k, props[k]); });
     if (text != null) { node.textContent = text; }
     return node;
   }
@@ -91,7 +89,7 @@
     if (document.getElementById(STYLE_ID)) { return; }
     var style = el('style', { id: STYLE_ID });
     style.textContent = CSS;
-    (document.head || document.documentElement).appendChild(style);
+    document.head.appendChild(style);
   }
 
   var turnstilePromise = null;
@@ -99,17 +97,13 @@
     if (window.turnstile) { return Promise.resolve(); }
     if (turnstilePromise) { return turnstilePromise; }
     turnstilePromise = new Promise(function (resolve, reject) {
-      var s = el('script', {
-        src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-      });
-      s.async = true;
-      s.defer = true;
+      var s = el('script', { src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' });
       s.onload = s.onerror = function () {
         if (window.turnstile) { resolve(); return; }
         turnstilePromise = null; // the next try loads it again
         reject(new Error('turnstile'));
       };
-      (document.head || document.documentElement).appendChild(s);
+      document.head.appendChild(s);
     });
     return turnstilePromise;
   }
@@ -120,14 +114,12 @@
 
   /** Fetch JSON from the installation. Rejects on anything else, or after ms. */
   function request(url, options, ms) {
-    var stop = window.AbortController ? new AbortController() : null;
-    if (stop) { options.signal = stop.signal; }
+    var stop = new AbortController();
+    options.signal = stop.signal;
     options.credentials = 'omit';
     options.cache = 'no-store';
     options.headers = { 'Accept': 'application/json' };
-    return within(ms, fetch(url, options).then(function (r) { return r.json(); }), function () {
-      if (stop) { stop.abort(); }
-    });
+    return within(ms, fetch(url, options).then(function (r) { return r.json(); }), function () { stop.abort(); });
   }
 
   function within(ms, promise, onTimeout) {
@@ -182,10 +174,10 @@
     var announce = host.say;
     var formError = null;
     var state = {
-      token: null, tokenAt: 0, tokenAge: TOKEN_AGE_MS, submitting: false, lastFocus: null,
+      token: null, tokenAt: 0, tokenAge: TOKEN_AGE_MS, submitting: false,
       cell: form.querySelector('.osf-cf'), box: null, widget: null, cfToken: null, cfError: false, confetti: false, party: null
     };
-    state.row = state.cell && state.cell.parentNode;
+    state.row = form.querySelector('.osf-bar') || (state.cell && state.cell.parentNode);
 
     // The embed code's own field.
     var honeypot = form.querySelector('[name="_osf_hp"]');
@@ -250,7 +242,7 @@
 
     function setupTurnstile(sitekey) {
       return released().then(function () {
-        if (!state.cell) { shown(function () { placeBox(findSubmit(form)); }); }
+        if (!state.cell) { shown(function () { arrange(true); }); }
         return loadTurnstile();
       }).then(released).then(function () {
         if (state.widget !== null) { return; }
@@ -258,13 +250,10 @@
         state.cell.style.display = '';
         var small = shown(fit);
         state.cell.removeAttribute('aria-hidden');
-        var box = state.box = state.cell.appendChild(el('div'));
-        // Fade in when the widget gets its size. Without the animation it is just visible.
-        if (window.ResizeObserver) {
-          new ResizeObserver(function (_, observer) {
-            if (box.offsetHeight) { box.className = 'osf-in'; observer.disconnect(); }
-          }).observe(box);
-        }
+        var box = state.box = state.cell.appendChild(el('div', { 'class': 'osf-in' }));
+        new ResizeObserver(function (_, observer) {
+          if (box.offsetHeight) { box.style.animationPlayState = 'running'; observer.disconnect(); }
+        }).observe(box);
         state.widget = window.turnstile.render(box, {
           sitekey: sitekey,
           size: small ? 'compact' : 'normal',
@@ -276,18 +265,21 @@
       });
     }
 
-    /** The box, if the starter made none. */
-    function placeBox(submit) {
-      var cell = state.cell = el('div', { 'class': 'osf-cf', 'aria-hidden': 'true' });
-      if (!submit) {
-        form.appendChild(cell);
-      } else if (!ui || form.getAttribute('data-osf-layout') === 'none') {
-        submit.parentNode.insertBefore(cell, submit);
-      } else {
+    /** The last row, and the box if boxed, if the starter made none. */
+    function arrange(boxed) {
+      var submit = findSubmit(form);
+      if (submit && !state.row && ui && form.getAttribute('data-osf-layout') !== 'none') {
         var margin = getComputedStyle(submit).marginBlock;
-        state.row = wrap(submit, 'osf-row');
-        state.row.insertBefore(cell, submit);
-        state.row.style.cssText = 'margin-block:' + margin + ';--_osf:' + Math.max(480, submit.offsetWidth + 340) + 'px';
+        state.row = wrap(submit, 'osf-bar');
+        state.row.style.marginBlock = margin;
+      }
+      if (!boxed) { return; }
+      var cell = state.cell = el('div', { 'class': 'osf-cf', 'aria-hidden': 'true' });
+      if (submit) { submit.before(cell); } else { form.appendChild(cell); }
+      if (state.row) {
+        var css = state.row.style;
+        css.removeProperty('--_osf'); // it can stretch the button
+        css.setProperty('--_osf', Math.max(480, submit.offsetWidth + 340) + 'px');
       }
       fit();
     }
@@ -309,19 +301,26 @@
       try { return measure(); } finally { form.style.display = hidden; }
     }
 
-    /** An invisible widget needs no room and no row. */
+    /** An invisible widget needs no room. */
     function tidy() {
-      if (form.offsetHeight && !state.box.offsetHeight) { plain(state.cell); plain(state.row); }
+      if (!form.offsetHeight || state.box.offsetHeight) { return; }
+      plain(state.cell);
+      state.cell.style.position = 'absolute'; // no gap either
+      unrow();
     }
 
-    function plain(node) {
-      if (node) { node.className = node.style.cssText = ''; }
+    /** Without a box, only format 3 keeps its button on the right. */
+    function unrow() {
+      var row = state.row;
+      if (row && !(form.dataset.osfEmbed > 2 && row.contains(findSubmit(form)))) { plain(row); }
     }
+
+    function plain(node) { node.className = node.style.cssText = ''; }
 
     function dissolve() {
-      plain(state.row);
-      state.cell.parentNode.removeChild(state.cell);
-      state.cell = state.row = null;
+      unrow();
+      state.cell.remove();
+      state.cell = null;
     }
 
     function resetTurnstile() {
@@ -397,9 +396,7 @@
         setSubmitting(false);
         if (!ui) { resetTurnstile(); } // its response is used up
         dispatch(form, 'osf:success', { data: data });
-        announce('Message sent.');
-        if (ui) { showSuccess(); }
-        celebrate();
+        if (ui) { celebrate(showSuccess()); } else { announce('Message sent.'); }
         return;
       }
 
@@ -427,7 +424,7 @@
     // Confetti is decoration: if it fails, nothing happens.
     function loadConfetti() {
       state.party = null;
-      if (!state.confetti || !ui || matchMedia('(prefers-reduced-motion:reduce)').matches) { return; }
+      if (!state.confetti || !ui || calm()) { return; }
       state.party = api.confetti ? Promise.resolve() : new Promise(function (resolve, reject) {
         var s = el('script', { src: base + '/embed/confetti.js' });
         s.onload = resolve;
@@ -437,12 +434,28 @@
       state.party.catch(function () {});
     }
 
-    function celebrate() {
+    /** From this button, once the page has stopped scrolling to it. */
+    function celebrate(button) {
       var at = performance.now();
       if (!state.party) { return; }
       state.party.then(function () {
-        if (!document.hidden && performance.now() - at < 1000) { api.confetti(findSubmit(form) || form); }
+        return performance.now() - at < 1000 && settled(button);
+      }).then(function (still) {
+        if (still && button.isConnected && !document.hidden) { api.confetti(button); }
       }).catch(function () {});
+    }
+
+    /** False when the node keeps moving for two seconds. */
+    function settled(node) {
+      return new Promise(function (resolve) {
+        var end = performance.now() + 2000, last, same = 0;
+        (function look() {
+          var top = node.getBoundingClientRect().top;
+          same = top === last ? same + 1 : 0;
+          last = top;
+          if (same > 4 || performance.now() > end) { resolve(same > 4); } else { requestAnimationFrame(look); }
+        })();
+      });
     }
 
     /** The server (or the security check) said no; the form stays usable. */
@@ -462,26 +475,26 @@
         submit.disabled = true;
         submit.setAttribute('aria-busy', 'true');
         if (ui && !submit.querySelector('.osf-spinner')) {
-          submit.insertBefore(el('span', { 'class': 'osf-spinner', 'aria-hidden': 'true' }), submit.firstChild);
+          submit.prepend(el('span', { 'class': 'osf-spinner', 'aria-hidden': 'true' }));
         }
       } else {
         submit.disabled = false;
         submit.removeAttribute('aria-busy');
         var spin = submit.querySelector('.osf-spinner');
-        if (spin) { spin.parentNode.removeChild(spin); }
+        if (spin) { spin.remove(); }
         // Disabling a button takes its focus away.
         if (state.hadFocus && document.activeElement === document.body) { submit.focus(); }
       }
     }
 
     function clearErrors() {
-      if (formError) { formError.parentNode.removeChild(formError); formError = null; }
+      if (formError) { formError.remove(); formError = null; }
       each(form.querySelectorAll('.osf-invalid'), function (node) {
         node.classList.remove('osf-invalid');
         node.removeAttribute('aria-invalid');
       });
       each(form.querySelectorAll('.osf-field-error'), function (node) {
-        node.parentNode.removeChild(node);
+        node.remove();
       });
     }
 
@@ -501,11 +514,11 @@
       field.classList.add('osf-invalid');
       field.setAttribute('aria-invalid', 'true');
       var note = el('p', { 'class': 'osf-field-error' }, message);
-      if (field.parentNode) { field.parentNode.insertBefore(note, field.nextSibling); }
-      if (!elsewhere()) { try { field.focus(); } catch (e) { /* ignore */ } }
+      field.after(note);
+      if (!elsewhere()) { field.focus(); }
     }
 
-    /** Someone who went on to type outside this form keeps the focus: keys would go astray. */
+    /** Someone typing outside this form keeps the focus: keys would go astray. */
     function elsewhere() {
       var at = document.activeElement;
       return at && !root.contains(at) && at.matches('input,textarea,select,[contenteditable]');
@@ -513,80 +526,63 @@
 
     function showFormError(message) {
       formError = el('div', { 'class': 'osf-form-error', role: 'alert' }, message);
-      form.insertBefore(formError, form.firstChild);
+      form.prepend(formError);
     }
 
+    /** One message in place of the form. Returns its button. */
     function showSuccess() {
-      state.lastFocus = document.activeElement;
-      var titleId = 'osf-dlg-' + (++uid);
+      var title = 'Message sent', text = 'Thanks - your message has been sent.';
+      var look = getComputedStyle(form), id = 'osf-sent-' + (++uid);
+      // Read out by the focus, so that it is not announced twice.
+      var message = el('div', { 'class': 'osf-sent', role: 'group', tabindex: '-1', 'aria-labelledby': id, 'aria-describedby': id + '-text' });
+      var inner = message.appendChild(el('div'));
+      inner.appendChild(el('h2', { id: id }, title));
+      inner.appendChild(el('p', { id: id + '-text' }, text));
+      var again = inner.appendChild(el('button', { type: 'button', 'class': 'osf-btn' }, 'Send another'));
 
-      var dialog = el('div', { 'class': 'osf-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId });
-      dialog.appendChild(el('h2', { id: titleId }, 'Message sent'));
-      dialog.appendChild(el('p', null, 'Thanks - your message has been sent.'));
-      var ok = el('button', { type: 'button', 'class': 'osf-btn' }, 'OK');
-      dialog.appendChild(ok);
-
-      var overlay = el('div', { 'class': 'osf-overlay' });
-      overlay.appendChild(dialog);
-      root.appendChild(overlay);
-
-      var release = trapFocus(dialog);
-      if (!elsewhere()) { ok.focus(); }
-
-      function close() {
-        release();
-        if (overlay.parentNode) { overlay.parentNode.removeChild(overlay); }
-        showSubmittedPanel();
-      }
-      ok.addEventListener('click', close);
-      dialog.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' || e.keyCode === 27) { e.preventDefault(); close(); }
+      // It is not in the form, but looks as if it were.
+      var style = message.style;
+      ['font', 'color', '--osf-accent', '--osf-on-accent', '--osf-border', '--osf-radius'].forEach(function (name) {
+        style.setProperty(name, look.getPropertyValue(name));
       });
-    }
+      if (look.getPropertyValue('--osf-accent')) { again.classList.add('osf-accent'); }
 
-    function showSubmittedPanel() {
-      form.style.display = 'none';
-      var panel = el('div', { 'class': 'osf-submitted' });
-      panel.appendChild(el('h2', null, 'Thanks!'));
-      panel.appendChild(el('p', null, 'Your message has been sent.'));
-      var again = el('button', { type: 'button', 'class': 'osf-btn' }, 'Send another');
-      panel.appendChild(again);
-      root.appendChild(panel);
-      again.focus();
+      function place() {
+        var height = form.offsetHeight;
+        Object.assign(style, { top: form.offsetTop + 'px', left: form.offsetLeft + 'px', width: form.offsetWidth + 'px', minHeight: height + 'px' });
+        // A very small form grows with the message.
+        root.style.minHeight = message.offsetHeight > height ? message.offsetHeight + 'px' : '';
+      }
+      form.classList.add('osf-done');
+      root.appendChild(message);
+      place();
+      var observer = new ResizeObserver(place);
+      observer.observe(form);
+
+      if (elsewhere()) {
+        announce(title + '. ' + text);
+      } else {
+        announce('');
+        message.focus({ preventScroll: true });
+        inner.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+      }
 
       again.addEventListener('click', function () {
-        if (panel.parentNode) { panel.parentNode.removeChild(panel); }
+        observer.disconnect();
+        message.remove();
+        root.style.minHeight = '';
+        form.classList.remove('osf-done');
         clearErrors();
-        try { form.reset(); } catch (e) { /* ignore */ }
-        form.style.display = '';
+        try { form.reset(); } catch (e) { /* a field named reset */ }
         resetTurnstile();
         host.connect();
-        var first = form.querySelector('input,textarea,select');
-        if (first) { try { first.focus(); } catch (e2) { /* ignore */ } }
+        var first = form.querySelector('input:not([type=hidden]),textarea,select');
+        if (first) { first.focus(); }
       });
+      return again;
     }
 
-    function trapFocus(container) {
-      function onKey(e) {
-        if (e.key !== 'Tab' && e.keyCode !== 9) { return; }
-        var f = container.querySelectorAll(
-          'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])'
-        );
-        if (!f.length) { return; }
-        var first = f[0], last = f[f.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-      }
-      container.addEventListener('keydown', onKey);
-      return function () {
-        container.removeEventListener('keydown', onKey);
-        var target = (state.lastFocus && state.lastFocus.focus) ? state.lastFocus
-          : form.querySelector('input,textarea,select');
-        if (target && target.focus) { try { target.focus(); } catch (e) { /* ignore */ } }
-      };
-    }
-
-    return { connect: connect, send: send, busy: setSubmitting, clear: clearErrors, show: showFormError };
+    return { connect: connect, send: send, busy: setSubmitting, clear: clearErrors, show: showFormError, arrange: arrange };
   }
 
   /**
@@ -605,6 +601,8 @@
     each(form.querySelectorAll('[data-osf-note]'), function (node) { node.style.display = 'none'; });
     var submit = findSubmit(form);
     if (submit) { submit.disabled = false; }
+    // Older code keeps its button where it is.
+    if (form.dataset.osfEmbed > 2) { osf.arrange(form.hasAttribute('data-osf-turnstile')); }
 
     form.addEventListener('submit', function (event) {
       event.preventDefault();
@@ -655,11 +653,11 @@
       if (!own || !ui) { return; }
       line = el('p', { 'class': 'osf-line' }, text);
       var button = findSubmit(form);
-      if (button) { button.parentNode.insertBefore(line, button.nextSibling); } else { form.appendChild(line); }
+      if (button) { button.after(line); } else { form.appendChild(line); }
     }
 
     function drop() {
-      if (line) { line.parentNode.removeChild(line); line = null; }
+      if (line) { line.remove(); line = null; }
     }
 
     function fail(code, sent) {
@@ -686,11 +684,10 @@
     function explain(code) {
       var text;
       if (unsure && code !== 'maintenance') {
-        text = 'We could not confirm that your message was sent'
-          + '. It may not have arrived.' + ' Everything you typed is still here.';
+        text = 'We could not confirm that your message was sent. It may not have arrived. Everything you typed is still here.';
       } else if (tried || typed()) {
         text = (tried ? 'Your message has not been sent' : 'This form cannot send right now')
-          + '. The form lost its connection.' + ' Everything you typed is still here.';
+          + '. The form lost its connection. Everything you typed is still here.';
       } else {
         text = 'This form is not available right now. It could not connect.'
           + (code === 'maintenance' ? '' : ' If you use a VPN or privacy tool, that may be why.');
@@ -708,6 +705,8 @@
       return found;
     }
   }
+
+  function calm() { return matchMedia('(prefers-reduced-motion:reduce)').matches; }
 
   function isLocal() {
     return /^(localhost|127\.0\.0\.1|\[::1\])$|\.(localhost|test)$/.test(location.hostname);

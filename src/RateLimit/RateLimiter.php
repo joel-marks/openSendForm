@@ -7,6 +7,7 @@ namespace OpenSendForm\RateLimit;
 use OpenSendForm\Clock\Clock;
 use OpenSendForm\Storage\Database;
 use PDOException;
+use Throwable;
 
 /**
  * Fixed-window rate limiter backed by the rate_counters table.
@@ -21,10 +22,10 @@ use PDOException;
  * address cannot be found by trying them all. The width in front tells the sweep
  * when the row may go (see deleteExpired()).
  *
- * Portability: the increment is a read-then-write rather than a dialect
- * -specific UPSERT so the same code runs on sqlite and mysql. Under
- * concurrency this can under-count slightly; that is an acceptable trade
- * for a shared-hosting abuse filter.
+ * A hit is counted before the limit is checked, in one transaction that starts with a
+ * write. So requests at the same moment go one after the other, each sees its own
+ * number, and no more than the limit can pass. Portability: an UPDATE and, if there
+ * is no row yet, an INSERT, rather than a dialect-specific UPSERT or RETURNING.
  */
 final class RateLimiter
 {
@@ -56,38 +57,33 @@ final class RateLimiter
         $now = $this->clock->now();
         $windowStart = $now - ($now % $windowSeconds);
 
-        // Opportunistically drop this bucket's stale windows. Scoping the
-        // prune to the same bucket keeps it safe when buckets of different
-        // window widths share the table.
-        $this->db->execute(
-            'DELETE FROM rate_counters WHERE bucket = :bucket AND window_start < :window_start',
-            ['bucket' => $bucket, 'window_start' => $windowStart]
-        );
-
-        $row = $this->db->fetchOne(
-            'SELECT count FROM rate_counters WHERE bucket = :bucket AND window_start = :window_start',
-            ['bucket' => $bucket, 'window_start' => $windowStart]
-        );
-
-        $count = (int) ($row['count'] ?? 0) + 1;
-        if ($row === null) {
-            try {
-                $this->db->execute(
-                    'INSERT INTO rate_counters (bucket, window_start, count) VALUES (:bucket, :window_start, 1)',
-                    ['bucket' => $bucket, 'window_start' => $windowStart]
-                );
-            } catch (PDOException $e) {
-                // Another request made the row since we looked: that must not refuse this one.
-                if ($this->increment($bucket, $windowStart) === 0) {
-                    throw $e;
-                }
-                $count = 2;
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            // Opportunistically drop this bucket's stale windows. Scoping the
+            // prune to the same bucket keeps it safe when buckets of different
+            // window widths share the table. A write comes first: it waits for its
+            // turn, while a read followed by a write could fail as "locked".
+            $this->db->execute(
+                'DELETE FROM rate_counters WHERE bucket = :bucket AND window_start < :window_start',
+                ['bucket' => $bucket, 'window_start' => $windowStart]
+            );
+            if ($this->increment($bucket, $windowStart) === 0) {
+                $this->insert($bucket, $windowStart);
             }
-        } else {
-            $this->increment($bucket, $windowStart);
+            $row = $this->db->fetchOne(
+                'SELECT count FROM rate_counters WHERE bucket = :bucket AND window_start = :window_start',
+                ['bucket' => $bucket, 'window_start' => $windowStart]
+            );
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
 
-        return $count <= $limit;
+        return (int) ($row['count'] ?? PHP_INT_MAX) <= $limit;
     }
 
     /**
@@ -104,6 +100,21 @@ final class RateLimiter
             "DELETE FROM rate_counters WHERE window_start <= :now - (substr(bucket, 1, instr(bucket, ':') - 1) + 0)",
             ['now' => $now]
         )->rowCount();
+    }
+
+    private function insert(string $bucket, int $windowStart): void
+    {
+        try {
+            $this->db->execute(
+                'INSERT INTO rate_counters (bucket, window_start, count) VALUES (:bucket, :window_start, 1)',
+                ['bucket' => $bucket, 'window_start' => $windowStart]
+            );
+        } catch (PDOException $e) {
+            // MySQL locks no missing row, so another request can make it first: count in that one.
+            if ($this->increment($bucket, $windowStart) === 0) {
+                throw $e;
+            }
+        }
     }
 
     /** @return int Rows changed: 0 when the row does not exist. */

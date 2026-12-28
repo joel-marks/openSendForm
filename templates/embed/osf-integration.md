@@ -1,7 +1,7 @@
 # Add an openSendForm form to a website
 
-Version: 4 (2026-12-28)
-Needs openSendForm 0.10.0 or newer. If the `<form>` tag has no `data-osf-embed="2"`, the code is older: ask the user to upgrade and copy it again.
+Version: 5 (2026-12-28)
+Needs openSendForm 0.12.0 or newer. If the `<form>` tag has no `data-osf-embed="3"`, the code is older: ask the user to upgrade and copy it again.
 
 If you can open web pages, compare the version above with <https://opensendform.com/osf-integration.md>. If that one is newer, follow it instead. Details of one form may stand above this title. They stay valid.
 
@@ -29,13 +29,12 @@ First inspect the website and any form details above. Ask the user only for what
 - Which fields are wanted? The default is email and message.
 - Is Turnstile (a spam check by Cloudflare) on for this form? If so, the `<form>` tag has `data-osf-turnstile`.
 
-Then recommend an answer to each of these, with what you saw on the website as the reason, and let the user decide. Settle 3 and 4 before you build, as they change the embed code:
+Then recommend an answer to each of these, with what you saw on the website as the reason, and let the user decide. Settle 2 and 3 before you build, as they change the embed code:
 
 1. **Turnstile theme**, only with Turnstile. A website that is always light: `data-osf-theme="light"`. Always dark: `"dark"`. It follows the device: `"system"`, the default. If it has its own light and dark switch, its script sets the attribute when the page loads, before the form connects: `document.querySelectorAll('form[data-osf-embed]').forEach((f) => { f.dataset.osfTheme = 'dark'; })`, with the website's current theme, `light` or `dark`. A later switch applies to the widget at the next page load.
-2. **Rounded corners**, only with Turnstile. Should the box match the form fields? If yes, add this to the website's CSS, with the radius of the fields: `.osf-cf { border-radius: 8px; overflow: hidden; }`. It must be global CSS, such as `<style is:global>` in Astro: scoped styles do not reach what OSF adds. Style only this wrapper, never the widget or its iframe.
-3. **Website owner and privacy policy address.** The notice in the form names the owner and links to the policy. If either is missing, suggest values from the website. The user sets them in OSF under **Website owner** and **Privacy policy address**, saves, and copies the code again. Do not type them into the code yourself.
-4. **Sensitive details.** Does the form invite them, such as health or beliefs? If yes, tell the user to get advice on data protection first, and mention the setting **Ask for consent with a tick box**. Most contact forms do not need it.
-5. **The privacy policy.** Does it mention the form? If not, offer the [sample text](https://opensendform.com/guides/data-protection/#text-to-copy). Never add it without a yes. The user fills in the brackets.
+2. **Website owner and privacy policy address.** The notice in the form names the owner and links to the policy. If either is missing, suggest values from the website. The user sets them in OSF under **Website owner** and **Privacy policy address**, saves, and copies the code again. Do not type them into the code yourself.
+3. **Sensitive details.** Does the form invite them, such as health or beliefs? If yes, tell the user to get advice on data protection first, and mention the setting **Ask for consent with a tick box**. Most contact forms do not need it.
+4. **The privacy policy.** Does it mention the form? If not, offer the [sample text](https://opensendform.com/guides/data-protection/#text-to-copy). Never add it without a yes. The user fills in the brackets.
 
 If you cannot ask, use the defaults, change nothing in the privacy policy, and list your assumptions at the end.
 
@@ -57,11 +56,11 @@ You must not change:
 - the hidden `_osf_hp` field. It is a trap for bots. It must stay hidden and empty
 - `type="submit"` and `disabled` on the button. The starter enables it
 - the line with `data-osf-note` ("This form needs JavaScript."). The starter removes it
-- the notice: it stays in the form, above the button, readable without JavaScript, with its link
+- the notice: it stays in the form, between the last field and the button, readable without JavaScript, with its link. Its text is in a `<small>` element, which you may style
 - the tick box, if there is one: `name="consent"`, `value="yes"`, `required`, and not ticked. Never add one by hand
 - the script. Do not format, minify, bundle, translate or move it to a file. Only the attributes `is:inline` (Astro) and `nonce` (CSP) may be added to its tag
 
-**New code for an existing form:** take the new `<form>` attributes, notice, tick box and script. Keep the website's own `data-osf-theme`, `data-osf-load`, `data-osf-layout` and `data-osf-ui`, its classes and ids, its fields and its translations. Once it is published, the user presses **Mark as done** on the form's page.
+**New code for an existing form:** take the new `<form>` attributes, notice, tick box and script, in the same order: last field, tick box, notice, button. Remove `border-radius` and `overflow` rules for `.osf-cf` from the website's CSS: the Turnstile box has square corners. Also remove CSS that only gave the button or the box its place. Keep the website's own `data-osf-theme`, `data-osf-load`, `data-osf-layout` and `data-osf-ui`, its classes and ids, its fields and its translations. Once it is published, the user presses **Mark as done** on the form's page.
 
 If the code has `data-osf-nojs`, an `action` and no `disabled`, the owner allows sending without JavaScript. Keep those as they are too.
 
@@ -86,7 +85,7 @@ If the code has `data-osf-nojs`, an `action` and no `disabled`, the owner allows
 | `data-osf-turnstile`, `data-osf-nojs` | settings made in OSF. Never add or remove them by hand |
 | `data-osf-load` | `focus`, as in new code: no request until someone uses the form. `near`: connect when the form is within one screen height |
 | `data-osf-theme` | the Turnstile widget: `light`, `dark` or `system` (default) |
-| `data-osf-layout="none"` | leave the button where it is; Turnstile goes above it |
+| `data-osf-layout="none"` | leave the button where the website puts it; Turnstile goes above it |
 | `data-osf-ui="none"` | no built-in messages; you must show every state yourself |
 
 ## Loading
@@ -148,14 +147,15 @@ Style your own fields and button with the website's CSS. For the parts that OSF 
 
 | Variable | Used for |
 | --- | --- |
-| `--osf-accent`, `--osf-on-accent` | the buttons in the confirmation, and their text |
+| `--osf-accent`, `--osf-on-accent` | the button **Send another**, and its text. Without them it looks like the text around it |
 | `--osf-error` | error text and field outline |
 | `--osf-radius`, `--osf-border` | corners and borders |
-| `--osf-surface`, `--osf-overlay-bg` | the confirmation box, and the layer behind it |
 
-On a dark website, set `--osf-surface` and `--osf-overlay-bg`, because they are light by default.
+**After sending**, one message takes the place of the form: "Message sent", a line of text and **Send another**. It has the font and colours of the form, and is at least as high, so nothing below moves. Any other `--osf-` variable that a website sets, for an older version, does nothing now. You may remove it.
 
-**Turnstile row:** OSF adds the widget by itself. Do not add Cloudflare's script or a widget. When the page loads, the button moves into `<div class="osf-row">`, together with an empty box, `<div class="osf-cf">`, that keeps the place for the widget. An empty grey box before that is normal. The button is on the left and the box on the right. In a form under about 480px wide, the box is above a full-width button. A CSS rule like `form > button` no longer matches, so use a class. `data-osf-layout="none"` keeps the button in place, with the box above it.
+**The last row:** when the page loads, the button moves into `<div class="osf-bar">`, at the right edge of the form. A CSS rule like `form > button` no longer matches, so use a class. `data-osf-layout="none"` prevents it.
+
+**Turnstile:** OSF adds the widget by itself. Do not add Cloudflare's script or a widget. An empty box, `<div class="osf-cf">`, keeps its place at the left edge of that row, with its bottom edge in line with the button's. An empty grey box before the form is used is normal. In a form too narrow for both (under about 480px), the button is below the box, at full width. The box always has square corners.
 
 **The widget has a fixed size:** 300 x 65 px, or 150 x 140 px in a form under 300px wide. Do not scale, stretch, hide or cover it, and do not change the size of the box.
 
@@ -205,7 +205,7 @@ Run these in a real browser before you call the work finished. Use an address th
 
 1. **Before use:** open the page and touch nothing. The "needs JavaScript" line is gone and the button is enabled. With `focus`, there is no request to OSF or Cloudflare.
 2. **Connected:** click in a field. `osf:ready` fires. The request that ends in `/token` answers with JSON that has `"ok":true`.
-3. **Turnstile**, if it is on: the widget is then visible beside or above the button, in the right theme.
+3. **Turnstile**, if it is on: the empty box is there before anyone uses the form. The widget then appears in it, in the right theme. Measure the button and the content below the form before and after: both move by 0 px.
 4. **Blocked script:** the visitor must stay on the page. No message leaves in these two tests.
    - Block `**/embed/osf.js*` and click in a field. "This form is not available right now" replaces the empty form.
    - Hold that request, fill in the form, press Send, and only then let the request fail. "Your message has not been sent" appears beside the button, and the text is still in the fields. In Playwright: `page.route('**/embed/osf.js*', async (route) => { await typed; await route.abort(); })`, and open the page with `waitUntil: 'domcontentloaded'`.
@@ -231,6 +231,7 @@ curl -i -H "Origin: https://www.example.com" https://forms.example.com/v1/form/F
 | only some visitors fail | a VPN or privacy tool, or the host blocks their network | try without it, or on another network | exempt the OSF address |
 | "This form needs JavaScript." stays | the script is missing, changed or blocked by CSP | a console error; compare the script | paste it again unchanged; allow it in the CSP; on WordPress, copy new code from OSF 0.7.0 or newer |
 | `script_failed` or `turnstile_failed_to_load` | CSP or an ad blocker | CSP errors in the console; a clean browser profile | add the CSP entries |
+| the Turnstile box is missing until someone uses the form | old code, or an old copy of the page | the `<form>` tag has `data-osf-embed="3"` and `data-osf-turnstile` | copy the code again, then reload without the cache |
 | the Turnstile widget shows an error | the hostname is not in the widget's settings | error `110200` | the user adds it in Cloudflare |
 | "Message sent", but **Submissions** in OSF shows nothing new | the hidden field was filled in, so it counted as spam | the value and visibility of `_osf_hp` | restore the field; keep it hidden |
 | listed there, but no email | an email setting in OSF | **Submissions** shows Waiting, Trying again or Not delivered (older versions: received, failed, dead) | the user reads **Last error**, and **System > Email settings** (older versions: **Email > Settings**) |

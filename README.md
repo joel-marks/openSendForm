@@ -833,7 +833,7 @@ It is a plain HTML form and a small script, the *starter*. Edit the fields to ta
 and the script as they are. Style and translate the notice about personal details, but keep it:
 
 ```html
-<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-embed="2" data-osf-load="focus">
+<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-embed="3" data-osf-load="focus">
   <label>Your email
     <input type="email" name="email" required>
   </label>
@@ -841,7 +841,7 @@ and the script as they are. Style and translate the notice about personal detail
     <textarea name="message" required></textarea>
   </label>
   <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">
-  <p data-osf-notice>We will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered.</p>
+  <p data-osf-notice><small>We will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered.</small></p>
   <p data-osf-note>This form needs JavaScript.</p>
   <button type="submit" disabled>Send</button>
 </form>
@@ -963,7 +963,7 @@ const adopt = (form) => {
 		clearTimeout(timer);
 		try {
 			await load(`${osfUrl}/embed/osf.js${fault ? '?retry=' + Date.now() : ''}`);
-			if (row) if (!api.box) {
+			if (cell) if (!api.box) {
 				// An older osf.js makes its own.
 				await released();
 				row.firstChild.remove();
@@ -1017,21 +1017,23 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
-	// Room for Turnstile. osf.js has the same CSS.
-	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
+	// The last row: room for Turnstile, then the button. osf.js has the same CSS.
+	const free = osfLayout !== 'none', check = 'osfTurnstile' in form.dataset;
+	if (button.isConnected) if (osfUi !== 'none') if (free || check) {
 		const { marginBlock } = getComputedStyle(button);
-		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });
-		row = make('div', { className: 'osf-row' });
-		row.append(make('style', { textContent: `.osf-row{display:flex;flex-flow:row-reverse wrap;justify-content:start;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
-.osf-row>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:center!important}
-.osf-row>:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content;margin-inline-end:auto!important}
-.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8}
+		row = make('div', { className: 'osf-bar' });
+		row.append(make('style', { textContent: `.osf-bar{display:flex;flex-wrap:wrap;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
+.osf-bar>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:flex-end!important}
+.osf-bar>:is(button,[type]){flex:0 1 auto;margin-inline-start:auto!important}
+.osf-bar>.osf-cf~:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content}
+.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8;border-radius:0!important}
 @container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}
 @media(prefers-color-scheme:dark){form:not([data-osf-theme=light]) .osf-cf{background:#313131}}
-[data-osf-theme=dark] .osf-cf{background:#313131}` }), cell);
+[data-osf-theme=dark] .osf-cf{background:#313131}` }));
+		if (check) row.append(cell = make('div', { className: 'osf-cf', ariaHidden: 'true' }));
 		button.before(row);
 		row.style.marginBottom = '1em';
-		if (osfLayout !== 'none') {
+		if (free) {
 			row.append(button);
 			row.style = `margin-block:${marginBlock};--_osf:${Math.max(480, button.offsetWidth + 340)}px`;
 		}
@@ -1066,7 +1068,8 @@ sent without JavaScript either way, so it gets the default code, and the setting
 Its saved value is kept.
 
 **The notice** (`<p data-osf-notice>`) says who uses the visitor's details, and that openSendForm
-normally deletes its copy after delivery. It is plain HTML, so it can be read without JavaScript.
+normally deletes its copy after delivery. It is plain HTML, so it can be read without JavaScript. Its
+text is in a `<small>` element, which you can restyle.
 *Website owner* on the form's page puts a name in it instead of "We", and *Privacy policy* adds a
 link: a path such as `/privacy`, which works on every website address of the form, or a full https
 address elsewhere. That link opens in a new tab, so that nobody loses what they typed.
@@ -1115,7 +1118,8 @@ a line by the button, which stays until the next send or the next failure:
 `"Message sent"` is only ever shown when openSendForm confirmed it. The server silently drops
 submissions faster than `MIN_SUBMIT_SECONDS` (3 by default), so the script waits until the token is
 at least 4 seconds old, or one second more than that setting if this is longer. While sending there is a spinner; then
-an in-page "Message sent" confirmation and a "Send another" reset. Field errors attach to their
+one message takes the place of the form: "Message sent", a line of text and *Send another*, which brings
+back an empty form. It is at least as high as the form, so nothing below it moves. Field errors attach to their
 input, and an expired token is replaced invisibly.
 
 **Attributes** on the `<form>` tag:
@@ -1123,24 +1127,28 @@ input, and an expired token is replaced invisibly.
 | Attribute | Meaning |
 | --- | --- |
 | `data-osf-key`, `data-osf-url` | the form and the installation; filled in for you |
-| `data-osf-embed` | the format of the embed code, now `2`; filled in for you |
+| `data-osf-embed` | the format of the embed code, now `3`; filled in for you |
 | `data-osf-turnstile` | the form uses Turnstile, so the starter keeps a place free for the widget; filled in for you |
 | `data-osf-load` | `focus`, as in the generated code: no request at all until someone uses the form. `near`, or no attribute: connect when the form is near the screen |
 | `data-osf-theme` | `light`, `dark` or `system` (default) for the Turnstile widget. Read when the form connects |
 | `data-osf-ui="none"` | no built-in UI; use the events below |
-| `data-osf-layout="none"` | leave the button where it is when the form uses Turnstile |
+| `data-osf-layout="none"` | leave the button where your page puts it |
 
-**The Turnstile row.** For a form with Turnstile, your button is on the left and the widget on the
-right of one row, and the space for the widget is kept free before it appears. If the form is too
-narrow for both, the widget is above the button, which gets the full width. The widget has a fixed size
-(300 x 65 pixels, or 150 x 140 in a form under 300 pixels wide): never scale or style it. For rounded
-corners, set `border-radius` and `overflow: hidden` on the wrapper `.osf-cf`. The width of the form decides, not
-that of the window. Your button keeps its own styling; it is moved into a `<div class="osf-row">`, so
-a CSS rule like `form > button` no longer matches it. `data-osf-layout="none"` puts the widget above
-the button instead and does not move it.
+**The last row.** Below the last field come the consent tick box, if there is one, the notice, and one
+row with your button at its right edge. With Turnstile, the box is at the left edge of that row, with
+its bottom edge in line with the button's, and its place is kept free from the start. If the form is too
+narrow for both, the button is below the box, at full width. Nothing moves when the form connects. The
+widget has a fixed size (300 x 65 pixels, or 150 x 140 in a form under 300 pixels wide) and square corners:
+never scale or style it. The width of the form decides, not that of the window. Your button keeps its own
+styling; it is moved into a `<div class="osf-bar">`, so a CSS rule like `form > button` no longer matches
+it. `data-osf-layout="none"` does not move the button, and puts the Turnstile box above it.
+
+Code from before 0.12.0 keeps the layout it had: the button on the left, and the box on the right. Copy the
+new code once to change it. Only code from before 0.10.0, which keeps no place free for the box, gets the new
+row when a form with Turnstile connects.
 
 **Confetti.** *Celebrate with confetti when a message is sent*, on the form's page, fires one short
-burst from the send button. It is off by default and never changes the embed code. Its small script
+burst from the *Send another* button. It is off by default and never changes the embed code. Its small script
 is loaded from your installation, and only for forms that use it. There is no confetti for visitors
 who prefer reduced motion, in a hidden tab or with `data-osf-ui="none"`.
 
@@ -1168,14 +1176,13 @@ styles are touched, and these CSS variables can be set on the page:
 
 | Variable | Controls |
 | --- | --- |
-| `--osf-accent` / `--osf-on-accent` | colour of the buttons in the dialog, and some of the confetti / the text on them |
+| `--osf-accent` / `--osf-on-accent` | colour of the *Send another* button, and some of the confetti / the text on it. Without them it looks like the text around it |
 | `--osf-error` | error text and field outline |
 | `--osf-radius` | corner radius |
-| `--osf-surface` / `--osf-overlay-bg` | dialog background / the success overlay |
-| `--osf-border` | the border of the panels |
+| `--osf-border` | the border of the panels and their buttons |
 
-It respects `prefers-reduced-motion` and the success dialog is focus-trapped
-(Esc or OK closes, focus returns to the form).
+It respects `prefers-reduced-motion`. The success message gets the focus, unless the visitor is typing
+somewhere else, and is read out once. Variables that older versions used do nothing now.
 
 **Events.** CustomEvents on the `<form>` element: `osf:ready` (connected, also after a failure),
 `osf:submit`, `osf:success` (`detail.data` is the JSON response) and `osf:error` (`detail.code`,

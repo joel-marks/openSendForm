@@ -61,7 +61,7 @@ You must not change:
 - the tick box, if there is one: `name="consent"`, `value="yes"`, `required`, and not ticked. Never add one by hand
 - the script. Do not format, minify, bundle, translate or move it to a file. Only the attributes `is:inline` (Astro) and `nonce` (CSP) may be added to its tag
 
-**New code for an existing form:** take the new `<form>` attributes, notice, tick box and script. Keep the website's own `data-osf-theme`, `data-osf-load`, `data-osf-layout` and `data-osf-ui`, its classes and ids, its fields and its translations.
+**New code for an existing form:** take the new `<form>` attributes, notice, tick box and script. Keep the website's own `data-osf-theme`, `data-osf-load`, `data-osf-layout` and `data-osf-ui`, its classes and ids, its fields and its translations. Once it is published, the user presses **Mark as done** on the form's page.
 
 If the code has `data-osf-nojs`, an `action` and no `disabled`, the owner allows sending without JavaScript. Keep those as they are too.
 

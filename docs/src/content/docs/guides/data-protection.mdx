@@ -104,7 +104,7 @@ Every form has a short notice above the button. It is plain HTML in your page, s
 > Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. Privacy policy
 
 - The name is what you enter as **Website owner**. Without it, the notice starts with "We".
-- "Privacy policy" is a link to the **Privacy policy address**. Without an address there is no link. We recommend that you add one.
+- "Privacy policy" is a link to the page that you enter as **Privacy policy**. Without one there is no link. We recommend that you add one.
 - It says "normally", because a message that cannot be delivered is kept while openSendForm tries again.
 - You may change its look and translate it. Do not remove it, and do not let it promise more than it does now.
 
@@ -120,7 +120,7 @@ Embed code from before version 0.10.0 has no notice. Copy the code again to get 
 
 1. In the admin panel, open **Forms** and press **Edit** beside the form.
 2. Tick **Ask for consent with a tick box**. You can change the text in **Text beside the tick box (optional)**.
-3. Press **Save changes**, and copy the embed code to your website again.
+3. Press **Save** in the bar at the top, and copy the embed code to your website again.
 
 The box is not ticked in advance, and the browser does not send the form without it. The email then has the line "Consent: yes".
 
@@ -159,10 +159,10 @@ Turnstile is optional and off by default. Without it, no visitor data goes to Cl
 To turn it off for a form:
 
 1. In the admin panel, open **Forms** and press **Edit** beside the form.
-2. Under **Cloudflare Turnstile (optional)**, clear **Site key**.
-3. Press **Save changes**.
+2. Turn off **Cloudflare Turnstile**. To delete its keys too, clear **Site key** first.
+3. Press **Save** in the bar at the top.
 
-Turning Turnstile on or off changes the embed code. The form's page says so and shows what to replace. Until you do, the form keeps working.
+Turning Turnstile on or off changes the embed code. The bar at the top of the form's page says so and shows what to replace. Until you do, the form keeps working.
 
 The other spam protection stays on: the hidden trap field, signed tokens, the list of allowed websites, and the limits on sending.
 
@@ -225,7 +225,7 @@ To delete the account of an administrator, open **Admins** as another administra
 
 ## Checklist for the controller
 
-- **The notice.** Enter the website owner and the privacy policy address for each form, and check that [the notice](#the-notice-in-the-form) is true for you.
+- **The notice.** Enter the website owner and the privacy policy for each form, and check that [the notice](#the-notice-in-the-form) is true for you.
 - **Lawful basis.** Decide on what basis you use the messages, and write it down before you start. See the ICO's [guide to lawful basis](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/lawful-basis/a-guide-to-lawful-basis/).
 - **Only what you need.** Ask only for fields that you use.
 - **Privacy policy.** Say what happens to a message, and link to the policy near the form. The ICO lists [what to include](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/). There is [text to copy](#text-to-copy) below.

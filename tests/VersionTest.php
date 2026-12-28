@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.10.0 has the notice about personal details and a new form page. This
+        // 0.11.0 has the notice about personal details and a new form page. This
         // guards against an accidental revert of the version bump.
-        self::assertSame('0.10.0', Version::STRING);
+        self::assertSame('0.11.0', Version::STRING);
     }
 }

@@ -54,10 +54,10 @@ This list is separate from **Website addresses** in openSendForm. Your website m
 
 1. In the openSendForm admin panel, open **Forms**.
 2. Press **Edit** beside the form.
-3. Find **Cloudflare Turnstile (optional)**.
+3. Turn on **Cloudflare Turnstile**. The fields for the keys appear.
 4. Paste the site key into **Site key**.
 5. Paste the secret key into **Secret key**.
-6. Press **Save changes**.
+6. Press **Save** in the bar at the top.
 
 openSendForm asks Cloudflare whether the secret key is right. If it is not, nothing is saved and the page says so. If Cloudflare cannot be reached, the key is saved and you are told that it could not be checked.
 
@@ -65,7 +65,7 @@ The list of forms now shows **on** in the **Turnstile** column.
 
 While Turnstile is on, **Allow submissions without JavaScript** is not available, because Turnstile needs JavaScript.
 
-Turning Turnstile on or off changes the embed code. The form's page says so and shows what to replace. The old code keeps working, but the new code keeps a place free for the box, so that nothing moves when it appears.
+Turning Turnstile on or off changes the embed code. The bar at the top of the form's page says so, and **What changed** shows what to replace. The old code keeps working, but the new code keeps a place free for the box, so that nothing moves when it appears.
 
 The secret key is never shown again. To keep it when you edit the form later, leave **Secret key** blank.
 
@@ -93,10 +93,11 @@ openSendForm moves the send button into one row with the Turnstile box. To keep 
 
 ## Turn it off
 
-1. Open the form and clear **Site key**.
-2. Leave **Secret key** blank.
-3. Press **Save changes**.
-4. Copy the embed code to your website again. Until you do, the form still works, but shows an empty area where the box was until somebody uses it.
+1. Open the form and turn off **Cloudflare Turnstile**.
+2. Press **Save** in the bar at the top.
+3. Copy the embed code to your website again. Until you do, the form still works, but shows an empty area where the box was until somebody uses it.
+
+openSendForm keeps both keys, so you can turn Turnstile on again without entering them. To delete the keys, clear **Site key** before you turn it off.
 
 ## Troubleshooting
 
@@ -132,9 +133,9 @@ The widget showed an error, or your website has a form without the embed script.
 
 Cloudflare refused the answer. Each one works once, for five minutes, so try again first. If it keeps happening, check that the site key and secret key are from the same widget.
 
-### "Turnstile needs both a site key and a secret, or clear both to disable it."
+### "Turnstile needs both a site key and a secret key. Enter both, or turn it off."
 
-You filled in only one of the two. Enter both.
+Turnstile is on, but one of the two is missing.
 
 ### "Cloudflare does not accept this Turnstile secret key, so nothing was saved."
 

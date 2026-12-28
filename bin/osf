@@ -310,7 +310,7 @@ function cmdFormPrivacy(Database $db, array $args): int
     fwrite(STDOUT, "Form #{$id}:\n");
     printPrivacy($privacy);
     if (EmbedCode::settings($repo->findById((int) $id) ?? []) !== EmbedCode::settings($form)) {
-        fwrite(STDOUT, "The embed code has changed. Copy it again from the form's page in the admin panel.\n");
+        fwrite(STDOUT, "The embed code has changed. The form's page in the admin panel shows what changed.\n");
     }
 
     return 0;
@@ -1509,12 +1509,12 @@ function usage(): string
 
     Usage:
       bin/osf form:create --name=NAME --recipient=EMAIL --origin=ORIGIN [--origin=ORIGIN ...] [--keep-days=DAYS]
-          [--owner=NAME] [--privacy-url=URL] [--consent=on|off] [--consent-label=TEXT]
+          [--owner=NAME] [--privacy-url=PATH_OR_URL] [--consent=on|off] [--consent-label=TEXT]
       bin/osf form:list
       bin/osf form:enable ID
       bin/osf form:disable ID
       bin/osf form:keep-days ID DAYS
-      bin/osf form:privacy ID [--owner=NAME] [--privacy-url=URL] [--consent=on|off] [--consent-label=TEXT]
+      bin/osf form:privacy ID [--owner=NAME] [--privacy-url=PATH_OR_URL] [--consent=on|off] [--consent-label=TEXT]
       bin/osf form:turnstile ID --sitekey=KEY --secret=SECRET
       bin/osf form:turnstile ID --enable
       bin/osf form:turnstile ID --disable
@@ -1547,10 +1547,10 @@ function usage(): string
         for this long, then delete the message. A change also applies to
         messages that are waiting now.
       form:privacy sets the texts about personal details in the embed code: the
-        website owner that visitors know, the privacy policy (a
-        page on the website, such as /privacy, or a full https address), and an optional consent tick box with its text. Only the options
-        you give are changed, and an empty value clears one. Most contact forms
-        do not need the tick box. The website needs the new embed code after it.
+        website owner that visitors know, the privacy policy (a page on the
+        website, such as /privacy, or a full https address), and an optional
+        consent tick box with its text. Only the options you give are changed,
+        and an empty value clears one. Most contact forms do not need the box. The website needs the new embed code after it.
       form:turnstile saves both keys of Cloudflare Turnstile and turns it on.
         --disable turns it off and keeps the keys; --enable turns it on again.
         The secret is never exposed. The website needs the new embed code.

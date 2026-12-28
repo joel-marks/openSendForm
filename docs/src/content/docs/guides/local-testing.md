@@ -23,7 +23,7 @@ The safest way is a separate form for testing. Then your live form never has to 
 7. Copy the embed code and paste the code into your local page.
 8. Reload the page, fill in the form and send it. Use a real email address.
 
-To use an existing form instead, add your local address on a new line and press **Save changes**. [Remove it](#remove-local-addresses-afterwards) when you are done.
+To use an existing form instead, add your local address on a new line and press **Save**. [Remove it](#remove-local-addresses-afterwards) when you are done.
 
 :::note
 These are real submissions. The email goes to the form's recipient.
@@ -88,9 +88,9 @@ A local address in a live form lets a page on anybody's own computer use that fo
 1. Open **Forms** and press **Edit** beside the form.
 2. Delete the lines with `localhost` or `127.0.0.1` from **Website addresses**.
 3. Check that your live website is still in the list.
-4. Press **Save changes**.
+4. Press **Save** in the bar at the top.
 
-If you made a separate test form, press **Disable** or **Delete** beside it instead.
+If you made a separate test form, press **Pause** or **Delete** beside it instead.
 
 Also check that your live page has the embed code of the live form, not the test form.
 

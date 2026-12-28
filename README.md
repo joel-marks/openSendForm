@@ -335,7 +335,7 @@ Mailpit first (`SMTP_HOST=localhost`, `SMTP_PORT=1025`).
    The message is stored until it is delivered, and deleted at once after that.
    `--keep-days=1` to `--keep-days=5` sets how long an undelivered one is kept (3 by
    default); `php bin/osf form:keep-days ID DAYS` changes it later. `--owner=NAME`,
-   `--privacy-url=URL`, `--consent=on` and `--consent-label=TEXT` fill in the notice about
+   `--privacy-url=PATH_OR_URL`, `--consent=on` and `--consent-label=TEXT` fill in the notice about
    personal details and the consent tick box; `php bin/osf form:privacy ID` with the same options
    changes them later.
 
@@ -462,17 +462,18 @@ then, or forward it to one you read. If you made a filter that discards everythi
 
 [Turnstile](https://developers.cloudflare.com/turnstile/) is Cloudflare's
 free, privacy-friendly CAPTCHA alternative. It is **optional and configured
-per form** - there is no global switch. A form uses Turnstile only once it
-has *both* a sitekey and a secret stored; otherwise the challenge is skipped.
+per form** - there is no global switch. A form uses Turnstile only while
+it is switched on and has *both* a sitekey and a secret stored; otherwise the challenge is skipped.
 
 1. In the Cloudflare dashboard (free, no paid plan needed) create a Turnstile
    widget and note its **Site Key** (public) and **Secret Key** (private).
-2. Enable it for a form, or clear it again:
+2. Turn it on for a form, or off and on again:
    ```
    php bin/osf form:turnstile <ID> --sitekey=<SITE_KEY> --secret=<SECRET_KEY>
    php bin/osf form:turnstile <ID> --disable
+   php bin/osf form:turnstile <ID> --enable
    ```
-   Both keys are required to enable; `--disable` clears both. The secret is
+   Both keys are needed to turn it on; `--disable` keeps them. The secret is
    stored server-side and is **never** returned by any endpoint - the token
    endpoint advertises only the sitekey (`{"...","turnstile":{"sitekey":...}}`)
    so the embed JS can render the widget.
@@ -527,11 +528,12 @@ a menu on the left (above the content on narrow screens). Bookmarks from before 
   delivery problems, each linking through to the filtered submissions view.
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
-  recipient, the website owner and privacy policy address
+  recipient, the website owner and privacy policy
   for the notice in the form, an optional consent tick box, website addresses (one per line),
-  how many days undelivered messages are kept, active state and the optional Turnstile
-  key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
-  form's page, say when a website needs new embed code.
+  how many days undelivered messages are kept and the optional Turnstile switch with its
+  keys. A form can be paused and activated from the list and beside its title. One bar at the top
+  of the form's page says what to do next (save, or update the website), and a badge in the list
+  says when a website needs new embed code.
 - **Submissions** (`/admin/submissions`) - a paginated (50/page), filterable
   table of delivery **metadata only** - id, form, created, status, attempts
   and the last error. While a message is not delivered yet, its row says when it will be
@@ -610,6 +612,8 @@ focus, type, shape). Dark is the default (`:root`); the light palette lives
 under `[data-theme="light"]`. Every other stylesheet - the bespoke
 `public/assets/admin.css` - and every template consumes those tokens only; a
 PHPUnit test forbids any hardcoded colour outside `tokens.css`.
+
+The colours of the embed code are Primer's syntax colours, applied by `src/Embed/CodeColours.php`.
 
 The palette values are the GitHub **Primer primitives** (`@primer/primitives`,
 MIT) vendored as resolved hex, each token annotated with the Primer source it
@@ -1063,8 +1067,9 @@ Its saved value is kept.
 
 **The notice** (`<p data-osf-notice>`) says who uses the visitor's details, and that openSendForm
 normally deletes its copy after delivery. It is plain HTML, so it can be read without JavaScript.
-*Website owner* on the form's page puts a name in it instead of "We", and *Privacy policy address*
-(a full https address) adds a link. That link opens in a new tab, so that nobody loses what they typed.
+*Website owner* on the form's page puts a name in it instead of "We", and *Privacy policy* adds a
+link: a path such as `/privacy`, which works on every website address of the form, or a full https
+address elsewhere. That link opens in a new tab, so that nobody loses what they typed.
 
 **The consent tick box** is off by default. Most contact forms do not need it: use it only if you rely
 on consent, for example for sensitive details. *Ask for consent with a tick box* adds a required,
@@ -1073,11 +1078,11 @@ unticked box named `consent`, with a text that you can change. The email then sa
 stop working. So a missing line in the email means that no consent was given there.
 
 **When to copy it again.** An upgrade never forces you to. These settings are part of the code:
-*Website owner*, *Privacy policy address*, the consent tick box and its text, *Allow
-submissions without JavaScript*, and turning Turnstile on or off. They are marked on the form's page. The page remembers the code that you last copied,
-says when your website needs new code, and offers the changed lines separately, so that you can keep
-your own fields. A copy counts when a button is used or when all of the code is selected and copied by hand.
-*My website is up to date* is for websites that have the new code already.
+*Website owner*, *Privacy policy*, the consent tick box and its text, *Allow submissions without
+JavaScript*, and turning Turnstile on or off. The bar on the form's page says so before you save, and
+asks for the new code until you press *Mark as done*. *What changed* shows the old and new lines, so that
+you can keep your own fields. The first copy of a form, with a button or by hand, records what the
+website has; after that, *Mark as done* does.
 
 **Connecting.** Nothing is requested from openSendForm or Cloudflare until someone clicks in the form,
 moves into a field or presses Send; opening a link in the form does not count. Then the starter loads
@@ -1188,8 +1193,8 @@ It respects `prefers-reduced-motion` and the success dialog is focus-trapped
 Each connection fault also gives one browser console warning, with the page's origin.
 
 There is a manual test checklist at `/embed/manual.html` (dev only). The browser tests are
-`tests/browser/embed-resilience.mjs` and, for the notices in the admin panel,
-`tests/browser/embed-admin.mjs`; how to run them is at the top of each file.
+`tests/browser/embed-resilience.mjs` and, for the form's page in the admin panel,
+`tests/browser/form-page.mjs`; how to run them is at the top of each file.
 
 ## Public API (v1)
 

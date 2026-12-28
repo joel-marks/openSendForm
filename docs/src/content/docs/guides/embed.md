@@ -86,8 +86,8 @@ Every form says what happens to the visitor's details:
 Fill it in on the form's page, under **Forms**:
 
 1. **Website owner (optional):** the name that visitors know. Without it, the notice starts with "We".
-2. **Privacy policy address (optional):** the full address, starting with `https://`. Without it there is no link. We recommend that you add it.
-3. Press **Save changes**, and copy the embed code again.
+2. **Privacy policy (recommended):** the page on your website, such as `/privacy` or `/legal/privacy`. The code then has only that path, so the same code works on every website address of the form. If the policy is on another website, enter its full address, starting with `https://`. Without it there is no link.
+3. Press **Save** in the bar at the top. If the form is on your website already, [the bar says what to do next](#when-you-need-new-code).
 
 The notice is plain HTML with the attribute `data-osf-notice`, so your own CSS applies to it. For example:
 
@@ -257,27 +257,31 @@ There is a **Try again** button, and a **Copy message** button once something is
 
 ## When you need new code
 
-An upgrade of openSendForm does not force you to change your website. Only the settings marked **changes embed code** do:
+An upgrade of openSendForm does not force you to change your website. Only these settings do:
 
 - **Website owner**
-- **Privacy policy address**
+- **Privacy policy**
 - **Ask for consent with a tick box**, and its text
 - **Allow submissions without JavaScript**, see [above](#visitors-without-javascript)
 - turning **Cloudflare Turnstile** on or off
 
 When you replace the code, keep your own fields, classes, translations and the attributes that you added yourself.
 
-The form's page remembers the code you last copied, and tells you where you stand:
+The bar at the top of the form's page tells you where you stand:
 
-| Notice | What to do |
+| The bar says | What to do |
 | --- | --- |
-| "The embed code on your website is out of date." | Replace the parts that the notice shows. Your own fields can stay |
-| "Newer embed code is available. Your current code keeps working." | Nothing, unless you want the improvements or your website runs on WordPress. See [WordPress](#wordpress) |
-| "Embed code was improved in version 0.6.0." | Copy the code again. Older code cannot protect visitors when the connection fails |
+| "Unsaved changes." | Press **Save** or **Discard**. The bar also says so if your website will need new code after saving |
+| "Your website needs the new code." | Update your website, then press **Mark as done** |
+| "Newer code is available. Your current code keeps working." | Nothing, unless you want the improvements or your website runs on WordPress. See [WordPress](#wordpress) |
 
-openSendForm cannot see your website. It only knows what you copied: with the **Copy** button, by hand if you selected all of the code, or with **Copy AI instructions**, which contains the same code. Without JavaScript in your browser it cannot notice that you copied something.
+To update your website:
 
-If your website already has the new code and the notice is still there, press **My website is up to date**.
+1. Press **Copy code** and replace all of the code on your website. If you changed the fields, press **What changed** instead. It shows the old and new lines, with a **Copy** button for each part. Your own fields can stay.
+2. Publish the page.
+3. Press **Mark as done**.
+
+openSendForm cannot see your website. It remembers the code that you copied first, and after that the code that you marked as done. That is why the bar stays until you press **Mark as done**, also after you copied the code.
 
 ## Test it
 

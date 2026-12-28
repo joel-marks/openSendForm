@@ -1,6 +1,6 @@
 # openSendForm — current state
 
-Last updated: 2026-12-28 (form page, branch `feature/form-page` for `release/forms`, not released, Claude Code)
+Last updated: 2026-12-28 (form page and period buttons, branch `feature/retention-buttons` for `release/forms`, not released, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
@@ -15,7 +15,7 @@ devices (migration 016), the current password for more changes.
 Done there: the reserved Turnstile box, themes and loading on first use (embed format 2); the notice about personal details,
 the privacy policy link, the consent tick box (migration 017) and version 3 of the AI instructions;
 the new form page. `src/Version.php` is 0.10.0 and its release notes are written.
-Suite: **1488 tests**, plus 157 embed and 20 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+Suite: **1489 tests**, plus 157 embed and 21 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Data protection (rules: top of CLAUDE.md; table for users: README)
@@ -158,6 +158,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   buttons. While short it is no stop for Tab. The copy button always copies `data-copy`, all of the code.
 - **Copied by hand** counts when the selection holds all of the code (`initCopyByHand`), so also after Select all.
 - **Sending without JavaScript** is greyed out while Turnstile is on. A greyed out box is not sent, so the hidden `allow_nojs_kept` sends its value.
+- **`.osf-segmented`** (admin.css): joined radio buttons, reusable, no script. Used for `retention_days`; the credit above it must stay.
 - **"My website is up to date"** is in each notice about new code and records the current code. It replaced "I have copied it".
 
 ## Embed code notices (admin)

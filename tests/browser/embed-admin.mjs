@@ -428,6 +428,69 @@ const tests = {
     await page.getByText('Saved.').waitFor();
     equal('the change counts', saved(id), [0, false]);
   },
+  async 'five buttons for the days: keyboard, focus ring, contrast and width'(b) {
+    const chosen = (page) => page.locator('[name=retention_days]:checked').getAttribute('value');
+    const label = (page, days) => page.locator(`label[for=retention_days_${days}]`);
+    for (const theme of THEMES) {
+      const page = await admin(b);
+      await page.evaluate((t) => localStorage.setItem('osf-theme', t), theme);
+      await page.goto(`${HOST}/admin/forms/new`);
+      const group = page.getByRole('radiogroup', { name: 'Keep undelivered messages for' });
+      equal('names', await group.getByRole('radio').evaluateAll((all) => all.map((n) => n.labels[0].textContent)), ['1 day', '2 days', '3 days', '4 days', '5 days']);
+      equal('default', await chosen(page), '3');
+
+      // One stop for Tab, then the arrow keys.
+      await page.focus('#recipient');
+      await page.keyboard.press('Tab');
+      equal('Tab', await page.evaluate(() => document.activeElement.id), 'retention_days_3');
+      await page.keyboard.press('ArrowRight');
+      equal('right', await chosen(page), '4');
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('ArrowLeft');
+      equal('left', await chosen(page), '2');
+      equal('ring', await label(page, 2).evaluate((n) => { const s = getComputedStyle(n); return [s.outlineStyle, parseFloat(s.outlineWidth)]; }), ['solid', 2]);
+      await label(page, 5).click();
+      equal('mouse', await chosen(page), '5');
+      await page.waitForTimeout(300);
+
+      // The contrast of each text on what is really behind it.
+      const contrast = await group.locator('label').evaluateAll((all) => all.map((n) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+        const paint = (colours) => { for (const c of colours) { canvas.fillStyle = c; canvas.fillRect(0, 0, 1, 1); } return [...canvas.getImageData(0, 0, 1, 1).data]; };
+        const light = (rgb) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => { const v = rgb[i] / 255; return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
+        const behind = [];
+        for (let e = n; e; e = e.parentElement) behind.unshift(getComputedStyle(e).backgroundColor);
+        const [x, y] = [light(paint(behind)), light(paint([...behind, getComputedStyle(n).color]))].sort((p, q) => q - p);
+        return (x + 0.05) / (y + 0.05);
+      }));
+      ok(`${theme}: contrast ${contrast.map((c) => c.toFixed(2))}`, contrast.every((c) => c >= 4.5));
+
+      for (const width of [280, 375, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        const box = await group.locator('label').evaluateAll((all) => ({
+          tops: new Set(all.map((n) => Math.round(n.getBoundingClientRect().top))).size,
+          joined: all.slice(1).every((n, i) => Math.abs(all[i].getBoundingClientRect().right - n.getBoundingClientRect().left - 1) < 0.6),
+          fits: all.every((n) => n.scrollWidth <= n.clientWidth + 1),
+          page: document.documentElement.scrollWidth <= innerWidth,
+          corners: all.map((n) => { const s = getComputedStyle(n); return [s.borderTopLeftRadius, s.borderTopRightRadius].map((r) => (parseFloat(r) ? 1 : 0)).join(''); }).join(' '),
+        }));
+        equal(`${theme}, ${width}px`, box, { tops: 1, joined: true, fits: true, page: true, corners: '10 00 00 00 01' });
+      }
+      await page.context().close();
+    }
+    const still = await admin(b, { reducedMotion: 'reduce' });
+    await edit(still, newForm());
+    ok('no fade with reduced motion', parseFloat(await label(still, 1).evaluate((n) => getComputedStyle(n).transitionDuration)) < 0.001);
+    for (const javaScriptEnabled of [true, false]) {
+      const page = await admin(b, { javaScriptEnabled });
+      const id = newForm();
+      await edit(page, id);
+      await label(page, 1).click();
+      await save(page);
+      await page.getByText(UNCHANGED).waitFor();
+      equal('saved', [await chosen(page), php("echo $repo->findById((int) $argv[1])['retention_days'];", String(id))], ['1', '1']);
+    }
+  },
   async 'My website is up to date: one button in every notice'(b) {
     for (const javaScriptEnabled of [true, false]) {
       const page = await admin(b, { javaScriptEnabled });
@@ -631,6 +694,9 @@ async function screenshots(folder) {
     legacy(old);
     await edit(page, old);
     await shot('notice-before-0.6.0', '[data-embed-notice]');
+    await page.focus('#recipient');
+    await page.keyboard.press('Tab');
+    await shot('days', 'section[aria-labelledby=group-delivery]');
     await shot('greyed-out', 'section[aria-labelledby=group-spam]');
     await page.goto(`${HOST}/admin/forms/new`);
     await shot('new-form');

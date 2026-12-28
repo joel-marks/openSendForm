@@ -1008,3 +1008,6 @@ Nothing blocks. Please confirm or correct:
 9. **A failed copy** in the code box selects the code, so that "Press Ctrl+C" works.
 10. **Little room left:** `osf.js` has 5 bytes, `starter.js` 13, the AI instructions 96, and the zip about 26 KB before installs older than
     0.5.1 on hosts with small limits cannot upload it.
+11. **Buttons for the days:** the selected text is the accent colour with 20% of the text colour mixed in, because the accent alone has too little
+    contrast on the light theme (4.18, needed is 4.5). The "changes embed code" badges have the same low contrast; not changed, out of scope.
+12. **At 280px the number stands above the word "days"** in each button, so that all five fit on one row.

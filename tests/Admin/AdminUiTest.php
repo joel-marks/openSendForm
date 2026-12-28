@@ -612,13 +612,66 @@ final class AdminUiTest extends TestCase
         self::assertSame(0, $this->mailer->callCount());
     }
 
+    /** The value of the one selected button; null for none. There are always five, in one named group. */
+    private function chosenPeriod(ResponseInterface $page): ?string
+    {
+        $dom = new \DOMDocument();
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $page->getBody());
+        $xpath = new \DOMXPath($dom);
+        self::assertSame(
+            'Keep undelivered messages for',
+            $xpath->evaluate('string(//*[@id=//*[@role="radiogroup"]/@aria-labelledby])')
+        );
+        $labels = $values = $chosen = [];
+        foreach ($xpath->query('//*[@role="radiogroup"]//input[@type="radio" and @name="retention_days"]') as $input) {
+            $values[] = $input->getAttribute('value');
+            $labels[] = $xpath->evaluate('string(//label[@for="' . $input->getAttribute('id') . '"])');
+            if ($input->hasAttribute('checked')) {
+                $chosen[] = $input->getAttribute('value');
+            }
+        }
+        self::assertSame(['1', '2', '3', '4', '5'], $values);
+        self::assertSame(['1 day', '2 days', '3 days', '4 days', '5 days'], $labels);
+        self::assertLessThanOrEqual(1, count($chosen));
+
+        return $chosen[0] ?? null;
+    }
+
+    public function testThePeriodIsChosenWithFiveButtonsAndKeptAfterARefusedSave(): void
+    {
+        $this->login();
+        $new = $this->get('/admin/forms/new');
+        self::assertSame('3', $this->chosenPeriod($new));
+        $fields = ['_csrf' => $this->csrfFrom($new), 'name' => 'Contact', 'recipient' => 'owner@example.com',
+            'origins' => 'https://example.com', 'is_active' => '1'];
+
+        // Refused for another reason: the choice stays, on a new and on an existing form.
+        $refused = $this->post('/admin/forms', ['retention_days' => '5', 'origins' => 'nonsense'] + $fields);
+        self::assertSame(422, $refused->getStatusCode());
+        self::assertSame('5', $this->chosenPeriod($refused));
+
+        self::assertSame(302, $this->post('/admin/forms', ['retention_days' => '2'] + $fields)->getStatusCode());
+        $id = (int) $this->forms->listForms()[0]['id'];
+        self::assertSame(2, $this->forms->findById($id)['retention_days']);
+
+        $refused = $this->post("/admin/forms/{$id}", ['retention_days' => '1', 'origins' => 'nonsense'] + $fields);
+        self::assertSame('1', $this->chosenPeriod($refused));
+        self::assertSame(2, $this->forms->findById($id)['retention_days']);
+
+        foreach (['1', '2', '3', '4', '5'] as $days) {
+            self::assertSame(302, $this->post("/admin/forms/{$id}", ['retention_days' => $days] + $fields)->getStatusCode());
+            self::assertSame((int) $days, $this->forms->findById($id)['retention_days']);
+            self::assertSame($days, $this->chosenPeriod($this->get("/admin/forms/{$id}/edit")));
+        }
+    }
+
     /** @dataProvider badPeriods */
     public function testTheFormPageAcceptsOneToFiveDays(string $days): void
     {
         $id = (int) $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com'])['id'];
         $this->login();
         $page = $this->get("/admin/forms/{$id}/edit");
-        self::assertStringContainsString('Keep undelivered messages for (days)', (string) $page->getBody());
+        self::assertSame('3', $this->chosenPeriod($page));
         self::assertStringContainsString(
             'We keep trying to deliver for this long, then delete the message.',
             (string) preg_replace('/\s+/', ' ', (string) $page->getBody())

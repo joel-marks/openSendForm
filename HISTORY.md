@@ -3193,3 +3193,15 @@ and operator-approved.
 - Test results: PHPUnit 1488 tests OK. `embed-admin.mjs` 20 of 20 and `embed-resilience.mjs` 157 of 157, each in Firefox 153 and Chromium 151.
   `remember-device.mjs` OK. Docs build, link check and 19 checker tests OK. Release zip builds and verifies.
 - Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, form page.
+
+
+## 2026-12-28 - Buttons for the days that undelivered messages are kept
+- Branch: feature/retention-buttons, from release/forms after the form page was merged (pull request to release/forms open, not merged)
+- Task: the number box for `retention_days` is five joined radio buttons, `.osf-segmented` in admin.css; release note and screenshots.
+  Server checks and saving are unchanged.
+- Test results: PHPUnit 1489 tests OK. `embed-admin.mjs` 21 of 21 in Firefox 153 and Chromium 151, with keyboard, focus ring, contrast, 280 to
+  1280 px, both themes and no JavaScript. Computed styles of other fields are the same with and without the new rules.
+- Before this, on release/forms with the form page: every script in tests/browser passed. `2fa-double-submit.mjs` first failed because it was
+  run without the raised limits that its header asks for, and then while the computer was overloaded; alone and as documented it passes.
+- Deviations: README and guides do not describe the number box, so nothing changed there. The selected text is the accent colour mixed with 20% of
+  the text colour: the accent alone has a contrast of 4.18 on the light theme, under 4.5.

@@ -233,7 +233,7 @@ curl -i -H "Origin: https://www.example.com" https://forms.example.com/v1/form/F
 | `script_failed` or `turnstile_failed_to_load` | CSP or an ad blocker | CSP errors in the console; a clean browser profile | add the CSP entries |
 | the Turnstile widget shows an error | the hostname is not in the widget's settings | error `110200` | the user adds it in Cloudflare |
 | "Message sent", but **Submissions** in OSF shows nothing new | the hidden field was filled in, so it counted as spam | the value and visibility of `_osf_hp` | restore the field; keep it hidden |
-| listed there, but no email | an email setting in OSF | **Submissions** shows Waiting, Trying again or Not delivered (older versions: received, failed, dead) | the user reads **Last error**, and **Email > Settings** |
+| listed there, but no email | an email setting in OSF | **Submissions** shows Waiting, Trying again or Not delivered (older versions: received, failed, dead) | the user reads **Last error**, and **System > Email settings** (older versions: **Email > Settings**) |
 | `rate_limited` | too many tests | default: 5 a minute per visitor, 60 an hour per form | wait |
 
 ## More help

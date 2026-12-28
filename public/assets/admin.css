@@ -357,8 +357,8 @@ main.container {
     background: transparent;
 }
 
-/* --- Sub-navigation: a left column of pages within one section (Status and
-   Email only; templates/admin/_subnav.php). It is a full-width list above the
+/* --- Sub-navigation: a left column with the pages of the System tab, in groups
+   (templates/admin/_subnav.php). It is a full-width list above the
    content until Primer's "medium" breakpoint puts it beside it. ---------- */
 
 .osf-subnav-layout {
@@ -366,6 +366,20 @@ main.container {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--osf-layout-gap);
     align-items: start;
+}
+
+.osf-subnav-group + .osf-subnav-group {
+    margin-top: var(--osf-space-3);
+    padding-top: var(--osf-space-3);
+    border-top: 0.0625rem solid var(--osf-border);
+}
+
+.osf-subnav-heading {
+    margin: 0 0 var(--osf-space-1);
+    padding: 0 var(--osf-space-3);
+    color: var(--osf-text-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
 }
 
 .osf-subnav-list {

@@ -11,7 +11,6 @@ use OpenSendForm\Config;
 use OpenSendForm\Install\Paths;
 use OpenSendForm\Install\Requirements;
 use OpenSendForm\Install\SystemProbe;
-use OpenSendForm\Mail\DeliverabilityChecker;
 use OpenSendForm\Monitor\MonitorRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
@@ -22,10 +21,10 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * The Status section: a live, uncached operational readout for the viewing
+ * The status pages of the System tab: a live, uncached operational readout for the viewing
  * operator, one page per subject (/admin/status/{slug}, listed in SubNav). Each
- * view probes only what its own page shows. The Upgrade page in the same
- * section belongs to UpgradeController.
+ * view probes only what its own page shows. The Upgrade page
+ * belongs to UpgradeController.
  *
  * Viewing is read-only: it probes and shapes, and writes nothing, except that the
  * Updates page first asks GitHub for the latest release when the last answer is
@@ -53,8 +52,6 @@ final class StatusController
         $clock = $c->get(Clock::class);
         /** @var Paths $paths */
         $paths = $c->get(Paths::class);
-        /** @var DeliverabilityChecker $checker */
-        $checker = $c->get(DeliverabilityChecker::class);
 
         $report = new StatusReport(
             new Requirements(new SystemProbe($request), $paths),
@@ -63,12 +60,10 @@ final class StatusController
             new MonitorRepository($db),
             $config,
             $clock,
-            $checker,
             $admin,
             self::appDirs($paths),
             new \OpenSendForm\Form\FormRepository($db),
-            new \OpenSendForm\Submission\SubmissionRepository($db),
-            self::selectorFrom($request->getQueryParams())
+            new \OpenSendForm\Submission\SubmissionRepository($db)
         );
 
         if ($slug === 'updates') {
@@ -78,7 +73,6 @@ final class StatusController
         $vars = match ($slug) {
             'environment'     => ['env' => $report->environment()],
             'security'        => ['sec' => $report->security()],
-            'mail'            => self::mailVars($report->mail()),
             'database'        => ['ops' => $report->database()],
             'updates'         => ['updates' => self::updates($c)->state() + [
                 'enabled'   => self::updates($c)->enabled(),
@@ -94,19 +88,9 @@ final class StatusController
             $c,
             $response,
             'status_' . $slug,
-            ['title' => SubNav::SECTIONS['status']['pages'][$slug]['label']] + $vars,
+            ['title' => SubNav::pages()['status/' . $slug]['label']] + $vars,
             'status/' . $slug
         );
-    }
-
-    /**
-     * @param array{configured: bool, sending: bool, selector: string, report: array<string, mixed>} $mail
-     *
-     * @return array<string, mixed>
-     */
-    private static function mailVars(array $mail): array
-    {
-        return ['mail' => $mail, 'report' => $mail['report'], 'selector' => $mail['selector']];
     }
 
     /**
@@ -127,7 +111,7 @@ final class StatusController
         if (!$csrf->validate(is_string($token) ? $token : null)) {
             $flash->error('Your session expired. Please try again.');
 
-            return self::redirect($response, SubNav::url('status', 'updates'));
+            return self::redirect($response, SubNav::url('status/updates'));
         }
 
         $updates = self::updates($c);
@@ -143,7 +127,7 @@ final class StatusController
             $flash->success('No newer release found.');
         }
 
-        return self::redirect($response, SubNav::url('status', 'updates'));
+        return self::redirect($response, SubNav::url('status/updates'));
     }
 
     private static function updates(ContainerInterface $c): UpdateChecker
@@ -174,16 +158,6 @@ final class StatusController
             $paths->varDir,
             $paths->dataDir,
         ];
-    }
-
-    /**
-     * @param array<string, mixed> $query
-     */
-    private static function selectorFrom(array $query): string
-    {
-        $selector = trim((string) ($query['dkim_selector'] ?? ''));
-
-        return $selector === '' ? 'default' : $selector;
     }
 
     private static function auth(ContainerInterface $c): AuthService

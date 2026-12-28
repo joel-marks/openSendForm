@@ -16,7 +16,7 @@ You need:
 - a Cloudflare account (the free plan is enough, and your website does not have to use Cloudflare)
 - a form in openSendForm that already works
 - the current embed code on your website, including its script
-- PHP's `curl` extension on your hosting, which nearly every host has. **Status > Environment** shows it
+- PHP's `curl` extension on your hosting, which nearly every host has. **System > Environment** shows it
 
 Turnstile needs JavaScript. A visitor without JavaScript cannot send a form that uses it, even if **Allow submissions without JavaScript** is on.
 

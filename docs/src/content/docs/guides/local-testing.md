@@ -101,7 +101,7 @@ This part is for people who run openSendForm itself on their own computer, for e
 [Mailpit](https://mailpit.axllent.org/) is a small program that catches email instead of delivering it. You read the messages in your browser, and nothing reaches a real person.
 
 1. Install Mailpit and start it.
-2. In the openSendForm admin panel, open **Email > Settings**.
+2. In the openSendForm admin panel, open **System > Email settings**.
 3. Press **Use test settings**. It fills in the form for you. You only see this button on a development copy, never on a normal installation.
 4. Turn on **Send emails for new submissions**.
 5. Press **Save email settings**.
@@ -142,7 +142,7 @@ The same problem. Check the port, and `localhost` against `127.0.0.1`.
 Remove the page name. Use `http://localhost:5173`, not `http://localhost:5173/contact`.
 
 **It says "Message sent", but no email arrives.**
-- Look under **Submissions** in the admin panel. If the message is listed there, check your settings under **Email > Settings**.
+- Look under **Submissions** in the admin panel. If the message is listed there, check your settings under **System > Email settings**.
 
 **"The email domain cannot receive mail."**
 openSendForm checks the address in the `email` field. Use a real one, not a made-up domain.

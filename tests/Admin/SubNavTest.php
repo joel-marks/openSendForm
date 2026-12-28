@@ -25,8 +25,7 @@ use Slim\App;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
 /**
- * The left sub-navigation of the Status and Email sections, the pages it leads
- * to, and the addresses those pages had before 0.5.0.
+ * The left sub-navigation of the System tab and the pages it leads to, and the addresses those pages had before 0.5.0.
  */
 final class SubNavTest extends TestCase
 {
@@ -79,11 +78,11 @@ final class SubNavTest extends TestCase
     /**
      * @dataProvider pages
      */
-    public function testEachPageRendersWithItsOwnItemActive(string $section, string $slug, string $label): void
+    public function testEachPageRendersWithItsOwnItemActive(string $address, string $label): void
     {
         $this->http->answer = FakeHttpClient::release(Version::STRING); // so no update dot
         $this->login();
-        $response = $this->send('GET', "/admin/{$section}/{$slug}");
+        $response = $this->send('GET', "/admin/{$address}");
         self::assertSame(200, $response->getStatusCode());
         $body = (string) $response->getBody();
 
@@ -91,46 +90,63 @@ final class SubNavTest extends TestCase
         self::assertSame(1, substr_count($body, '<div class="osf-subnav-layout">'));
 
         $nav = $this->subNav($body);
-        self::assertStringContainsString('aria-label="' . SubNav::SECTIONS[$section]['label'] . '"', $nav);
+        self::assertStringContainsString('aria-label="System"', $nav);
         self::assertSame(1, preg_match_all('~<a class="osf-subnav-link" href="([^"]+)" aria-current="page"><svg.*?</svg> ([^<]+)</a>~', $nav, $m));
-        self::assertSame(["/admin/{$section}/{$slug}", $label], [$m[1][0], $m[2][0]]);
-        self::assertSame(count(SubNav::SECTIONS[$section]['pages']), substr_count($nav, '<svg'), 'Every item has an icon.');
+        self::assertSame(["/admin/{$address}", $label], [$m[1][0], $m[2][0]]);
+        self::assertSame(9, substr_count($nav, '<svg'), 'Every item has an icon.');
 
         // The top tab of the section stays marked too.
         self::assertMatchesRegularExpression(
-            '~<a class="osf-tab-link" href="/admin/' . $section . '/[a-z]+" aria-current="page">~',
+            '~<a class="osf-tab-link" href="/admin/status/environment" aria-current="page"><svg.*?</svg> System</a>~',
             $body
         );
         self::assertSame(2, substr_count($body, 'aria-current="page"'));
     }
 
     /**
-     * @return iterable<string, array{string, string, string}>
+     * @return iterable<string, array{string, string}>
      */
     public static function pages(): iterable
     {
-        foreach (SubNav::SECTIONS as $section => $data) {
-            foreach ($data['pages'] as $slug => $page) {
-                yield "{$section}/{$slug}" => [$section, $slug, $page['label']];
-            }
+        foreach (SubNav::pages() as $address => $page) {
+            yield $address => [$address, $page['label']];
         }
     }
 
     public function testTheItemsAndTheirOrder(): void
     {
-        self::assertSame(
-            ['environment', 'security', 'mail', 'database', 'updates', 'upgrade', 'monitoring', 'scheduled-tasks'],
-            array_keys(SubNav::SECTIONS['status']['pages'])
-        );
-        self::assertSame(['settings', 'deliverability'], array_keys(SubNav::SECTIONS['email']['pages']));
-        foreach (self::pages() as [$section, $slug, $label]) {
-            self::assertSame(str_replace(' ', '-', strtolower($label)), $slug, $section);
+        $this->login();
+        $nav = $this->subNav($this->get('/admin/status/environment'));
+        preg_match_all('~<p class="osf-subnav-heading" id="([^"]+)">([^<]+)</p>\s*<ul class="osf-subnav-list" aria-labelledby="([^"]+)">(.*?)</ul>~s', $nav, $groups);
+        self::assertSame($groups[1], $groups[3]);
+        $menu = [];
+        foreach ($groups[2] as $i => $name) {
+            preg_match_all('~href="([^"]+)".*?</svg> ([^<]+)~', $groups[4][$i], $m);
+            $menu[$name] = array_combine($m[2], $m[1]);
         }
+
+        // An upgrade that is running depends on these addresses.
+        self::assertSame([
+            'Health' => [
+                'Environment'     => '/admin/status/environment',
+                'Database'        => '/admin/status/database',
+                'Security'        => '/admin/status/security',
+                'Monitoring'      => '/admin/status/monitoring',
+                'Scheduled tasks' => '/admin/status/scheduled-tasks',
+            ],
+            'Email' => [
+                'Email settings' => '/admin/email/settings',
+                'Deliverability' => '/admin/email/deliverability',
+            ],
+            'Version' => [
+                'Updates' => '/admin/status/updates',
+                'Upgrade' => '/admin/status/upgrade',
+            ],
+        ], $menu);
     }
 
-    public function testOnlyStatusAndEmailHaveASubNavigation(): void
+    public function testOnlySystemHasASubNavigation(): void
     {
-        self::assertSame(['email', 'status'], array_keys(SubNav::SECTIONS));
         self::assertStringNotContainsString('osf-subnav', $this->get('/admin/login'));
 
         $this->login();
@@ -144,8 +160,8 @@ final class SubNavTest extends TestCase
         $this->login();
         preg_match_all('~<a class="osf-tab-link" href="([^"]+)"[^>]*><svg.*?</svg> ([^<]+)</a>~', $this->get('/admin'), $m);
 
-        self::assertSame(['Dashboard', 'Forms', 'Submissions', 'Email', 'Admins', 'Status'], $m[2]);
-        self::assertSame(['/admin/email/settings', '/admin/status/environment'], [$m[1][3], $m[1][5]]);
+        self::assertSame(['Dashboard', 'Forms', 'Submissions', 'Admins', 'System'], $m[2]);
+        self::assertSame('/admin/status/environment', $m[1][4]);
     }
 
     // --- Old addresses ----------------------------------------------------
@@ -173,6 +189,7 @@ final class SubNavTest extends TestCase
     public static function moved(): iterable
     {
         yield 'status' => ['/admin/status', '/admin/status/environment'];
+        yield 'status mail' => ['/admin/status/mail', '/admin/email/settings'];
         yield 'email' => ['/admin/email', '/admin/email/settings'];
         yield 'mail' => ['/admin/mail', '/admin/email/settings'];
         yield 'deliverability' => ['/admin/deliverability', '/admin/email/deliverability'];
@@ -181,15 +198,9 @@ final class SubNavTest extends TestCase
         }
     }
 
-    public function testEveryRedirectIsCoveredAndSectionsOpenOnTheirFirstPage(): void
+    public function testEveryRedirectIsCovered(): void
     {
         self::assertCount(count(AdminRoutes::MOVED), iterator_to_array(self::moved()));
-        foreach (SubNav::SECTIONS as $section => $data) {
-            self::assertSame(
-                SubNav::url($section, (string) array_key_first($data['pages'])),
-                AdminRoutes::MOVED['/' . $section]
-            );
-        }
     }
 
     /**
@@ -253,7 +264,6 @@ final class SubNavTest extends TestCase
                 . '" aria-hidden="true"></span><span class="osf-visually-hidden">' . $text . '</span></a>~',
             $nav
         );
-        self::assertStringNotContainsString('osf-update-dot', $this->subNav($this->get('/admin/email/settings')));
     }
 
     /**

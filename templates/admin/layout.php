@@ -4,9 +4,10 @@
 <?php
 use OpenSendForm\Admin\SubNav;
 
-// "status/upgrade" is the Upgrade page of the Status section.
-[$section, $activeSub] = explode('/', (string) ($activeNav ?? ''), 2) + ['', ''];
-$hasSubNav = ($showNav ?? false) === true && isset(SubNav::SECTIONS[$section]);
+// "forms" is a tab; "status/upgrade" is a page of the System tab.
+$activeNav = (string) ($activeNav ?? '');
+$inSystem = isset(SubNav::pages()[$activeNav]);
+$hasSubNav = ($showNav ?? false) === true && $inSystem;
 ?>
 <!DOCTYPE html>
 <html lang="en" data-palette="github">
@@ -29,7 +30,7 @@ $hasSubNav = ($showNav ?? false) === true && isset(SubNav::SECTIONS[$section]);
 <?php if (($showNav ?? false) === true): ?>
     <?= appbar([
         'variant'    => 'full',
-        'active'     => $section,
+        'active'     => $inSystem ? 'system' : $activeNav,
         'adminName'  => $adminName ?? '',
         'csrf'       => $csrf ?? '',
         'updateTone' => $updateTone ?? null,

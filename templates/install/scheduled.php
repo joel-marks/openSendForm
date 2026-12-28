@@ -78,7 +78,7 @@ use function OpenSendForm\Admin\icon;
 <?php require __DIR__ . '/../_shared/cron_php_note.php'; ?>
 
 <p><small>No rush - if you’d rather do this later, you can. The commands stay
-    available from the admin <strong>Email</strong> tab, and openSendForm will
+    available under <strong>System &gt; Email settings</strong> in the admin panel, and openSendForm will
     remind you until they’re running.</small></p>
 
 <form method="post" action="/install/scheduled" id="scheduled-step-form">

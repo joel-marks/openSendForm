@@ -63,8 +63,8 @@ site owner.
 ## Admin UI design notes
 - The header is two rows (`.osf-appbar`): brand row, then the top tabs. No
   sidebars, with ONE exception (architect's amendment, 0.5.0): a left
-  sub-navigation (`.osf-subnav`) within a top-level section, on Status and
-  Email only. Do not add it to another section without a ruling.
+  sub-navigation (`.osf-subnav`) within a top-level section, on the System
+  tab only (0.11.0: Status and Email became one tab). Do not add it to another section without a ruling.
 - Its pages are listed in `src/Admin/SubNav.php`; the routes and the menu are
   built from that list. On narrow screens it stacks above the content.
 

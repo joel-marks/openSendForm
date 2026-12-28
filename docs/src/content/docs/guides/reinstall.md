@@ -12,7 +12,7 @@ Often there is a quicker way.
 | What you want | What to do |
 | --- | --- |
 | Get a newer version | [Upgrade instead](#upgrade-instead) |
-| Change the email settings | Go to **Email > Settings** in the admin panel |
+| Change the email settings | Go to **System > Email settings** in the admin panel |
 | Get back in after losing your password | [Create a new admin](#you-are-locked-out) |
 | Run setup again but keep your forms | [Reinstall and keep your forms](#reinstall-and-keep-your-forms) |
 | Start again with nothing | [Start from scratch](#start-from-scratch) |
@@ -22,7 +22,7 @@ Often there is a quicker way.
 An upgrade keeps your settings, forms and submissions. From version 0.4.0:
 
 1. Sign in to the admin panel.
-2. Open **Status > Upgrade**.
+2. Open **System > Upgrade**. Before version 0.11.0, it is **Status > Upgrade**.
 3. Follow the steps on the page.
 
 For older versions, see [Upgrading by hand](https://github.com/joel-marks/openSendForm#upgrading-by-hand) in the README.
@@ -129,4 +129,4 @@ Setup started with a new database. Put your backup of `var` back.
 Its snippet has a form key that this installation does not have. Copy the embed code again from the form's page.
 
 **No email arrives after reinstalling.**
-Setup clears the email settings. Open **Email > Settings**, check them, make sure **Send emails for new submissions** is on, and press **Send test email**.
+Setup clears the email settings. Open **System > Email settings**, check them, make sure **Send emails for new submissions** is on, and press **Send test email**.

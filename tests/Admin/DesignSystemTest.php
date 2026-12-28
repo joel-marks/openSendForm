@@ -196,9 +196,9 @@ final class DesignSystemTest extends TestCase
         self::assertStringContainsString('osf-tabnav', $nav);
 
         // The primary destinations, in order (labels are passed as string args
-        // to the tab builder). Deliverability is a page under Email, not a tab.
+        // to the tab builder). System is last; its label is in SubNav.
         preg_match_all("/\\\$tab\('[^']*', '[^']*', '([^']*)'/", $nav, $tabs);
-        self::assertSame(['Dashboard', 'Forms', 'Submissions', 'Email', 'Admins', 'Status'], $tabs[1]);
+        self::assertSame(['Dashboard', 'Forms', 'Submissions', 'Admins'], $tabs[1]);
 
         // Account is NOT a tab — it lives on the admin-name link in the header.
         self::assertStringNotContainsString("'Account'", $nav);
@@ -221,9 +221,7 @@ final class DesignSystemTest extends TestCase
             'dashboard'   => 'layout-dashboard',
             'forms'       => 'file-text',
             'submissions' => 'inbox',
-            'email'       => 'mail',
             'admins'      => 'users',
-            'status'      => 'activity',
         ] as $key => $iconName) {
             self::assertMatchesRegularExpression(
                 "/\\\$tab\\('{$key}', '[^']*', '[^']*', '{$iconName}'\\)/",
@@ -232,8 +230,10 @@ final class DesignSystemTest extends TestCase
             );
         }
 
+        self::assertStringContainsString("\$tab('system', '/admin/status/environment', SubNav::LABEL, 'activity')", $nav);
+
         // No docs-style furniture anywhere in the admin templates. The one side
-        // column allowed is .osf-subnav, on Status and Email (SubNavTest).
+        // column allowed is .osf-subnav, on the System tab (SubNavTest).
         foreach (array_merge(
             glob(self::root() . '/templates/admin/*.php'),
             [self::root() . '/templates/install/layout.php']

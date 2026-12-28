@@ -5,38 +5,43 @@ declare(strict_types=1);
 namespace OpenSendForm\Admin;
 
 /**
- * The pages inside the top-level sections that have a left sub-navigation
- * (Status and Email only). The routes and the menu are both built from this
- * list. A page's address is /admin/{section}/{slug}.
+ * The pages of the System tab, the only section with a left sub-navigation. The
+ * menu and the routes of the status pages are built from this list.
+ *
+ * A key is the page's address under /admin. The addresses are older than the tab:
+ * do not change them, because an upgrade that is running depends on them.
  */
 final class SubNav
 {
-    /** @var array<string, array{label: string, pages: array<string, array{label: string, icon: string}>}> */
-    public const SECTIONS = [
-        'email' => [
-            'label' => 'Email',
-            'pages' => [
-                'settings'       => ['label' => 'Settings', 'icon' => 'mail'],
-                'deliverability' => ['label' => 'Deliverability', 'icon' => 'shield-check'],
-            ],
+    public const LABEL = 'System';
+
+    /** @var array<string, array<string, array{label: string, icon: string}>> */
+    public const GROUPS = [
+        'Health' => [
+            'status/environment'     => ['label' => 'Environment', 'icon' => 'monitor'],
+            'status/database'        => ['label' => 'Database', 'icon' => 'database'],
+            'status/security'        => ['label' => 'Security', 'icon' => 'shield'],
+            'status/monitoring'      => ['label' => 'Monitoring', 'icon' => 'activity'],
+            'status/scheduled-tasks' => ['label' => 'Scheduled tasks', 'icon' => 'clock'],
         ],
-        'status' => [
-            'label' => 'Status',
-            'pages' => [
-                'environment'     => ['label' => 'Environment', 'icon' => 'monitor'],
-                'security'        => ['label' => 'Security', 'icon' => 'shield'],
-                'mail'            => ['label' => 'Mail', 'icon' => 'mail'],
-                'database'        => ['label' => 'Database', 'icon' => 'database'],
-                'updates'         => ['label' => 'Updates', 'icon' => 'rotate-ccw'],
-                'upgrade'         => ['label' => 'Upgrade', 'icon' => 'download'],
-                'monitoring'      => ['label' => 'Monitoring', 'icon' => 'activity'],
-                'scheduled-tasks' => ['label' => 'Scheduled tasks', 'icon' => 'clock'],
-            ],
+        'Email' => [
+            'email/settings'       => ['label' => 'Email settings', 'icon' => 'mail'],
+            'email/deliverability' => ['label' => 'Deliverability', 'icon' => 'shield-check'],
+        ],
+        'Version' => [
+            'status/updates' => ['label' => 'Updates', 'icon' => 'rotate-ccw'],
+            'status/upgrade' => ['label' => 'Upgrade', 'icon' => 'download'],
         ],
     ];
 
-    public static function url(string $section, string $slug): string
+    /** @return array<string, array{label: string, icon: string}> */
+    public static function pages(): array
     {
-        return '/admin/' . $section . '/' . $slug;
+        return array_merge(...array_values(self::GROUPS));
+    }
+
+    public static function url(string $page): string
+    {
+        return '/admin/' . $page;
     }
 }

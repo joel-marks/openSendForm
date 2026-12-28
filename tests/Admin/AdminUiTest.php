@@ -884,7 +884,7 @@ final class AdminUiTest extends TestCase
             $body
         );
         // Every tab carries its Lucide icon before the label.
-        foreach (['Dashboard', 'Forms', 'Submissions', 'Email', 'Admins'] as $label) {
+        foreach (['Dashboard', 'Forms', 'Submissions', 'Admins', 'System'] as $label) {
             self::assertMatchesRegularExpression(
                 '/<a class="osf-tab-link"[^>]*><svg[^>]*>.*?<\/svg> ' . $label . '<\/a>/s',
                 $body,

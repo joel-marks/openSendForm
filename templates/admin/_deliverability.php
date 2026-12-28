@@ -4,11 +4,8 @@ use function OpenSendForm\Admin\icon;
 
 /**
  * Shared deliverability results — the SPF / DKIM / DMARC readout for the sending
- * domain. This is the SINGLE source of that markup: it is required both by the
- * Email section's Deliverability page (templates/admin/deliverability.php) and by
- * the Status section's Mail page (templates/admin/status_mail.php), so the two can
- * never drift
- * or fork. The caller provides $report (from DeliverabilityChecker::check())
+ * domain. This is the single source of that markup, for the Deliverability page
+ * (templates/admin/deliverability.php). The caller provides $report (from DeliverabilityChecker::check())
  * and $selector in scope and owns its own page/section heading.
  *
  * @var array<string, mixed> $report

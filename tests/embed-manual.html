@@ -172,28 +172,29 @@
 })();
 </script>
 <script>
-// openSendForm starter: loads osf.js, and looks after the form when it can't.
-// WordPress alters ampersands and tags in scripts, so there are none here.
+// openSendForm starter: loads osf.js, and helps when it can't.
+// WordPress alters ampersands and tags: use none.
 (() => {
 const api = window.openSendForm = window.openSendForm || {};
 if (api.start) return api.start();
 const doc = document;
+const make = (tag, props) => Object.assign(doc.createElement(tag), props);
 const load = (src) => new Promise((resolve, reject) => {
 	const done = () => api.attach ? resolve() : reject({});
 	if (api.attach) return done();
 	setTimeout(done, 8000);
-	doc.head.append(Object.assign(doc.createElement('script'), { src, onload: done, onerror: done }));
+	doc.head.append(make('script', { src, onload: done, onerror: done }));
 });
 const adopt = (form) => {
-	const { osfUrl, osfLoad, osfUi, osfContact } = form.dataset;
-	const button = form.querySelector('[type=submit],button:not([type])') || doc.createElement('button');
-	const live = doc.createElement('div');
-	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line;
+	const { osfUrl, osfLoad, osfUi, osfContact, osfLayout } = form.dataset;
+	const button = form.querySelector('[type=submit],button:not([type])') || make('button');
+	const live = make('div');
+	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line, row, cell;
 	const say = (text) => { live.textContent = text; };
 	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
 	const typed = () => [...form.elements].some((f) => f.type === 'hidden' ? 0 : f.selectedIndex > 0
 		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value));
-	// The filled-in fields as "Label: value" lines, without hidden and reserved ones.
+	// The visible fields as "Label: value" lines.
 	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
 		const found = form.elements[name], f = found.type ? found : found[0];
 		const box = /checkbox|radio/.test(f.type);
@@ -213,7 +214,8 @@ const adopt = (form) => {
 		event.preventDefault();
 		if (await copy()) location.href = link('Your message is copied. Paste it here.');
 	};
-	// Sets the text of the buttons, or puts it back.
+	// Moving a pressed button loses the click.
+	const released = async () => { while (button.matches('button:active,input:active')) await new Promise((go) => setTimeout(go, 50)); };
 	const label = (text) => {
 		if (osfUi === 'none') return;
 		const content = button.matches('input') ? 'value' : 'innerHTML';
@@ -230,9 +232,9 @@ const adopt = (form) => {
 		form.style.display = '';
 		if (focused) (back || button).focus();
 	};
-	// sent: the message left, and no answer says what became of it.
 	const fail = (code, sent) => {
 		if (sent) unsure = 1;
+		if (cell?.matches(':empty')) cell.style.display = 'none';
 		const doubt = code === 'maintenance' ? 0 : unsure;
 		const empty = tried ? 0 : panel ? !form.offsetHeight : !typed();
 		const heading = empty ? 'This form is not available right now'
@@ -262,11 +264,9 @@ const adopt = (form) => {
 		if (!panel) back = focused ? at : 0;
 		hide();
 		line?.remove();
-		panel = doc.createElement('div');
-		panel.className = 'osf-panel';
+		panel = make('div', { className: 'osf-panel' });
 		const add = (tag, text, name, value) => {
-			const node = doc.createElement(tag);
-			node.textContent = text;
+			const node = make(tag, { textContent: text });
 			if (name) node.setAttribute(name, value);
 			panel.append(node);
 			return node;
@@ -298,13 +298,22 @@ const adopt = (form) => {
 		state = 'connecting';
 		clearTimeout(timer);
 		try {
-			// A retry gets a new address, as an error page may be cached.
 			await load(`${osfUrl}/embed/osf.js${fault ? '?retry=' + Date.now() : ''}`);
+			if (row) if (!api.box) {
+				// An older osf.js makes its own.
+				await released();
+				row.firstChild.remove();
+				cell.remove();
+				row.className = row.style = '';
+				row = cell = null;
+			}
 			osf = osf || api.attach(form, { say, connect, fail });
 			await osf.connect();
-		} catch (error) { return fail(error.code || 'script_failed'); }
+		} catch (error) {
+			if (cell) await released();
+			return fail(error.code || 'script_failed');
+		}
 		state = 'ready';
-		// When it came back by itself, a line takes the place of the panel.
 		const own = !(!fault || asked || pending);
 		const news = !own || !tried ? 'This form is working again.' : 'Connected again. ' + (!unsure || fault === 'maintenance'
 			? 'Your message has not been sent yet. Press Send to try again.'
@@ -315,9 +324,7 @@ const adopt = (form) => {
 		hide();
 		label();
 		if (seen) {
-			line = doc.createElement('p');
-			line.className = 'osf-line';
-			line.textContent = news;
+			line = make('p', { className: 'osf-line', textContent: news });
 			(button.isConnected ? button : form).after(line);
 		}
 		emit('osf:ready');
@@ -337,7 +344,7 @@ const adopt = (form) => {
 		connect();
 	});
 	form.addEventListener('osf:success', () => { tried = unsure = 0; });
-	['focusin', 'pointerdown'].forEach((type) => form.addEventListener(type, begin));
+	['focusin', 'click'].forEach((type) => form.addEventListener(type, begin));
 	addEventListener('online', retry);
 	doc.addEventListener('visibilitychange', retry);
 	form.dataset.osfInit = 1;
@@ -346,6 +353,25 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
+	// A row with an empty box for Turnstile. osf.js has the same CSS.
+	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
+		const { marginBlock } = getComputedStyle(button);
+		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });
+		row = make('div', { className: 'osf-row' });
+		row.append(make('style', { textContent: `.osf-row{display:flex;flex-flow:row-reverse wrap;justify-content:start;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
+.osf-row>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:center!important}
+.osf-row>:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content;margin-inline-end:auto!important}
+.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8}
+@container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}
+@media(prefers-color-scheme:dark){form:not([data-osf-theme=light]) .osf-cf{background:#313131}}
+[data-osf-theme=dark] .osf-cf{background:#313131}` }), cell);
+		button.before(row);
+		row.style.marginBottom = '1em';
+		if (osfLayout !== 'none') {
+			row.append(button);
+			row.style = `margin-block:${marginBlock};--_osf:${Math.max(480, button.offsetWidth + 340)}px`;
+		}
+	}
 	if (form.contains(doc.activeElement)) begin();
 	else if (osfLoad !== 'focus') new IntersectionObserver((seen) => { if (seen.pop().isIntersecting) begin(); },
 		{ rootMargin: '100% 0px' }).observe(form);

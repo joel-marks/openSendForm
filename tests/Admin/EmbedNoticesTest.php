@@ -80,10 +80,9 @@ final class EmbedNoticesTest extends TestCase
         self::assertSame(1, substr_count($page, 'All other settings apply'));
         self::assertMatchesRegularExpression('#Contact email \(optional\) <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Allow submissions without JavaScript <span[^>]*>changes embed code</span>#', $page);
-        self::assertStringContainsString('data-embed-mark="turnstile" hidden>', $page);
+        self::assertStringContainsString('data-embed-mark="turnstile">on or off changes embed code</span>', $page);
 
         $this->save(['allow_nojs' => '1']);
-        self::assertStringContainsString('data-embed-mark="turnstile">', $this->edit());
         AdminUiFieldWrapperAssertions::assertNoOrphanControls($this->edit(), 'form edit');
 
         // A form that does not exist yet has no embed code to change.
@@ -127,7 +126,8 @@ final class EmbedNoticesTest extends TestCase
             'contact email removed'          => [['contact_email' => 'hi@example.com'], [], true],
             'without JavaScript'             => [[], ['allow_nojs' => '1'], true],
             'without JavaScript, Turnstile'  => [['turnstile' => '1'] + $keep, $keep + ['allow_nojs' => '1'], false],
-            'Turnstile off'                  => [['turnstile' => '1'] + $keep, [], false],
+            'Turnstile off'                  => [['turnstile' => '1'] + $keep, [], true],
+            'Turnstile stays on'             => [['turnstile' => '1'] + $keep, $keep + ['name' => 'Other'], false],
             'Turnstile off, option on'       => [['turnstile' => '1', 'allow_nojs' => '1'] + $keep, ['allow_nojs' => '1'], true],
         ];
     }
@@ -194,6 +194,42 @@ final class EmbedNoticesTest extends TestCase
         self::assertStringContainsString('A new line above the button', $notice);
         self::assertStringContainsString('&lt;button type=&quot;submit&quot; disabled&gt;', $notice);
         self::assertStringNotContainsString('Remove this line', $notice);
+    }
+
+    public function testTurningTurnstileOnOrOffIsShownUntilTheCodeIsCopiedAgain(): void
+    {
+        $this->copy();
+        $this->forms->setTurnstile($this->id, 'site', 'secret');
+        $notice = $this->notice($this->edit());
+        self::assertStringContainsString('(Turnstile)', $notice);
+        self::assertStringContainsString('data-osf-load=&quot;focus&quot; data-osf-turnstile&gt;', $notice);
+        self::assertSame(1, substr_count($notice, 'data-copied-part'));
+        self::assertStringContainsString('embed code changed', $this->page('/admin/forms'));
+
+        $this->copy('embed-parts-copied');
+        self::assertTrue($this->form()['embed_copied']['turnstile']);
+        $this->edit();
+        $this->assertNotices($this->edit(), []);
+
+        $this->forms->setTurnstile($this->id, null, null);
+        $notice = $this->notice($this->edit());
+        self::assertStringContainsString('(Turnstile)', $notice);
+        self::assertStringNotContainsString('data-osf-turnstile', $notice);
+    }
+
+    /** Code copied before format 2 does not say whether Turnstile was on, and works either way. */
+    public function testCodeCopiedBeforeFormatTwoIsNeverCalledOutOfDateForTurnstile(): void
+    {
+        $this->copy();
+        $this->edit();
+        $this->copiedBeforeAnUpgrade();
+        $record = $this->form()['embed_copied'];
+        unset($record['turnstile']);
+        $this->forms->setEmbedCopied($this->id, $record);
+
+        $this->assertNotices($this->edit(), [self::NEWER]);
+        $this->forms->setTurnstile($this->id, 'site', 'secret');
+        $this->assertNotices($this->edit(), [self::NEWER]);
     }
 
     public function testCopyingIsRecordedOnlyWithATokenAndForTheCurrentCode(): void

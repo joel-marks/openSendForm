@@ -70,11 +70,12 @@ final class EmbedStatus
         $why = array_filter([
             $settings['contact'] !== $copied['contact'] ? 'contact email' : '',
             $nojs ? 'sending without JavaScript' : '',
+            $settings['turnstile'] !== $copied['turnstile'] ? 'Turnstile' : '',
         ]);
         $parts = [[
             'name' => 'The opening form tag',
             'why'  => implode(', ', $why),
-            'code' => EmbedCode::formTag($url, (string) $form['form_key'], $settings['contact'], $settings['nojs']),
+            'code' => EmbedCode::formTag($url, (string) $form['form_key'], $settings['contact'], $settings['nojs'], $settings['turnstile']),
         ]];
         $removed = [];
         if ($nojs && $settings['nojs']) {
@@ -106,7 +107,7 @@ final class EmbedStatus
      * if it is neither, because the settings changed in the meantime.
      *
      * @param array<string, mixed> $form
-     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, script: string}|null
+     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, script: string}|null
      */
     public static function recordFor(array $form, string $baseUrl, string $fingerprint): ?array
     {
@@ -131,18 +132,18 @@ final class EmbedStatus
      * The settings behind the last copied code, or null if none is recorded.
      *
      * @param array<string, mixed> $form
-     * @return array{contact: string, nojs: bool}|null
+     * @return array{contact: string, nojs: bool, turnstile: bool}|null
      */
     public static function copiedSettings(array $form): ?array
     {
         $copied = self::copied($form);
 
-        return $copied === null ? null : ['contact' => $copied['contact'], 'nojs' => $copied['nojs']];
+        return $copied === null ? null : array_intersect_key($copied, ['contact' => 1, 'nojs' => 1, 'turnstile' => 1]);
     }
 
     /**
      * @param array<string, mixed> $form
-     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, script: string}|null
+     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, script: string}|null
      */
     private static function copied(array $form): ?array
     {
@@ -156,6 +157,8 @@ final class EmbedStatus
             'url'         => $record['url'],
             'contact'     => (string) ($record['contact'] ?? ''),
             'nojs'        => (bool) ($record['nojs'] ?? false),
+            // Not recorded before format 2. That code works either way, so it is no change.
+            'turnstile'   => (bool) ($record['turnstile'] ?? EmbedCode::settings($form)['turnstile']),
             'script'      => (string) ($record['script'] ?? ''),
         ];
     }

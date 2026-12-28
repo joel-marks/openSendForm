@@ -3147,3 +3147,19 @@ and operator-approved.
   The full upgrade is tested with the stand-in release of `ReleaseFixture` on a database that the 0.8.0 code made.
 - Found by the tests: after a rollback a session started by a device was ended. Fixed.
 - Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, remembered devices.
+
+
+## 2026-12-27 - Turnstile box
+- Branch: feature/turnstile-box, from the new release/forms (pull request to release/forms open, not merged, not released)
+- Tasks: all 10. Embed format 2 with `data-osf-turnstile` and `data-osf-load="focus"`; turning Turnstile on or off always changes the
+  code (EmbedStatus, form page, admin.js); the starter reserves the row and a box of the widget's exact size before any request; button
+  left, widget right, stacked on narrow forms, also for old code; `data-osf-theme`; fade; no empty box after a failure.
+- Measured on the real widget with Cloudflare's test keys, in Chromium 151 and Firefox 153: #f8f8f8, #313131, 300 x 65, 150 x 140.
+- Fade test: kept. It starts when our wrapper gets the widget's size, only ever gets more visible, ends at full opacity, and the test check
+  passes as before. A fade from the start of loading was over before anything was visible.
+- Test results: PHPUnit 1314 tests OK. `embed-resilience.mjs` 150 of 150 and `embed-admin.mjs` 12 of 12 in both browsers; the Turnstile
+  and connection checks again with the 0.6.0 and 0.9.0 starters OK. New `turnstile-real.mjs` OK in both browsers.
+- Found by the tests: after an older osf.js from a cache, the next failure crashed the starter instead of showing the panel. Fixed.
+- Sizes: starter.js 9,722 bytes, osf.js 30,713 bytes, just under the new limits.
+- Deviations: a touch that only scrolls no longer connects the form (`click` instead of `pointerdown`). README prose, guides and AI
+  instructions were not updated, as the prompt says; the sentences that are no longer true are listed in QUESTIONS.md, Turnstile box, 12.

@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 final class EmbedCodeTest extends TestCase
 {
     /** The starter is pasted into every page with a form. */
-    private const STARTER_CEILING = 8704;
+    private const STARTER_CEILING = 9728;
 
     private static function read(string $path): string
     {
@@ -45,6 +45,31 @@ final class EmbedCodeTest extends TestCase
         );
         self::assertStringContainsString('<button type="submit">', $form);
         self::assertStringNotContainsString('needs JavaScript', $form);
+    }
+
+    /** The starter can only make room for the widget if the code says that it will come. */
+    public function testOnlyAFormWithTurnstileIsMarked(): void
+    {
+        $with = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', 'a@example.com', false, true));
+        $without = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', 'a@example.com'));
+
+        self::assertStringContainsString(' data-osf-load="focus" data-osf-turnstile' . "\n", $with);
+        self::assertSame($without, str_replace(' data-osf-turnstile', '', $with));
+        self::assertStringNotContainsString('turnstile', $without);
+        // The Turnstile keys are not part of the code.
+        $form = ['form_key' => 'osf_KEY', 'turnstile_sitekey' => 'the-site-key', 'turnstile_secret' => 'the-secret'];
+        self::assertDoesNotMatchRegularExpression('/the-(site|secret)/', EmbedCode::forForm($form, 'https://f.example'));
+    }
+
+    /** The box must be the same whether the starter or osf.js makes it. */
+    public function testBothScriptsHaveTheSameRulesForTheTurnstileRow(): void
+    {
+        self::assertSame(1, preg_match('/textContent: `(\.osf-row\{.*?)` \}/s', EmbedCode::starter(), $m));
+        $rules = explode("\n", $m[1]);
+        self::assertCount(7, $rules);
+        foreach ($rules as $rule) {
+            self::assertStringContainsString("'{$rule}',", self::read('public/embed/osf.js'));
+        }
     }
 
     public function testValuesAreEscaped(): void
@@ -135,7 +160,7 @@ final class EmbedCodeTest extends TestCase
     {
         $code = EmbedCode::build('https://forms.example.com', 'osf_KEY', 'a@example.com');
 
-        self::assertStringContainsString(' data-osf-embed="1"', $code);
+        self::assertStringContainsString(' data-osf-embed="2" data-osf-load="focus"', $code);
         self::assertStringNotContainsString('data-osf-v', $code);
         self::assertStringNotContainsString(Version::STRING, $code);
         self::assertStringContainsString("/embed/osf.js\${fault ? '?retry=' + Date.now() : ''}`", $code);

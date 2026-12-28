@@ -936,3 +936,34 @@ Nothing blocks. Please confirm or correct:
 7. **Turning email sending on or off does not ask,** nor does creating a form or changing its Turnstile keys or websites.
 8. **Behind a proxy that ends HTTPS** and does not set `HTTPS` for PHP, the cookie has no `Secure`, like the session cookie so far.
 9. **The README table now has sessions and devices.** Administrator accounts and settings are still only in the guide.
+
+## Turnstile box (2026-12-27, feature/turnstile-box)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Keyboard order.** The check comes before Send in both layouts, although Send is on the left in the wide one: the check has to be
+   passed first, and the order cannot change with the width without reloading the widget.
+2. **"Narrow" starts below 480px of form width,** or wider for a long button (its width + 340px). A short button would fit beside the
+   widget from about 400px, but then "Connecting" could push it to another line.
+3. **Below 300px the widget is above the button.** Before, a short button stood beside the compact widget.
+4. **"Taps":** touching the form to scroll the page no longer connects it (`click` instead of `pointerdown`). A field with
+   `autofocus` still connects at once, as the visitor can type without a click or Tab.
+5. **`data-osf-layout="none"`** also gets the reserved box, above the button, so that the button does not move. **`data-osf-ui="none"`** gets no box.
+6. **"system" means the visitor's system** in both browsers. In Firefox, Turnstile's `auto` followed the website's own `color-scheme`;
+   our wrapper sets `color-scheme: normal`. A website that is always dark should use `data-osf-theme="dark"`.
+7. **After a failure the button moves,** because the empty box goes away and later returns with the widget. Keeping the empty space would
+   keep the button in place, but is an unexplained gap.
+8. **An invisible widget** (a Cloudflare setting) shows the empty box until the form is used; then the box goes and the button moves.
+   openSendForm cannot know the widget's mode beforehand. The guide recommends Managed.
+9. **Codes copied before this change** do not say whether Turnstile was on. They get "Newer embed code is available", never the amber
+   warning for Turnstile, as they work either way.
+10. **The fade was tested with the test keys only.** They always pass, or ask for a click. A real check on a live website was not possible here.
+11. **Rounded corners:** a website needs `border-radius` and `overflow: hidden` on `.osf-cf`. That cuts the corners of the widget, which is
+    close to the ruling on not hiding it. To be decided before it is documented.
+12. **No longer true, not changed, because the prompt limits the texts to what the tests require:**
+    - README: `data-osf-embed` "always `1` so far"; the Turnstile row (widget left, button right); "Connecting" (within one screen);
+      which settings change the code. `data-osf-load="near"`, `data-osf-theme` and `data-osf-turnstile` are not described.
+    - Guides: embed ("When the form connects", attributes, "When you need new code"), turnstile ("You do not need to change the code",
+      the place of the box), data protection (when the form and Turnstile load, twice).
+    - AI instructions ("Loading", attributes, Turnstile) and the checklist in `tests/embed-manual.html`.
+    - Form page: "turning Turnstile on or off then changes the embed code" is true, but it is now so for every form.

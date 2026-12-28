@@ -1,17 +1,19 @@
 # openSendForm — current state
 
-Last updated: 2026-12-27 (remembered devices, version 0.9.0, Claude Code)
+Last updated: 2026-12-27 (Turnstile box, branch `release/forms`, not released, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
-install serves many websites. End-to-end, **v0.9.0** (tagged when `feature/remember-device` is merged; before that v0.8.0): a v1 API with an ordered validation/abuse
+install serves many websites. End-to-end, **v0.9.0** (released): a v1 API with an ordered validation/abuse
 pipeline, storage and authenticated SMTP relay with retry, the admin panel, a browser
 installer, the client embed, signed releases, in-admin upgrades
 with rollback, and zero-noise monitoring. Websites need the 0.6.0 embed code once; 0.7.0
 changed the starter so that it works in WordPress, and only WordPress websites need that.
 0.8.0 brought the data protection rules below (migration 015) and the guide about them. 0.9.0: longer sessions, remembered
 devices (migration 016), the current password for more changes.
-Suite: **1309 tests**, plus 114 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+**Next release: the forms sprints collect on `release/forms`,** not on main, because main publishes the website.
+Done there: the reserved Turnstile box, themes and loading on first use (embed format 2).
+Suite: **1314 tests**, plus 150 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Data protection (rules: top of CLAUDE.md; table for users: README)
@@ -45,6 +47,8 @@ Suite: **1309 tests**, plus 114 embed and 12 admin browser checks each in Firefo
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
   `embed-resilience.mjs` (`BROWSER=firefox` runs one browser, `TRACE=<folder>` saves traces of failures, `PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `embed-admin.mjs`, `remember-device.mjs` start their own server and database; run
   them after any change to the embed or its notices.
+- `turnstile-real.mjs` measures the real widget with Cloudflare's test keys: size, colours, theme, fade. The only check that
+  uses the internet. Run it after any change to the box, and by itself: on a busy computer the fade is not seen.
 
 ## Website and docs (docs/)
 - https://opensendform.com: landing page + guides (`/guides/`, install, embed, build-with-ai, turnstile,
@@ -85,13 +89,16 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **Honest wording:** a submit request without a valid openSendForm reply reads "We could not confirm that your
   message was sent". It stays so until a success. No request started, and maintenance: "has not been sent".
 - **Minimum age:** the token reply has `min_seconds`; osf.js waits max(4, min_seconds + 1) s, 4 if invalid.
-- **allow_nojs with Turnstile** generates the default code, so toggling Turnstile then changes the embed code.
+- **allow_nojs with Turnstile** generates the default code.
+- **Never customise the Cloudflare Turnstile widget** (Joel, 2026-12-27). Use only its documented options. Do not hide, scale,
+  filter, cover or imitate it. Styling applies only to our own wrapper.
 
 - `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
-  starter `templates/embed/starter.js` (limit 8.5 KB, now 8,292 bytes; no `&`, no `<`). The README and `tests/embed-manual.html`
+  starter `templates/embed/starter.js` (limit 9.5 KB, now 9,722 bytes of 9,728; no `&`, no `<`). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
-- The starter loads `osf.js` (within one screen height, or on first use; `data-osf-load="focus"` waits for
-  use) and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 29 KB (now 29,036 bytes).
+- **Loading:** generated code has `data-osf-load="focus"`: no request to openSendForm or Cloudflare until a click, a tap, Tab or
+  Send (`focusin`, `click`, `submit`). `near`, or no attribute (older code), connects within one screen height.
+- The starter loads `osf.js` and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 30 KB (now 30,713 of 30,720 bytes).
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
   customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
   starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
@@ -103,16 +110,24 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - Forms without a starter (old code, or blocked inline scripts) get a message in the form instead of panels.
 - `forms.contact_email` (migration 013): optional and public, `data-osf-contact`. Never the recipient address.
 - `/` shows a neutral page without a link to the login.
-- **The embed code has no app version.** `data-osf-embed="1"` is the format (`EmbedCode::FORMAT`); raise it only when
+- **The embed code has no app version.** `data-osf-embed="2"` is the format (`EmbedCode::FORMAT`); raise it only when
   the format changes. `/embed/*.js`: one hour and an ETag, one year with `?v=` (old code). The rules are in
   `public/.htaccess` and, for the fallback and dev, `Routes::embedScript`.
 - osf.js never moves the form or the button while the button is pressed (`released()`): the click would be lost.
 - An answer to one form never takes the focus from someone typing outside it (`elsewhere()`).
 - **`wrap()` must not use `moveBefore` in Firefox:** a field in use then loses the next text, and the page can crash. The
   "typing while it connects" checks cover this for the current, the 0.6.0 and the old embed code, 60 tries per case.
-- **Turnstile row:** osf.js moves the button into `.osf-row` with the widget and reserves the widget's space at the
-  token reply. Flex wrapping stacks them by the form's width. Starters put panels after the button, inside the
-  row; osf.js's CSS gives them their own line. Below 300px the compact widget is used. `data-osf-layout="none"` opts out.
+- **Turnstile box:** a form with Turnstile has `data-osf-turnstile` (format 2). The starter then makes `.osf-row` with the empty
+  `.osf-cf` and the button at once, and osf.js puts the widget in that box. For older code osf.js makes the same row at the token
+  reply. The CSS is in both files; EmbedCodeTest keeps it equal. `api.box` tells the starter that osf.js knows the box; with
+  an older osf.js from a cache it takes its row away first. Not made for `data-osf-ui="none"`.
+- **Layout:** button left, widget right, centred; below 480px of form width (more for a long button, `--_osf`) the widget is above a
+  full-width button. Box 300 x 65, or 150 x 140 below 300px (a container query, fixed when the widget is made). The box comes
+  first in the page in both layouts, so Tab reaches the check before Send. `data-osf-layout="none"`: box above, button untouched.
+- **Theme:** `data-osf-theme` light, dark or system (default, Turnstile's `auto`). Measured on 2026-12-27: #f8f8f8 and #313131.
+  `color-scheme:normal` on the wrapper, or Firefox lets `auto` follow the website instead of the visitor.
+- **Fade:** `.osf-in` on our wrapper, 300 ms, started by a ResizeObserver when the widget gets its size. Without it, just visible.
+- **Failure:** starter and osf.js take an empty box away; it returns with the widget. Token without Turnstile: box and row go.
 - **Confetti:** `forms.confetti`, sent as `confetti: true` in the token reply. `/embed/confetti.js` (limit 4 KB, now
   3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`.
 
@@ -132,7 +147,8 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   address, settings, script hash; migration 014). States: changed (amber, badge in the list), newer (starter only,
   neutral), legacy (`embed_notice`, set by the migration for existing forms, dismissible), none.
 - It compares at the address in the copied code; another admin address gives a separate note.
-- Only `EmbedCode::settings()` affects the code. admin.js repeats that rule for the live warning: keep them equal.
+- Only `EmbedCode::settings()` affects the code: contact email, sending without JavaScript, Turnstile. Codes copied before format 2
+  have no Turnstile record and are never called out of date for it. admin.js repeats that rule for the live warning: keep them equal.
 - `POST /admin/forms/{id}/embed/copied` records only if the posted fingerprint is the current code's.
 - Saving a form now stays on its edit page.
 
@@ -258,6 +274,9 @@ installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
+- QUESTIONS.md, Turnstile box: decisions to confirm, and sentences in the README, guides and AI instructions that are no longer
+  true. **They must be corrected before the release** (sprint 5 for the AI instructions).
+- `starter.js` and `osf.js` are at their limits: the next change needs room first.
 - QUESTIONS.md, remembered devices: decisions to confirm.
 - QUESTIONS.md, data protection core and data protection guide: decisions to confirm. Among them: `monitor_checks` has no deletion time.
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.

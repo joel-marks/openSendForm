@@ -16,19 +16,22 @@ use RuntimeException;
  * marked with data-osf-nojs - unless it uses Turnstile, which cannot work
  * without JavaScript, so it gets the default code.
  *
+ * data-osf-load="focus": no request to the installation or Cloudflare before the
+ * form is used. data-osf-turnstile: the starter makes room for the widget.
+ *
  * The code changes only with the form's settings (see settings()), the address,
  * or a new starter. It does not contain the app's version.
  */
 final class EmbedCode
 {
     /** The number in data-osf-embed. Raise it only when the format changes. */
-    public const FORMAT = 1;
+    public const FORMAT = 2;
 
     /**
      * The form settings that the embed code depends on, as they affect it.
      *
      * @param array<string, mixed> $form A hydrated form (see FormRepository).
-     * @return array{contact: string, nojs: bool}
+     * @return array{contact: string, nojs: bool, turnstile: bool}
      */
     public static function settings(array $form): array
     {
@@ -36,8 +39,9 @@ final class EmbedCode
             && (string) ($form['turnstile_secret'] ?? '') !== '';
 
         return [
-            'contact' => (string) ($form['contact_email'] ?? ''),
-            'nojs'    => (int) ($form['allow_nojs'] ?? 0) === 1 && !$turnstile,
+            'contact'   => (string) ($form['contact_email'] ?? ''),
+            'nojs'      => (int) ($form['allow_nojs'] ?? 0) === 1 && !$turnstile,
+            'turnstile' => $turnstile,
         ];
     }
 
@@ -49,16 +53,23 @@ final class EmbedCode
     {
         $settings = self::settings($form);
 
-        return self::build($baseUrl, (string) $form['form_key'], $settings['contact'], $settings['nojs']);
+        return self::build(
+            $baseUrl,
+            (string) $form['form_key'],
+            $settings['contact'],
+            $settings['nojs'],
+            $settings['turnstile']
+        );
     }
 
     public static function build(
         string $baseUrl,
         string $formKey,
         string $contactEmail = '',
-        bool $allowNojs = false
+        bool $allowNojs = false,
+        bool $turnstile = false
     ): string {
-        return self::formTag($baseUrl, $formKey, $contactEmail, $allowNojs) . "\n"
+        return self::formTag($baseUrl, $formKey, $contactEmail, $allowNojs, $turnstile) . "\n"
             . "  <label>Your email\n"
             . "    <input type=\"email\" name=\"email\" required>\n"
             . "  </label>\n"
@@ -76,8 +87,13 @@ final class EmbedCode
     public const NOTE = '<p data-osf-note>This form needs JavaScript.</p>';
 
     /** The opening form tag. */
-    public static function formTag(string $baseUrl, string $formKey, string $contactEmail, bool $allowNojs): string
-    {
+    public static function formTag(
+        string $baseUrl,
+        string $formKey,
+        string $contactEmail,
+        bool $allowNojs,
+        bool $turnstile
+    ): string {
         $base = rtrim($baseUrl, '/');
         $native = $allowNojs
             ? ' action="' . self::esc($base . '/v1/form/' . $formKey . '/submit') . '" method="post" data-osf-nojs' . "\n     "
@@ -85,7 +101,8 @@ final class EmbedCode
         $contact = $contactEmail === '' ? '' : "\n      data-osf-contact=\"" . self::esc($contactEmail) . '"';
 
         return '<form' . $native . ' data-osf-key="' . self::esc($formKey) . '" data-osf-url="' . self::esc($base) . '"'
-            . ' data-osf-embed="' . self::FORMAT . '"' . $contact . '>';
+            . ' data-osf-embed="' . self::FORMAT . '" data-osf-load="focus"' . ($turnstile ? ' data-osf-turnstile' : '')
+            . $contact . '>';
     }
 
     public static function button(bool $allowNojs): string

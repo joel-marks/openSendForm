@@ -83,13 +83,14 @@ final class FormsController
         $input = self::readInput($data);
 
         try {
-            $privacy = self::privacy($input);
+            $origins = self::forms($c)->normaliseOrigins($input['origins']);
+            $privacy = self::privacy($input, $origins, '');
             $turnstile = self::resolveTurnstile($input, null);
             $checked = !$turnstile['on'] || self::turnstileKeys($c)->check((string) $turnstile['secret']);
             $form = self::forms($c)->createForm(
                 $input['name'],
                 $input['recipient'],
-                $input['origins'],
+                $origins,
                 $input['keepDays'],
                 true,
                 $input['allowNojs'],
@@ -163,7 +164,8 @@ final class FormsController
         }
 
         try {
-            $privacy = self::privacy($input);
+            $origins = self::forms($c)->normaliseOrigins($input['origins']);
+            $privacy = self::privacy($input, $origins, (string) $form['privacy_url']);
             $turnstile = self::resolveTurnstile($input, $form['turnstile_secret']);
             // A secret that is in use already needs no check; TurnstileKeys looks at its faults.
             $checked = !$turnstile['on']
@@ -173,7 +175,7 @@ final class FormsController
                 (int) $form['id'],
                 $input['name'],
                 $input['recipient'],
-                $input['origins'],
+                $origins,
                 $input['keepDays'],
                 $input['allowNojs'],
                 $input['confetti']
@@ -507,12 +509,20 @@ final class FormsController
 
     /**
      * @param array<string, mixed> $input From readInput().
+     * @param array<int, string>   $origins
      *
      * @throws InvalidArgumentException if a value cannot be used.
      */
-    private static function privacy(array $input): PrivacySettings
+    private static function privacy(array $input, array $origins, string $savedUrl): PrivacySettings
     {
-        return PrivacySettings::fromInput($input['owner'], $input['privacyUrl'], $input['consent'], $input['consentLabel']);
+        return PrivacySettings::fromInput(
+            $input['owner'],
+            $input['privacyUrl'],
+            $input['consent'],
+            $input['consentLabel'],
+            $origins,
+            $savedUrl
+        );
     }
 
     /**
@@ -601,7 +611,8 @@ final class FormsController
     private static function formVars(ContainerInterface $c, array $form): array
     {
         return [
-            'title'             => 'Edit form',
+            'title'             => (string) $form['name'],
+            'savedName'         => (string) $form['name'],
             'isNew'             => false,
             'formId'            => (int) $form['id'],
             'formKey'           => (string) $form['form_key'],
@@ -644,7 +655,8 @@ final class FormsController
         bool $keepSecret = false
     ): ResponseInterface {
         $vars = [
-            'title'              => $form === null ? 'New form' : 'Edit form',
+            'title'              => $form === null ? 'New form' : (string) $form['name'],
+            'savedName'          => (string) ($form['name'] ?? ''),
             'isNew'              => $form === null,
             'formId'             => $form === null ? null : (int) $form['id'],
             'formKey'            => $form === null ? null : (string) $form['form_key'],

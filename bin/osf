@@ -161,7 +161,7 @@ function cmdFormCreate(Database $db, array $args): int
     $recipient = null;
     $origins = [];
     $keepDays = (string) FormRepository::KEEP_DAYS_DEFAULT;
-    $privacy = readPrivacyOptions($args, PrivacySettings::fromInput('', '', false, ''));
+    $given = $args;
 
     foreach ($args as $arg) {
         if (str_starts_with($arg, '--keep-days=')) {
@@ -172,7 +172,7 @@ function cmdFormCreate(Database $db, array $args): int
             $recipient = substr($arg, strlen('--recipient='));
         } elseif (str_starts_with($arg, '--origin=')) {
             $origins[] = substr($arg, strlen('--origin='));
-        } else {
+        } elseif (preg_match('/^--(owner|privacy-url|consent|consent-label)=/', $arg) !== 1) {
             fwrite(STDERR, "Unknown option: {$arg}\n\n" . usage());
             return 1;
         }
@@ -189,6 +189,8 @@ function cmdFormCreate(Database $db, array $args): int
     }
 
     $repo = new FormRepository($db);
+    $origins = $repo->normaliseOrigins($origins);
+    $privacy = readPrivacyOptions($given, PrivacySettings::fromInput('', '', false, ''), $origins);
     $form = $repo->createForm($name, $recipient, $origins, (int) $keepDays);
     $repo->setPrivacy($form['id'], $privacy);
 
@@ -298,7 +300,7 @@ function cmdFormPrivacy(Database $db, array $args): int
         return 1;
     }
 
-    $privacy = readPrivacyOptions($args, PrivacySettings::ofForm($form));
+    $privacy = readPrivacyOptions($args, PrivacySettings::ofForm($form), $form['allowed_origins']);
     if ($args !== []) {
         fwrite(STDERR, 'Unknown option: ' . reset($args) . "\n\n" . usage());
         return 1;
@@ -318,10 +320,11 @@ function cmdFormPrivacy(Database $db, array $args): int
  * Take the options about privacy out of $args, and put them over what there is.
  *
  * @param array<int, string> $args
+ * @param array<int, string> $origins The website addresses of the form.
  *
  * @throws InvalidArgumentException if a value cannot be used.
  */
-function readPrivacyOptions(array &$args, PrivacySettings $now): PrivacySettings
+function readPrivacyOptions(array &$args, PrivacySettings $now, array $origins): PrivacySettings
 {
     $values = [
         '--owner=' => $now->owner,
@@ -345,7 +348,9 @@ function readPrivacyOptions(array &$args, PrivacySettings $now): PrivacySettings
         $values['--owner='],
         $values['--privacy-url='],
         $values['--consent='] === 'on',
-        $values['--consent-label=']
+        $values['--consent-label='],
+        $origins,
+        $now->policyUrl
     );
 }
 
@@ -1536,13 +1541,14 @@ function usage(): string
     Notes:
       --origin is a website address. Repeat it to allow more than one.
       An origin is scheme+host+optional port, e.g. https://example.com
+        (example.com alone becomes https://example.com)
       form:keep-days and --keep-days set how long a message that cannot be
         delivered is kept: 1 to 5 days, 3 by default. We keep trying to deliver
         for this long, then delete the message. A change also applies to
         messages that are waiting now.
       form:privacy sets the texts about personal details in the embed code: the
-        website owner that visitors know, the https address of the privacy
-        policy, and an optional consent tick box with its text. Only the options
+        website owner that visitors know, the privacy policy (a
+        page on the website, such as /privacy, or a full https address), and an optional consent tick box with its text. Only the options
         you give are changed, and an empty value clears one. Most contact forms
         do not need the tick box. The website needs the new embed code after it.
       form:turnstile saves both keys of Cloudflare Turnstile and turns it on.

@@ -694,7 +694,7 @@ final class AdminUiTest extends TestCase
             'origins' => 'https://example.com', 'is_active' => '1'];
 
         // Refused for another reason: the choice stays, on a new and on an existing form.
-        $refused = $this->post('/admin/forms', ['retention_days' => '5', 'origins' => 'nonsense'] + $fields);
+        $refused = $this->post('/admin/forms', ['retention_days' => '5', 'origins' => 'no website'] + $fields);
         self::assertSame(422, $refused->getStatusCode());
         self::assertSame('5', $this->chosenPeriod($refused));
 
@@ -702,7 +702,7 @@ final class AdminUiTest extends TestCase
         $id = (int) $this->forms->listForms()[0]['id'];
         self::assertSame(2, $this->forms->findById($id)['retention_days']);
 
-        $refused = $this->post("/admin/forms/{$id}", ['retention_days' => '1', 'origins' => 'nonsense'] + $fields);
+        $refused = $this->post("/admin/forms/{$id}", ['retention_days' => '1', 'origins' => 'no website'] + $fields);
         self::assertSame('1', $this->chosenPeriod($refused));
         self::assertSame(2, $this->forms->findById($id)['retention_days']);
 

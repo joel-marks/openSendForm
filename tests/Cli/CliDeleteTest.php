@@ -103,7 +103,7 @@ final class CliDeleteTest extends TestCase
         self::assertStringContainsString('The embed code has changed.', $result['stdout']);
         $form = $this->forms()->findById(1);
         self::assertSame(
-            ['Example Ltd', 'https://example.com/privacy', 1, null],
+            ['Example Ltd', '/privacy', 1, null],
             [$form['website_owner'], $form['privacy_url'], $form['consent'], $form['consent_label']]
         );
 

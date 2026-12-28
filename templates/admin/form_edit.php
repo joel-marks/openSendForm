@@ -14,6 +14,7 @@ use function OpenSendForm\Admin\icon;
  * @var int|null    $formId
  * @var string|null $formKey
  * @var string      $name
+ * @var string      $savedName The name as saved, for the title.
  * @var string      $recipient
  * @var string      $origins
  * @var string      $keepDays
@@ -33,7 +34,7 @@ use function OpenSendForm\Admin\icon;
  * @var bool        $confetti
  * @var \OpenSendForm\Embed\EmbedStatus $embedStatus Existing forms only.
  * @var string      $owner        Website owner, as visitors know it, or empty.
- * @var string      $privacyUrl   Address of the privacy policy, or empty.
+ * @var string      $privacyUrl   The privacy policy: a path, a full address, or empty.
  * @var bool        $consent      Whether the embed code has a consent tick box.
  * @var string      $consentLabel Its text, or empty for the standard one.
  * @var array{nojs: bool, turnstile: bool, owner: string, privacy: string, consent: bool, consentLabel: string} $savedForm Existing forms only: as saved.
@@ -43,6 +44,9 @@ $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 $snippet = $snippet ?? '';
 $marks = !$isNew && $snippet !== '';
 $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
+// The first website address, shown in front of the privacy policy.
+$website = trim((string) strtok($origins, "\r\n"));
+$website = $website === '' || str_contains($website, '://') ? $website : 'https://' . $website;
 $guide = static fn (string $url, string $text): string
     => '<a href="' . $url . '" target="_blank" rel="noopener">' . $text . '</a>';
 ?>
@@ -50,7 +54,7 @@ $guide = static fn (string $url, string $text): string
 <h1>New form</h1>
 <?php else: ?>
 <div class="osf-title-row">
-    <h1>Edit form</h1>
+    <h1><?= h($savedName) ?></h1>
     <?php // Turning it off asks first, on a page of its own. ?>
     <form class="osf-active-switch" method="<?= $isActive ? 'get' : 'post' ?>" action="<?= h($action) ?>/<?= $isActive ? 'disable' : 'enable' ?>">
         <?php if (!$isActive): ?><input type="hidden" name="_csrf" value="<?= h($csrf) ?>"><?php endif; ?>
@@ -104,147 +108,152 @@ $guide = static fn (string $url, string $text): string
       data-saved-consent-label="<?= h($savedForm['consentLabel']) ?>"<?php endif; ?>>
     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
 
-    <section aria-labelledby="group-form">
-        <h2 id="group-form">The form</h2>
+    <?php // Two independent stacks, so that uneven cards leave no gaps. The order here is the tab order. ?>
+    <div class="osf-columns">
+        <div class="osf-column">
+            <section aria-labelledby="group-form">
+                <h2 id="group-form">The form</h2>
 
-        <div class="osf-field">
-            <label for="name">Name</label>
-            <input type="text" id="name" name="name" value="<?= h($name) ?>" required>
+                <div class="osf-field">
+                    <label for="name">Name</label>
+                    <input type="text" id="name" name="name" value="<?= h($name) ?>" required>
+                </div>
+
+                <div class="osf-field">
+                    <label for="origins">Website addresses</label>
+                    <textarea id="origins" name="origins" rows="3"
+                              placeholder="example.com&#10;www.example.com" required><?= h($origins) ?></textarea>
+                    <small>The form only works on these websites. One per line. List www.example.com as well if you use it.</small>
+                </div>
+
+                <div class="osf-field">
+                    <label for="confetti">
+                        <input type="checkbox" id="confetti" name="confetti" value="1" <?= $confetti ? 'checked' : '' ?>>
+                        Celebrate with confetti when a message is sent
+                    </label>
+                    <small>Not shown to visitors whose device asks for less motion.</small>
+                </div>
+            </section>
+
+            <section aria-labelledby="group-delivery">
+                <h2 id="group-delivery">Delivery</h2>
+
+                <div class="osf-field">
+                    <label for="recipient">Recipient email</label>
+                    <input type="email" id="recipient" name="recipient" value="<?= h($recipient) ?>" required>
+                </div>
+                <?php if (!$isNew) {
+                    $askPassword ??= false;
+                    $confirmFields = 'recipient';
+                    $confirmHelp = 'Needed because you are changing the recipient.';
+                    require __DIR__ . '/_confirm_password.php';
+                } ?>
+
+                <div class="osf-field" role="radiogroup" aria-labelledby="retention-label" aria-describedby="retention-help">
+                    <span class="osf-segmented-label" id="retention-label">Keep undelivered messages for</span>
+                    <div class="osf-segmented">
+                        <?php for ($days = FormRepository::KEEP_DAYS_MIN; $days <= FormRepository::KEEP_DAYS_MAX; $days++): ?>
+                            <input type="radio" id="retention_days_<?= $days ?>" name="retention_days" value="<?= $days ?>" required<?= $keepDays === (string) $days ? ' checked' : '' ?>>
+                            <label for="retention_days_<?= $days ?>"><?= $days ?> <?= $days === 1 ? 'day' : 'days' ?></label>
+                        <?php endfor; ?>
+                    </div>
+                    <small id="retention-help">We keep trying to deliver for this long, then delete the message.
+                        <?= $guide('https://opensendform.com/guides/data-protection/', 'What is stored, and for how long') ?></small>
+                </div>
+            </section>
         </div>
 
-        <div class="osf-field">
-            <label for="origins">Website addresses</label>
-            <textarea id="origins" name="origins" rows="3"
-                      placeholder="https://example.com&#10;https://www.example.com" required><?= h($origins) ?></textarea>
-            <small>The form only works on these websites. One per line, starting with https://</small>
+        <div class="osf-column">
+            <section aria-labelledby="group-spam">
+                <h2 id="group-spam">Spam protection</h2>
+
+                <div class="osf-field<?= $turnstileOn ? ' osf-field--off' : '' ?>" data-nojs-field>
+                    <?php // A greyed out box is not sent, so this sends its value instead. ?>
+                    <input type="hidden" id="allow_nojs_kept" name="allow_nojs" value="1"<?= $turnstileOn && $allowNojs ? '' : ' disabled' ?>>
+                    <label for="allow_nojs">
+                        <input type="checkbox" id="allow_nojs" name="allow_nojs" value="1"
+                               <?= $allowNojs ? 'checked' : '' ?><?= $turnstileOn ? ' disabled' : '' ?>>
+                        Allow submissions without JavaScript <?= $marks ? $mark : '' ?>
+
+                    </label>
+                    <p class="osf-embed-warning" data-embed-warning="nojs" role="status"></p>
+                    <small data-nojs-help<?= $turnstileOn ? ' hidden' : '' ?>>Lets visitors without JavaScript send messages. Reduces spam protection.</small>
+                    <small data-nojs-off<?= $turnstileOn ? '' : ' hidden' ?>>Not available with Turnstile, which needs JavaScript.</small>
+                </div>
+
+                <div class="osf-field">
+                    <?php // Sent when the box is not ticked, which sends nothing itself. ?>
+                    <input type="hidden" name="turnstile_on" value="0">
+                    <label class="osf-switch-field" for="turnstile_on">
+                        <input type="checkbox" class="osf-switch" role="switch" id="turnstile_on" name="turnstile_on" value="1" <?= $turnstileOn ? 'checked' : '' ?>>
+                        <span>Cloudflare Turnstile <?= $marks ? $mark : '' ?></span>
+                    </label>
+                    <p class="osf-embed-warning" data-embed-warning="turnstile" role="status"></p>
+                    <small>A spam check by Cloudflare. <?= $guide('https://opensendform.com/guides/turnstile/', 'How to set it up') ?></small>
+                </div>
+
+                <?php // admin.js shows these only while the box is ticked. ?>
+                <div data-shown-with="turnstile_on">
+                    <div class="osf-field">
+                        <label for="turnstile_sitekey">Site key</label>
+                        <input type="text" id="turnstile_sitekey" name="turnstile_sitekey"
+                               value="<?= h($turnstileSitekey) ?>" autocomplete="off">
+                    </div>
+
+                    <div class="osf-field">
+                        <label for="turnstile_secret">Secret key</label>
+                        <input type="password" id="turnstile_secret" name="turnstile_secret"
+                               autocomplete="off" value="<?= h($typedSecret ?? '') ?>"
+                               placeholder="<?= $turnstileSecretSet ? '•••••••• (leave blank to keep)' : 'not set' ?>">
+                        <small>Never shown after you save it. Turning Turnstile off keeps both keys. To delete them, clear the site key first.</small>
+                    </div>
+                </div>
+            </section>
+
+            <section aria-labelledby="group-privacy">
+                <h2 id="group-privacy">Privacy</h2>
+
+                <div class="osf-field">
+                    <label for="website_owner">Website owner (optional) <?= $marks ? $mark : '' ?></label>
+                    <input type="text" id="website_owner" name="website_owner" value="<?= h($owner) ?>"
+                           maxlength="<?= PrivacySettings::OWNER_MAX ?>">
+                    <p class="osf-embed-warning" data-embed-warning="owner" role="status"></p>
+                    <small>Named in the form as who uses the visitor's details.
+                        <?= $guide('https://opensendform.com/guides/embed/#the-notice-about-personal-details', 'About the notice') ?></small>
+                </div>
+
+                <div class="osf-field">
+                    <label for="privacy_url">Privacy policy (recommended) <?= $marks ? $mark : '' ?></label>
+                    <div class="osf-prefixed">
+                        <?php // The first website address, unless the field has a full address itself. ?>
+                        <span class="osf-prefix" id="privacy-website" data-website<?= $website === '' || str_contains($privacyUrl, '://') ? ' hidden' : '' ?>><?= h($website) ?></span>
+                        <input type="text" id="privacy_url" name="privacy_url" value="<?= h($privacyUrl) ?>" inputmode="url"
+                               placeholder="/privacy" aria-describedby="privacy-website" autocapitalize="none" spellcheck="false">
+                    </div>
+                    <p class="osf-embed-warning" data-embed-warning="privacy" role="status"></p>
+                </div>
+
+                <div class="osf-field">
+                    <label for="consent">
+                        <input type="checkbox" id="consent" name="consent" value="1" <?= $consent ? 'checked' : '' ?>>
+                        Ask for consent with a tick box <?= $marks ? $mark : '' ?>
+
+                    </label>
+                    <p class="osf-embed-warning" data-embed-warning="consent" role="status"></p>
+                    <small>Most contact forms do not need this.
+                        <?= $guide('https://opensendform.com/guides/data-protection/#the-consent-tick-box', 'When to use it') ?></small>
+                </div>
+
+                <?php // admin.js shows this only while the box is ticked. ?>
+                <div class="osf-field" data-shown-with="consent">
+                    <label for="consent_label">Text beside the tick box (optional)</label>
+                    <input type="text" id="consent_label" name="consent_label" value="<?= h($consentLabel) ?>"
+                           maxlength="<?= PrivacySettings::LABEL_MAX ?>"
+                           placeholder="<?= h(PrivacySettings::defaultConsentText($owner)) ?>">
+                </div>
+            </section>
         </div>
-    </section>
-
-    <section aria-labelledby="group-delivery">
-        <h2 id="group-delivery">Delivery</h2>
-
-        <div class="osf-field">
-            <label for="recipient">Recipient email</label>
-            <input type="email" id="recipient" name="recipient" value="<?= h($recipient) ?>" required>
-            <small>Messages are sent here. Visitors never see this address.</small>
-        </div>
-<?php if (!$isNew) {
-    $askPassword ??= false;
-    $confirmFields = 'recipient';
-    $confirmHelp = 'Needed because you are changing the recipient.';
-    require __DIR__ . '/_confirm_password.php';
-} ?>
-
-        <div class="osf-field" role="radiogroup" aria-labelledby="retention-label" aria-describedby="retention-help">
-            <span class="osf-segmented-label" id="retention-label">Keep undelivered messages for</span>
-            <div class="osf-segmented">
-                <?php for ($days = FormRepository::KEEP_DAYS_MIN; $days <= FormRepository::KEEP_DAYS_MAX; $days++): ?>
-                    <input type="radio" id="retention_days_<?= $days ?>" name="retention_days" value="<?= $days ?>" required<?= $keepDays === (string) $days ? ' checked' : '' ?>>
-                    <label for="retention_days_<?= $days ?>"><?= $days ?> <?= $days === 1 ? 'day' : 'days' ?></label>
-                <?php endfor; ?>
-            </div>
-            <small id="retention-help">We keep trying to deliver for this long, then delete the message.
-                <?= $guide('https://opensendform.com/guides/data-protection/', 'What is stored, and for how long') ?></small>
-        </div>
-    </section>
-
-    <section aria-labelledby="group-spam">
-        <h2 id="group-spam">Spam protection</h2>
-
-        <div class="osf-field<?= $turnstileOn ? ' osf-field--off' : '' ?>" data-nojs-field>
-            <?php // A greyed out box is not sent, so this sends its value instead. ?>
-            <input type="hidden" id="allow_nojs_kept" name="allow_nojs" value="1"<?= $turnstileOn && $allowNojs ? '' : ' disabled' ?>>
-            <label for="allow_nojs">
-                <input type="checkbox" id="allow_nojs" name="allow_nojs" value="1"
-                       <?= $allowNojs ? 'checked' : '' ?><?= $turnstileOn ? ' disabled' : '' ?>>
-                Allow submissions without JavaScript <?= $marks ? $mark : '' ?>
-
-            </label>
-            <p class="osf-embed-warning" data-embed-warning="nojs" role="status"></p>
-            <small data-nojs-help<?= $turnstileOn ? ' hidden' : '' ?>>Lets visitors without JavaScript send messages. Reduces spam protection.</small>
-            <small data-nojs-off<?= $turnstileOn ? '' : ' hidden' ?>>Not available with Turnstile, which needs JavaScript.</small>
-        </div>
-
-        <div class="osf-field">
-            <?php // Sent when the box is not ticked, which sends nothing itself. ?>
-            <input type="hidden" name="turnstile_on" value="0">
-            <label class="osf-switch-field" for="turnstile_on">
-                <input type="checkbox" class="osf-switch" role="switch" id="turnstile_on" name="turnstile_on" value="1" <?= $turnstileOn ? 'checked' : '' ?>>
-                <span>Cloudflare Turnstile <?= $marks ? $mark : '' ?></span>
-            </label>
-            <p class="osf-embed-warning" data-embed-warning="turnstile" role="status"></p>
-            <small>A spam check by Cloudflare. <?= $guide('https://opensendform.com/guides/turnstile/', 'How to set it up') ?></small>
-        </div>
-
-        <?php // admin.js shows these only while the box is ticked. ?>
-        <div data-shown-with="turnstile_on">
-            <div class="osf-field">
-                <label for="turnstile_sitekey">Site key</label>
-                <input type="text" id="turnstile_sitekey" name="turnstile_sitekey"
-                       value="<?= h($turnstileSitekey) ?>" autocomplete="off">
-            </div>
-
-            <div class="osf-field">
-                <label for="turnstile_secret">Secret key</label>
-                <input type="password" id="turnstile_secret" name="turnstile_secret"
-                       autocomplete="off" value="<?= h($typedSecret ?? '') ?>"
-                       placeholder="<?= $turnstileSecretSet ? '•••••••• (leave blank to keep)' : 'not set' ?>">
-                <small>It is never shown after you save it. Turning Turnstile off keeps both keys. To delete them, clear the site key before you turn it off.</small>
-            </div>
-        </div>
-    </section>
-
-    <section aria-labelledby="group-privacy">
-        <h2 id="group-privacy">Privacy</h2>
-
-        <div class="osf-field">
-            <label for="website_owner">Website owner (optional) <?= $marks ? $mark : '' ?></label>
-            <input type="text" id="website_owner" name="website_owner" value="<?= h($owner) ?>"
-                   maxlength="<?= PrivacySettings::OWNER_MAX ?>">
-            <p class="osf-embed-warning" data-embed-warning="owner" role="status"></p>
-            <small>The form tells visitors that this person or company will use their details.
-                <?= $guide('https://opensendform.com/guides/embed/#the-notice-about-personal-details', 'About the notice') ?></small>
-        </div>
-
-        <div class="osf-field">
-            <label for="privacy_url">Privacy policy address (optional) <?= $marks ? $mark : '' ?></label>
-            <input type="url" id="privacy_url" name="privacy_url" value="<?= h($privacyUrl) ?>"
-                   placeholder="https://example.com/privacy">
-            <p class="osf-embed-warning" data-embed-warning="privacy" role="status"></p>
-            <small><?= $privacyUrl === '' ? '<strong>Recommended:</strong> the' : 'The' ?> form links to this page, so that visitors can read it first.</small>
-        </div>
-
-        <div class="osf-field">
-            <label for="consent">
-                <input type="checkbox" id="consent" name="consent" value="1" <?= $consent ? 'checked' : '' ?>>
-                Ask for consent with a tick box <?= $marks ? $mark : '' ?>
-
-            </label>
-            <p class="osf-embed-warning" data-embed-warning="consent" role="status"></p>
-            <small>Most contact forms do not need this.
-                <?= $guide('https://opensendform.com/guides/data-protection/#the-consent-tick-box', 'When to use it') ?></small>
-        </div>
-
-        <div class="osf-field">
-            <label for="consent_label">Text beside the tick box (optional)</label>
-            <input type="text" id="consent_label" name="consent_label" value="<?= h($consentLabel) ?>"
-                   maxlength="<?= PrivacySettings::LABEL_MAX ?>"
-                   placeholder="<?= h(PrivacySettings::defaultConsentText($owner)) ?>">
-            <small>Leave it empty for the standard text.</small>
-        </div>
-    </section>
-
-    <section aria-labelledby="group-extras">
-        <h2 id="group-extras">Extras</h2>
-
-        <div class="osf-field">
-            <label for="confetti">
-                <input type="checkbox" id="confetti" name="confetti" value="1" <?= $confetti ? 'checked' : '' ?>>
-                Celebrate with confetti when a message is sent
-            </label>
-            <small>Visitors who asked their device for less motion do not see it.</small>
-        </div>
-    </section>
+    </div>
 
     <div class="osf-actions">
         <button type="submit"><?= $isNew ? 'Create form' : 'Save changes' ?></button>

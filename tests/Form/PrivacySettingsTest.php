@@ -41,36 +41,72 @@ final class PrivacySettingsTest extends TestCase
     }
 
     /** @dataProvider addresses */
-    public function testTheAddressMustBeAFullHttpsAddress(string $input, ?string $expected): void
+    public function testThePolicyIsAPathOrAFullHttpsAddressElsewhere(string $input, ?string $expected): void
     {
         if ($expected === null) {
             $this->expectException(InvalidArgumentException::class);
-            $this->expectExceptionMessage('must be a full address that starts with https://');
+            $this->expectExceptionMessage('must be a page on your website, such as /privacy, or a full address that starts with https://');
         }
-        self::assertSame($expected, PrivacySettings::fromInput('', $input, false, '')->policyUrl);
+        $origins = ['https://example.com', 'https://www.example.com', 'http://localhost:5173'];
+        self::assertSame($expected, PrivacySettings::fromInput('', $input, false, '', $origins)->policyUrl);
     }
 
     /** @return array<string, array{string, ?string}> */
     public static function addresses(): array
     {
         return [
-            'none'            => [' ', ''],
-            'usual'           => [' https://example.com/privacy ', 'https://example.com/privacy'],
-            'query and part'  => ['https://example.com/?p=1&l=en#data', 'https://example.com/?p=1&l=en#data'],
-            'letters in path' => ['https://example.se/integritet-för-alla', 'https://example.se/integritet-f%C3%B6r-alla'],
-            'http'            => ['http://example.com/privacy', null],
-            'no scheme'       => ['example.com/privacy', null],
-            'path only'       => ['/privacy', null],
-            'no host'         => ['https:///privacy', null],
-            'javascript'      => ['javascript:alert(1)', null],
-            'data'            => ['data:text/html,x', null],
-            'sign-in'         => ['https://user:pass@example.com/', null],
-            'quote'           => ['https://example.com/"onclick="x', null],
-            'tag'             => ['https://example.com/<script>', null],
-            'braces'          => ['https://example.com/{{x}}', null],
-            'space'           => ['https://example.com/a b', null],
-            'line break'      => ["https://example.com/a\nb", null],
-            'too long'        => ['https://example.com/' . str_repeat('a', 500), null],
+            'none'               => [' ', ''],
+            'a word'             => ['privacy', '/privacy'],
+            'a path'             => [' /privacy ', '/privacy'],
+            'a longer path'      => ['/legal/privacy', '/legal/privacy'],
+            'without the slash'  => ['legal/privacy.html', '/legal/privacy.html'],
+            'a file'             => ['privacy.html', '/privacy.html'],
+            'query and part'     => ['/?p=1&l=en#data', '/?p=1&l=en#data'],
+            'only a query'       => ['?page=privacy', '/?page=privacy'],
+            'letters in path'    => ['/integritet-för-alla', '/integritet-f%C3%B6r-alla'],
+            'on the website'     => ['https://example.com/privacy', '/privacy'],
+            'second website'     => ['HTTPS://WWW.Example.com/Legal?a=1#b', '/Legal?a=1#b'],
+            'no scheme'          => ['example.com/privacy', '/privacy'],
+            'its front page'     => ['https://example.com', '/'],
+            'local testing'      => ['http://localhost:5173/privacy', '/privacy'],
+            'elsewhere'          => ['https://policies.example.org/shop?x=1', 'https://policies.example.org/shop?x=1'],
+            'similar name'       => ['https://example.com.evil.example/a', 'https://example.com.evil.example/a'],
+            'elsewhere, letters' => ['https://example.se/integritet-för-alla', 'https://example.se/integritet-f%C3%B6r-alla'],
+            'elsewhere, http'    => ['http://example.org/privacy', null],
+            'http, own name'     => ['http://example.com/privacy', null],
+            'other, no scheme'   => ['example.org/privacy', null],
+            'www, no scheme'     => ['www.example.org', null],
+            'two slashes'        => ['//evil.example/privacy', null],
+            'three slashes'      => ['///evil.example', null],
+            'slashes after host' => ['https://example.com//evil.example', null],
+            'no host'            => ['https:///privacy', null],
+            'javascript'         => ['javascript:alert(1)', null],
+            'data'               => ['data:text/html,x', null],
+            'mailto'             => ['mailto:a@example.com', null],
+            'sign-in'            => ['https://user:pass@example.org/', null],
+            'sign-in trick'      => ['https://example.com@evil.example/', null],
+            'backslash'          => ['/\\evil.example', null],
+            'backslash first'    => ['\\\\evil.example', null],
+            'quote'              => ['/"onclick="x', null],
+            'tag'                => ['/<script>', null],
+            'braces'             => ['/{{x}}', null],
+            'space'              => ['/a b', null],
+            'line break'         => ["/a\nb", null],
+            'tab after a slash'  => ["/\t/evil.example", null],
+            'null byte'          => ["/a\0b", null],
+            'too long'           => ['/' . str_repeat('a', 500), null],
         ];
+    }
+
+    /** Values from before paths were possible are left alone until they are changed. */
+    public function testASavedAddressStaysAsItIsUntilItIsChanged(): void
+    {
+        $origins = ['https://example.com'];
+        $saved = 'https://example.com/privacy';
+        $policy = static fn (string $typed): string => PrivacySettings::fromInput('', $typed, false, '', $origins, $saved)->policyUrl;
+
+        self::assertSame($saved, $policy(' ' . $saved));
+        self::assertSame('/privacy-2', $policy($saved . '-2'));
+        self::assertSame('', $policy(''));
     }
 }

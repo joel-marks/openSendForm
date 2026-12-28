@@ -796,6 +796,38 @@ section > h1:first-child { margin-top: 0; }
     margin-top: var(--osf-space-6);
 }
 
+/* Two independent stacks of cards beside each other, or one below the other. */
+.osf-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: var(--osf-space-5);
+    align-items: start;
+}
+
+@media (min-width: 63.25rem) {
+    .osf-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* A field with fixed text in front of what is typed. */
+.osf-prefixed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--osf-space-1);
+}
+
+.osf-prefixed input { flex: 1 1 10rem; min-width: 0; width: auto; }
+
+.osf-prefix {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    color: var(--osf-text-muted);
+    font-family: var(--osf-font-mono);
+    font-size: 0.85rem;
+}
+
+.osf-prefix[hidden] { display: none; }
+
 /* --- Tables (collapse to cards when narrow) --------------------------- */
 
 /* Tables own their trailing gap from the scale, so content after a table is

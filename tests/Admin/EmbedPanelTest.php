@@ -109,7 +109,7 @@ final class EmbedPanelTest extends TestCase
         return $m[0];
     }
 
-    public function testTheSettingsAreInFiveGroups(): void
+    public function testTheSettingsAreInFourGroupsInTwoColumns(): void
     {
         $form = $this->forms->createForm('Contact', 'a@example.com', ['https://example.com']);
         $this->login();
@@ -119,17 +119,23 @@ final class EmbedPanelTest extends TestCase
             preg_match_all('#<h2[^>]*>([^<]+)</h2>|<(?:input|textarea)[^>]* id="(\w+)"#', $m[0] ?? '', $found, PREG_SET_ORDER);
             $names = array_map(static fn (array $hit): string => $hit[2] ?? $hit[1], $found);
             self::assertSame([
-                'The form', 'name', 'origins',
+                'The form', 'name', 'origins', 'confetti',
                 'Delivery', 'recipient', ...($page === 'new' ? [] : ['current_password']),
                 'retention_days_1', 'retention_days_2', 'retention_days_3', 'retention_days_4', 'retention_days_5',
                 'Spam protection', 'allow_nojs_kept', 'allow_nojs', 'turnstile_on', 'turnstile_sitekey', 'turnstile_secret',
                 'Privacy', 'website_owner', 'privacy_url', 'consent', 'consent_label',
-                'Extras', 'confetti',
             ], $names);
+            self::assertSame(
+                [['The form', 'Delivery'], ['Spam protection', 'Privacy']],
+                array_map(static function (string $column): array {
+                    preg_match_all('#<h2[^>]*>([^<]+)</h2>#', $column, $m);
+
+                    return $m[1];
+                }, array_slice(explode('<div class="osf-column">', $m[0]), 1))
+            );
             $text = (string) preg_replace('/\s+/', ' ', strip_tags($body));
             foreach ([
-                'Messages are sent here. Visitors never see this address.',
-                'The form only works on these websites. One per line, starting with https://',
+                'The form only works on these websites. One per line.',
                 'Lets visitors without JavaScript send messages. Reduces spam protection.',
             ] as $help) {
                 self::assertStringContainsString($help, $text);

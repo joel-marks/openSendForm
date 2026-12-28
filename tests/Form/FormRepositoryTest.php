@@ -243,10 +243,32 @@ final class FormRepositoryTest extends TestCase
         $this->repo()->createForm('Contact', 'owner@example.com', ['https://example.com/contact']);
     }
 
-    public function testRejectsOriginWithoutScheme(): void
+    public function testAnOriginWithoutASchemeGetsHttps(): void
+    {
+        self::assertSame(
+            ['https://example.com', 'https://www.example.com:8443', 'http://localhost:5173', 'https://localhost:5173'],
+            $this->repo()->normaliseOrigins(
+                [' Example.com/ ', 'www.example.com:8443', 'http://localhost:5173', 'localhost:5173', 'example.com:443', 'https://example.com']
+            )
+        );
+    }
+
+    /** @dataProvider unusableOrigins */
+    public function testRejectsWhatIsNoWebsiteAddress(string $origin): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->repo()->createForm('Contact', 'owner@example.com', ['example.com']);
+        $this->repo()->normaliseOrigins([$origin]);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function unusableOrigins(): array
+    {
+        return array_map(static fn (string $origin): array => [$origin], [
+            'two slashes' => '//example.com', 'page' => 'example.com/contact', 'query' => 'example.com?a=1',
+            'email' => 'me@example.com', 'javascript' => 'javascript:alert(1)', 'mailto' => 'mailto:me@example.com',
+            'other scheme' => 'ftp://example.com', 'one slash' => 'http:/example.com', 'words' => 'my website',
+            'quote' => 'example.com"x', 'backslash' => 'example.com\\x', 'two on a line' => 'example.com, example.org',
+        ]);
     }
 
     public function testRejectsOriginWithNonHttpScheme(): void

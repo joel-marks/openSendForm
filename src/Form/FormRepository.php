@@ -433,8 +433,9 @@ final class FormRepository
      * Normalise and validate a list of origins.
      *
      * Each origin is reduced to scheme + host + optional port, with no
-     * path, query, fragment or trailing slash. Scheme and host are
-     * lower-cased, and the scheme's default port is dropped. Duplicates are removed while preserving order.
+     * path, query, fragment or trailing slash. Without a scheme it gets https://.
+     * Scheme and host are lower-cased, and the scheme's default port is dropped.
+     * Duplicates are removed while preserving order.
      *
      * @param array<int, string> $origins
      * @return array<int, string>
@@ -470,9 +471,15 @@ final class FormRepository
             throw new InvalidArgumentException('A website address must not be empty.');
         }
 
-        $parts = parse_url($origin);
-        if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
-            throw new InvalidArgumentException("This is not a full website address, such as https://example.com: {$origin}");
+        // A typed http:// stays, for local testing. The rest is checked like any other.
+        $full = str_contains($origin, '://') || str_starts_with($origin, '//') ? $origin : 'https://' . $origin;
+        $parts = parse_url($full);
+        if (
+            $parts === false
+            || !isset($parts['scheme'], $parts['host'])
+            || preg_match('/[\s\x00-\x1F\x7F"\'<>\\\\]/', $full) === 1
+        ) {
+            throw new InvalidArgumentException("This is not a website address, such as example.com: {$origin}");
         }
 
         $scheme = strtolower($parts['scheme']);

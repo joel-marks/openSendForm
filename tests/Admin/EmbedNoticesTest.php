@@ -79,7 +79,7 @@ final class EmbedNoticesTest extends TestCase
         self::assertSame(1, substr_count($this->text($page), 'Only settings marked changes embed code need new code on your website.'));
         self::assertMatchesRegularExpression('#Allow submissions without JavaScript <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Website owner \(optional\) <span[^>]*>changes embed code</span>#', $page);
-        self::assertMatchesRegularExpression('#Privacy policy address \(optional\) <span[^>]*>changes embed code</span>#', $page);
+        self::assertMatchesRegularExpression('#Privacy policy \(recommended\) <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Ask for consent with a tick box <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Cloudflare Turnstile <span[^>]*>changes embed code</span>#', $page);
 
@@ -268,13 +268,13 @@ final class EmbedNoticesTest extends TestCase
     public static function privacyChanges(): array
     {
         $owner = ['website_owner' => 'Example Ltd'];
-        $policy = ['privacy_url' => 'https://example.com/privacy'];
+        $policy = ['privacy_url' => '/privacy'];
         $box = '<label><input type="checkbox" name="consent" value="yes" required> ';
 
         return [
             'owner' => [[], $owner, ['<p data-osf-notice>Example Ltd will use'], null],
             'owner removed' => [$owner, [], ['<p data-osf-notice>We will use'], null],
-            'policy' => [$owner, $owner + $policy, ['<a href="https://example.com/privacy"'], null],
+            'policy' => [$owner, $owner + $policy, ['<a href="/privacy"'], null],
             'box on' => [[], ['consent' => '1'], [$box . 'I agree that you may'], null],
             'box off' => [$owner + ['consent' => '1'], $owner, [], $box . 'I agree that Example Ltd may'],
             'box text' => [['consent' => '1'], ['consent' => '1', 'consent_label' => 'Yes.'], [$box . 'Yes.</label>'], null],
@@ -297,16 +297,33 @@ final class EmbedNoticesTest extends TestCase
         $this->assertNotices($this->edit(), [self::AMBER]);
     }
 
-    public function testThePolicyIsRecommendedUntilItIsSet(): void
+    public function testThePolicyIsAPathInTheCodeAfterTheWebsiteAddress(): void
     {
-        $advice = '<strong>Recommended:</strong> the form links to this page';
-        self::assertStringContainsString($advice, $this->page('/admin/forms/new'));
-        self::assertStringContainsString($advice, $this->edit());
+        $prefix = fn (): string => preg_match('#<span class="osf-prefix"([^>]*)>([^<]*)</span>#', $this->edit(), $m) === 1
+            ? (str_contains($m[1], ' hidden') ? '' : $m[2]) : 'none';
+        self::assertStringContainsString('Privacy policy (recommended)', $this->edit());
+        self::assertSame('https://example.com', $prefix());
+
+        $this->save(['privacy_url' => 'https://example.com/legal/privacy']);
+        self::assertSame('/legal/privacy', $this->form()['privacy_url']);
+        self::assertStringContainsString('&lt;a href=&quot;/legal/privacy&quot;', $this->edit());
+        self::assertSame('https://example.com', $prefix());
+
+        $this->save(['privacy_url' => 'https://policies.example.org/shop']);
+        self::assertSame('', $prefix());
+
+        // Saved by an older version: the settings can be saved without changing it.
+        $this->db->execute("UPDATE forms SET privacy_url = 'https://example.com/privacy'");
+        $this->save(['privacy_url' => 'https://example.com/privacy', 'name' => 'Other']);
+        self::assertSame('https://example.com/privacy', $this->form()['privacy_url']);
         self::assertStringContainsString('Most contact forms do not need this.', $this->text($this->edit()));
         self::assertDoesNotMatchRegularExpression('/id="consent"[^>]*checked/', $this->edit());
+    }
 
-        $this->save(['privacy_url' => 'https://example.com/privacy']);
-        self::assertStringNotContainsString($advice, $this->edit());
+    public function testAWebsiteAddressWithoutHttpsIsAccepted(): void
+    {
+        $this->save(['origins' => "Example.com\r\nhttp://localhost:5173"]);
+        self::assertSame(['https://example.com', 'http://localhost:5173'], $this->form()['allowed_origins']);
     }
 
     public function testAWrongAddressSavesNothingAndKeepsTheInput(): void
@@ -316,7 +333,7 @@ final class EmbedNoticesTest extends TestCase
             'consent' => '1', 'consent_label' => $evil, 'privacy_url' => 'javascript:alert(1)'] + self::fields());
         self::assertSame(422, $response->getStatusCode());
         $page = (string) $response->getBody();
-        self::assertStringContainsString('must be a full address that starts with https://', $page);
+        self::assertStringContainsString('must be a page on your website, such as /privacy', $page);
         self::assertStringContainsString('value="javascript:alert(1)"', $page);
         self::assertStringNotContainsString('<script>alert', $page);
         self::assertSame(['Contact', null, 0], [$this->form()['name'], $this->form()['website_owner'], $this->form()['consent']]);

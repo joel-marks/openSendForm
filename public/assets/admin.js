@@ -281,6 +281,24 @@
         });
     }
 
+    // --- The first website address, in front of the privacy policy -----
+    function initWebsitePrefix() {
+        var prefix = document.querySelector('[data-website]');
+        if (!prefix) {
+            return;
+        }
+        var policy = document.getElementById('privacy_url');
+        var origins = document.getElementById('origins');
+        function update() {
+            var first = origins.value.trim().split(/\s*\n/)[0];
+            prefix.textContent = first === '' || first.indexOf('://') !== -1 ? first : 'https://' + first;
+            prefix.hidden = first === '' || policy.value.indexOf('://') !== -1;
+        }
+        policy.form.addEventListener('input', update);
+        window.addEventListener('pageshow', update);
+        update();
+    }
+
     // --- Sending without JavaScript is off while Turnstile is on ------
     function initNojsField() {
         var field = document.querySelector('[data-nojs-field]');
@@ -770,6 +788,7 @@
         initCodeBox();
         initNojsField();
         initShownWith();
+        initWebsitePrefix();
         initEmbedSettings();
         initConfirmPassword();
         initSubmitOnce();

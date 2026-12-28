@@ -48,8 +48,9 @@ const ROOT = join(import.meta.dirname, '../..');
 const SITE = 'https://shop.example.net';
 const OSF = 'https://forms.example.org';
 const EMAIL = 'visitor@example.com';
-/** Starters from before 0.10.0 use the old name of the setting, and make no box. */
-const OLD_BOX = process.env.STARTER && process.env.STARTER !== 'v0.10.0';
+/** Starters from before 0.10.0 use the old name of the setting, and make no box. That is format 1; 0.10 and 0.11 have format 2. */
+const FORMAT_TWO = ['v0.10.0', 'v0.11.0'];
+const OLD_BOX = process.env.STARTER && !FORMAT_TWO.includes(process.env.STARTER);
 const ADDRESSES = OLD_BOX ? 'Allowed origins' : 'Website addresses';
 const PARALLEL = Number(process.env.PARALLEL ?? 10);
 
@@ -93,10 +94,12 @@ for (const form of Object.values(forms)) {
   form.generated = form.code;
   form.code = form.code.replace('data-osf-load="focus"', 'data-osf-load="near"');
 }
+/** The same code as an older release made it: its starter, its format, and no <small> in the notice. */
+const aged = (code, version) => code.replace(/<script>[^]*<\/script>/, () => `<script>\n${readFileSync(join(ROOT, `tests/browser/fixtures/starter-${version}.js`), 'utf8')}</script>`)
+  .replace('data-osf-embed="3"', `data-osf-embed="${FORMAT_TWO.includes(version) ? 2 : 1}"`).replace(/<\/?small>/g, '');
 // The code that is on websites already, against this version of the server and osf.js.
 if (process.env.STARTER) {
-  const old = readFileSync(join(ROOT, `tests/browser/fixtures/starter-${process.env.STARTER}.js`), 'utf8');
-  for (const form of Object.values(forms)) for (const kind of ['code', 'generated']) form[kind] = form[kind].replace(/<script>[^]*<\/script>/, () => `<script>\n${old}</script>`);
+  for (const form of Object.values(forms)) for (const kind of ['code', 'generated']) form[kind] = aged(form[kind], process.env.STARTER);
 }
 const servers = [];
 // The whole group: the workers of PHP's server live on when only the server is stopped.
@@ -246,7 +249,8 @@ const held = (fault) => {
 const button = (page) => page.locator('form [type=submit]');
 const panel = (page) => page.locator('.osf-panel');
 const press = (page, name) => page.getByRole('button', { name }).click();
-const sent = (page) => page.getByRole('dialog').getByText('Message sent').waitFor({ timeout: 25000 });
+const message = (page) => page.getByRole('group', { name: 'Message sent' });
+const sent = (page) => message(page).getByText('Thanks - your message has been sent.').waitFor({ timeout: 25000 });
 const connected = (t) => until('osf:ready', async () => (await t.events()).includes('ready'));
 
 const TEXT = {
@@ -1057,7 +1061,7 @@ Object.assign(tests, {
   },
   async 'a starter from before this change works with the new osf.js'(b) {
     const old = readFileSync(join(ROOT, 'tests/browser/fixtures/starter-3d52d87.js'), 'utf8');
-    const code = plain.code.replace('data-osf-embed="2"', 'data-osf-v="0.5.4"').replace(/<script>[^]*<\/script>/, () => `<script>${old}</script>`);
+    const code = plain.code.replace(/data-osf-embed="\d"/, 'data-osf-v="0.5.4"').replace(/<script>[^]*<\/script>/, () => `<script>${old}</script>`);
     const t = await open(b, code, { fault: { submit: html(200) } });
     const text = unique('old-starter');
     await fill(t.page, text);
@@ -1089,6 +1093,7 @@ const SPEEDS = [['fast', 0], ['quick', 15], ['normal', 60], ['paste', 5]];
 const STARTERS = {
   'the current starter': readFileSync(join(ROOT, 'templates/embed/starter.js'), 'utf8'),
   'the current starter with its box': readFileSync(join(ROOT, 'templates/embed/starter.js'), 'utf8'),
+  'the 0.11.0 starter with its box': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.11.0.js'), 'utf8'),
   'the 0.10.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.10.0.js'), 'utf8'),
   'the 0.9.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.9.0.js'), 'utf8'),
   'the 0.6.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.6.0.js'), 'utf8'),
@@ -1132,7 +1137,7 @@ async function typeThrough(b, code, field, middle) {
     };
     await until('.osf-root > form');
     setTimeout(token.release, Math.random() * 40);
-    await until('.osf-row > .osf-cf > div > div');
+    await until(':is(.osf-bar,.osf-row) > .osf-cf > div > div');
     await type(size);
     const what = `try ${n + 1}, ${speed}`;
     equal(what, await input.inputValue(), before + typed + after);
@@ -1176,11 +1181,7 @@ Object.assign(tests, {
       }
       await t.page.keyboard.type(typed);
       equal(`${target}: the text`, await t.page.inputValue(target), text + typed);
-      if (!answer) {
-        await press(t.page, 'OK');
-        await t.page.getByRole('button', { name: 'Send another' }).waitFor();
-        equal(`${target}: the text after OK`, await t.page.inputValue(target), text + typed);
-      }
+      if (!answer) await sent(t.page);
       await t.context.close();
     }
   },
@@ -1228,7 +1229,7 @@ Object.assign(tests, {
 
 // --- The Turnstile row --------------------------------------------------------------
 
-const WIDTHS = [280, 375, 768, 1280];
+const WIDTHS = [280, 375, 480, 768, 1280];
 const SHOP = `<style>body{margin:12px;font:16px/1.5 sans-serif}label{display:block;margin:0 0 16px}
   input,textarea{display:block;width:100%;box-sizing:border-box}
   form [type=submit]{margin:10px 0 20px;padding:10px 24px;border:3px solid rgb(9,8,7);border-radius:11px;background:rgb(20,90,60);color:rgb(250,250,240);font:700 17px serif}</style>`;
@@ -1243,7 +1244,7 @@ const layout = (page) => page.evaluate(() => {
   const find = (selector) => document.querySelector(selector);
   const send = find('form [type=submit]'), look = getComputedStyle(send);
   return {
-    form: box(find('form')), send: box(send), widget: box(find('.osf-cf > div > div')), box: box(find('.osf-cf')), row: box(find('.osf-row')),
+    form: box(find('form')), send: box(send), widget: box(find('.osf-cf > div > div')), box: box(find('.osf-cf')), row: box(find('.osf-bar,.osf-row')),
     note: box(find('.osf-panel,.osf-line')), overflow: document.documentElement.scrollWidth > innerWidth,
     height: document.documentElement.scrollHeight,
     look: [look.backgroundColor, look.color, look.font, look.padding, look.borderTopWidth, look.borderTopLeftRadius],
@@ -1252,12 +1253,22 @@ const layout = (page) => page.evaluate(() => {
 const close = (what, a, b2, by = 1) => ok(`${what}: ${a} and ${b2}`, Math.abs(a - b2) <= by);
 /** The place of the widget: the widget itself, or the empty box. */
 const place = (l) => l.widget ?? l.box;
+/** The current layout: the box at the left edge, Send at the right edge, their bottom edges in line. */
 function sideBySide(l) {
+  equal('widget on the left edge', place(l).left, l.form.left);
+  equal('button on the right edge', l.send.right, l.form.right);
+  ok('the button keeps its own width', l.send.right - l.send.left < 300);
+  equal('bottom edges', place(l).bottom, l.send.bottom);
+}
+/** What a starter of format 2 made, which must stay: the button left, the widget right. */
+function sideBySideTwo(l) {
   equal('button on the left edge', l.send.left, l.form.left);
   equal('widget on the right edge', place(l).right, l.form.right);
   ok('the button keeps its own width', l.send.right - l.send.left < 300);
   close('vertically centred', place(l).middle, l.send.middle);
 }
+/** For code with a box from its starter. */
+const boxed = FORMAT_TWO.includes(process.env.STARTER) ? sideBySideTwo : sideBySide;
 function stacked(l) {
   equal('widget on the left edge', place(l).left, l.form.left);
   ok('button below the widget', l.send.top >= place(l).bottom);
@@ -1273,7 +1284,7 @@ for (const width of WIDTHS) {
 
     const t = await open(b, plain.code, { head: SHOP, context: at(width), turnstile: true, fault: { submit: html(200) } });
     await connected(t);
-    const check = width < 480 ? stacked : sideBySide;
+    const check = width <= 480 ? stacked : sideBySide;
     let l = await layout(t.page);
     check(l);
     ok('no sideways scrolling', !l.overflow);
@@ -1305,7 +1316,7 @@ for (const width of WIDTHS) {
     const t = await open(b, `${plain.code}<p id="after">After</p>`, { head: SHOP, context: at(width), turnstile: true, fault: {
       turnstile: async (route) => { await waiting; await route.fulfill({ contentType: 'text/javascript', body: TURNSTILE }); },
     } });
-    await t.page.locator('.osf-row').waitFor();
+    await t.page.locator('.osf-bar').waitFor();
     const places = async () => { const l = await layout(t.page); return [l.send, l.row, l.height]; };
     const reserved = await places();
     release();
@@ -1313,13 +1324,15 @@ for (const width of WIDTHS) {
     equal('the same places', await places(), reserved);
     await t.context.close();
   };
-  tests[`no Turnstile: ${width}px wide, the button stays as it was`] = async (b) => {
+  tests[`no Turnstile: ${width}px wide, the button stays where the starter put it`] = async (b) => {
     const t = await open(b, focusMode(plain), { head: SHOP, context: at(width) });
     const before = await layout(t.page);
+    if (process.env.STARTER) equal('at the left edge', before.send.left, before.form.left);
+    else equal('at the right edge', before.send.right, before.form.right);
     await t.page.focus('[name=email]');
     await connected(t);
     equal('nothing moved', await layout(t.page), before);
-    equal('no row', await t.page.locator('.osf-row,.osf-cf').count(), 0);
+    equal('no box', await t.page.locator('.osf-cf').count(), 0);
     await t.context.close();
   };
 }
@@ -1370,7 +1383,7 @@ Object.assign(tests, {
     const before = await layout(t.page);
     await t.page.focus('[name=email]');
     await connected(t);
-    await until('the row is gone', async () => !(await layout(t.page)).row);
+    await until('the box is gone', async () => !(await layout(t.page)).box);
     const l = await layout(t.page);
     equal('button', l.send, before.send);
     await fill(t.page, 'x');
@@ -1396,7 +1409,7 @@ Object.assign(tests, {
       await slow.page.mouse.down();
       later.release();
       await slow.page.waitForTimeout(1500);
-      equal('not moved while pressed', await slow.page.locator('.osf-row').count(), 0);
+      equal('not moved while pressed', await slow.page.locator('.osf-cf').count(), 0);
       await slow.page.mouse.up();
       await sent(slow.page);
       await slow.context.close();
@@ -1423,6 +1436,7 @@ const LIGHT = 'rgb(248, 248, 248)', DARK = 'rgb(49, 49, 49)';
 const background = (page) => page.locator('.osf-cf').first().evaluate((n) => getComputedStyle(n).backgroundColor);
 const attribute = (code, extra) => code.replace('data-osf-turnstile', `data-osf-turnstile ${extra}`);
 const OLD_OSF = readFileSync(join(ROOT, 'tests/browser/fixtures/osf-v0.9.0.js'), 'utf8');
+const LAST_OSF = readFileSync(join(ROOT, 'tests/browser/fixtures/osf-v0.11.0.js'), 'utf8');
 
 for (const width of WIDTHS) {
   tests[`box: ${width}px wide, there at once, no request, and the button never moves`] = async (b) => {
@@ -1438,7 +1452,7 @@ for (const width of WIDTHS) {
         };
         requestAnimationFrame(look);
       } });
-    const check = width < 480 ? stacked : sideBySide;
+    const check = width <= 480 ? stacked : boxed;
     await t.page.waitForTimeout(500);
     equal('requests before use', t.requests.length, 0);
     const before = await layout(t.page);
@@ -1457,7 +1471,7 @@ for (const width of WIDTHS) {
     equal('nothing moved', [after.send, after.row, after.box, after.height], [before.send, before.row, before.box, before.height]);
     equal('one place in all frames', (await t.page.evaluate(() => [...window.places])).length, 1);
     equal('no longer hidden', await t.page.locator('.osf-cf').getAttribute('aria-hidden'), null);
-    equal('one row, one box', [await t.page.locator('.osf-row').count(), await t.page.locator('.osf-cf').count()], [1, 1]);
+    equal('one row, one box', [await t.page.locator('.osf-bar,.osf-row').count(), await t.page.locator('.osf-cf').count()], [1, 1]);
     equal('size asked for', await t.page.evaluate(() => window.cf.size), width === 280 ? 'compact' : 'normal');
     await fill(t.page, 'x');
     await button(t.page).click();
@@ -1472,8 +1486,8 @@ Object.assign(tests, {
     for (let round = 0; round < 2; round++) {
       stacked(await size(340));
       stacked(await size(479));
-      sideBySide(await size(480));
-      sideBySide(await size(900));
+      boxed(await size(480));
+      boxed(await size(900));
       if (round) break;
       equal('compact below 300', boxSize(await size(299)), [150, 140]);
       equal('normal from 300', boxSize(await size(300)), [300, 65]);
@@ -1487,7 +1501,7 @@ Object.assign(tests, {
   async 'box: a long or full-width button'(b) {
     for (const [css, label, narrow, wide] of [['', 'Send your message to our team', 560, 760], ['form [type=submit]{width:100%}', 'Send', 440, 520]]) {
       const t = await open(b, `<div id="column">${shield.generated.replace('>Send<', `>${label}<`)}</div>`, { head: `${SHOP}<style>${css}</style>`, context: at(1280), turnstile: true });
-      for (const [width, check] of [[narrow, stacked], [wide, sideBySide]]) {
+      for (const [width, check] of [[narrow, stacked], [wide, boxed]]) {
         await t.page.evaluate((w) => { document.getElementById('column').style.width = `${w}px`; }, width);
         check(await layout(t.page));
       }
@@ -1536,7 +1550,7 @@ Object.assign(tests, {
       } });
       await t.page.focus('[name=email]');
       await connected(t);
-      await t.page.waitForTimeout(700);
+      await t.page.waitForTimeout(1200);
       equal('fades', await t.page.evaluate(() => window.fades), reducedMotion === 'reduce' ? [] : ['animationstart', 'animationend']);
       equal('visible', await t.page.locator('.osf-cf > div').evaluate((n) => getComputedStyle(n).opacity), '1');
       await t.context.close();
@@ -1579,7 +1593,7 @@ Object.assign(tests, {
       for (const kind of ['script', 'token', 'turnstile']) {
         const later = held(html(403));
         const t = await open(b, shield.generated, { head: SHOP, context: at(width), turnstile: true, fault: { [kind]: later } });
-        const check = width < 480 ? stacked : sideBySide;
+        const check = width <= 480 ? stacked : boxed;
         await t.page.focus('[name=message]');
         await t.page.keyboard.type('hello');
         later.release();
@@ -1619,7 +1633,7 @@ Object.assign(tests, {
     t.fault = {};
     await press(t.page, 'Try again');
     await connected(t);
-    sideBySide(await layout(t.page));
+    boxed(await layout(t.page));
     await t.context.close();
   },
   async 'box: a click is not lost when the failure comes while the button is pressed'(b) {
@@ -1662,16 +1676,16 @@ Object.assign(tests, {
       await t.context.close();
     }
     const t = await open(b, attribute(shield.generated, 'data-osf-ui="none"'), { head: SHOP, turnstile: true });
-    equal('nothing added', await t.page.locator('.osf-cf,.osf-row').count(), 0);
+    equal('nothing added', await t.page.locator('.osf-cf,.osf-row,.osf-bar').count(), 0);
     await t.page.focus('[name=email]');
     await connected(t);
     ok('widget', await t.page.getByText('widget').isVisible());
     await t.context.close();
   },
   async 'box: an osf.js from a browser\'s cache works with the new starter'(b) {
-    for (const extra of ['', 'data-osf-layout="none"', 'data-osf-ui="none"']) {
+    for (const [body, extra] of [OLD_OSF, LAST_OSF].flatMap((o) => ['', 'data-osf-layout="none"', 'data-osf-ui="none"'].map((e) => [o, e]))) {
       const t = await open(b, attribute(shield.generated, extra), { head: SHOP, context: at(1280), turnstile: true,
-        fault: { script: (route) => route.fulfill({ contentType: 'text/javascript', body: OLD_OSF }), submit: html(200) } });
+        fault: { script: (route) => route.fulfill({ contentType: 'text/javascript', body }), submit: html(200) } });
       await t.page.focus('[name=message]');
       await t.page.keyboard.type('hello');
       await connected(t);
@@ -1688,7 +1702,7 @@ Object.assign(tests, {
     }
   },
   async 'box: old starters work with the new attributes and the new osf.js'(b) {
-    for (const file of ['starter-3d52d87.js', 'starter-v0.6.0.js', 'starter-v0.9.0.js', 'starter-v0.10.0.js']) {
+    for (const file of ['starter-3d52d87.js', 'starter-v0.6.0.js', 'starter-v0.9.0.js', 'starter-v0.10.0.js', 'starter-v0.11.0.js']) {
       const old = readFileSync(join(ROOT, 'tests/browser/fixtures', file), 'utf8');
       const code = attribute(shield.generated, 'data-osf-theme="dark" data-osf-v="0.5.4"').replace(/<script>[^]*<\/script>/, () => `<script>\n${old}</script>`);
       for (const width of [280, 375, 1280]) {
@@ -1698,7 +1712,7 @@ Object.assign(tests, {
         await fill(t.page, 'x');
         await connected(t);
         const l = await layout(t.page);
-        (width < 480 ? stacked : sideBySide)(l);
+        (width <= 480 ? stacked : FORMAT_TWO.some((v) => file.includes(v)) ? sideBySideTwo : sideBySide)(l);
         equal('the box is the widget', l.box, l.widget);
         await button(t.page).click();
         await panel(t.page).waitFor();
@@ -1719,7 +1733,7 @@ Object.assign(tests, {
       await t.page.locator('.osf-cf').waitFor();
       const before = await layout(t.page);
       equal('size', boxSize(before), size);
-      (width === 280 ? stacked : sideBySide)(before);
+      (width === 280 ? stacked : boxed)(before);
       await connected(t);
       const after = await layout(t.page);
       equal('nothing moved', [after.send, after.box, after.widget], [before.send, before.box, before.box]);
@@ -1751,7 +1765,7 @@ Object.assign(tests, {
         window.events = [];
       }, [shield.generated, event]);
       const before = await layout(t.page);
-      sideBySide(before);
+      boxed(before);
       equal('one box', await t.page.locator('.osf-cf:empty').count(), 1);
       const tokens = t.count('token');
       await t.page.waitForTimeout(200);
@@ -1807,16 +1821,25 @@ const confetti = (page) => page.locator('.osf-confetti');
 /** Counts bursts, however short. */
 const countBursts = () => {
   window.bursts = 0;
+  // The place that the pieces come from, and what is there: the first piece moves the pen there.
+  const move = CanvasRenderingContext2D.prototype.translate;
+  CanvasRenderingContext2D.prototype.translate = function (x, y) {
+    if (!window.from) {
+      const { left, top, width, height } = document.querySelector('.osf-sent button').getBoundingClientRect();
+      window.from = Math.hypot(x - left - width / 2, y - top - height / 2) < 60 ? 'Send another' : [x, y, left, top];
+    }
+    return move.call(this, x, y);
+  };
   // Seen and timed in the page: on a busy computer the canvas can be gone before this script looks.
   const look = (c) => requestAnimationFrame(() => {
     if (!c.isConnected) return;
     if (!c.width || !c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v)) { look(c); return; }
-    const s = getComputedStyle(c), ok = document.querySelector('.osf-dialog button').getBoundingClientRect();
+    const s = getComputedStyle(c), send = document.querySelector('.osf-sent button').getBoundingClientRect();
     window.confetti = {
       top: !c.showPopover || c.matches(':popover-open'), z: s.zIndex, events: s.pointerEvents, position: s.position,
       hidden: c.getAttribute('aria-hidden'), size: [c.clientWidth, c.clientHeight],
-      under: document.elementFromPoint(ok.left + ok.width / 2, ok.top + ok.height / 2).textContent,
-      focus: document.activeElement.textContent, wide: document.documentElement.scrollWidth > innerWidth,
+      under: document.elementFromPoint(send.left + send.width / 2, send.top + send.height / 2).textContent,
+      focus: document.activeElement.className, from: window.from, wide: document.documentElement.scrollWidth > innerWidth,
     };
   });
   let began;
@@ -1826,16 +1849,16 @@ const countBursts = () => {
   })).observe(document, { subtree: true, childList: true });
 };
 for (const width of WIDTHS) {
-  tests[`confetti: ${width}px wide, one burst above the dialog that blocks nothing`] = async (b) => {
+  tests[`confetti: ${width}px wide, one burst from Send another that blocks nothing`] = async (b) => {
     const t = await open(b, party.code, { head: SHOP, context: at(width), init: countBursts });
     await connected(t);
     equal('not loaded before Send', t.count('confetti'), 0);
     await fill(t.page, unique('party'));
     await button(t.page).click();
     await until('something is drawn', () => t.page.evaluate(() => window.confetti));
-    equal('canvas', await t.page.evaluate(() => window.confetti), { top: true, z: '2147483647', events: 'none', position: 'fixed', hidden: 'true', size: [width, 900], under: 'OK', focus: 'OK', wide: false });
-    await t.page.getByRole('button', { name: 'OK' }).click();
-    await t.page.getByRole('button', { name: 'Send another' }).waitFor();
+    equal('canvas', await t.page.evaluate(() => window.confetti), { top: true, z: '2147483647', events: 'none', position: 'fixed', hidden: 'true', size: [width, 900], under: 'Send another', focus: 'osf-sent', from: 'Send another', wide: false });
+    await press(t.page, 'Send another');
+    equal('the form is back', await t.page.evaluate(() => document.activeElement.name), 'email');
     await until('the end of the confetti', () => t.page.evaluate(() => window.lasted));
     const lasted = await t.page.evaluate(() => window.lasted);
     ok(`lasted ${lasted} ms`, lasted > 1000 && lasted < 2600);
@@ -1910,6 +1933,322 @@ Object.assign(tests, {
   },
 });
 
+// --- The last row, and nothing that moves -----------------------------------------------
+
+/** Every place that these have had, frame by frame, in pixels that are not rounded. */
+const watch = () => {
+  window.moves = {};
+  const names = { email: '[name=email]', message: '[name=message]', notice: '[data-osf-notice]', send: 'form [type=submit]', box: '.osf-cf', after: '#after' };
+  const look = () => {
+    for (const [name, selector] of Object.entries(names)) {
+      const node = document.querySelector(selector);
+      if (!node) continue;
+      const r = node.getBoundingClientRect(), y = r.top + scrollY;
+      (window.moves[name] ??= new Set()).add([r.left, y, r.width, r.height].map((v) => Math.round(v * 100) / 100).join());
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+const places = (page) => page.evaluate(() => Object.fromEntries(Object.entries(window.moves).map(([name, set]) => [name, [...set]])));
+const TALL = '<style>form [type=submit]{height:120px}</style>';
+const LONG = 'Send your message to our team';
+for (const width of WIDTHS) {
+  tests[`last row: ${width}px wide, short, long and tall buttons, with and without Turnstile`] = async (b) => {
+    for (const [css, label] of [['', 'Send'], ['', LONG], [TALL, 'Send'], [TALL, LONG]]) {
+      for (const form of [toldShield, told]) {
+        const code = form.generated.replace('>Send<', `>${label}<`);
+        const t = await open(b, `${code}<p id="after">After</p>`, { head: `${SHOP}${css}<style>[type=checkbox]{display:inline;width:auto}</style>`, context: at(width), turnstile: form === toldShield, init: watch,
+          fault: form === told ? { token: json({ ok: true, token: 'stub' }), submit: json({ ok: true }) } : {} });
+        const what = `${label}${css && ', tall'}, ${form === told ? 'no ' : ''}Turnstile`;
+        const see = () => t.page.evaluate(() => {
+          const r = (s) => { const n = document.querySelector(s); if (!n) return null; const { left, right, top, bottom } = n.getBoundingClientRect(); return { left, right, top, bottom }; };
+          return { form: r('form'), send: r('form [type=submit]'), box: r('.osf-cf'), notice: r('[data-osf-notice]'), consent: r('[name=consent]'), field: r('[name=message]'), wide: document.documentElement.scrollWidth > innerWidth };
+        });
+        const check = (l) => {
+          ok(`${what}: consent, notice, row`, l.field.bottom <= l.consent.top && l.consent.bottom <= l.notice.top && l.notice.bottom <= l.send.top);
+          equal(`${what}: the notice has the full width`, [l.notice.left, l.notice.right], [l.form.left, l.form.right]);
+          close(`${what}: Send ends at the right edge`, l.send.right, l.form.right, 0.02);
+          ok(`${what}: no sideways scrolling`, !l.wide);
+          if (form === told) return equal(`${what}: no box`, l.box, null);
+          equal(`${what}: the box starts at the left edge`, l.box.left, l.form.left);
+          ok(`${what}: the notice is above the box`, l.notice.bottom <= l.box.top);
+          const room = l.form.right - l.form.left;
+          if (room < Math.max(480, l.send.right - l.send.left + 340)) {
+            ok(`${what}: below the box`, l.send.top >= l.box.bottom);
+            close(`${what}: full width`, l.send.left, l.form.left, 0.02);
+          } else {
+            close(`${what}: bottom edges`, l.send.bottom, l.box.bottom, 0.01);
+            ok(`${what}: own width`, l.send.right - l.send.left < 330);
+          }
+        };
+        check(await see());
+        await t.page.focus('[name=email]');
+        await connected(t);
+        await settle(t.page);
+        check(await see());
+        for (const [name, all] of Object.entries(await places(t.page))) equal(`${what}: ${name} stays in one place`, all.length, 1);
+        await t.context.close();
+      }
+    }
+  };
+}
+Object.assign(tests, {
+  async 'nothing moves on connecting: code of format 1, 2 and 3, and without a starter'(b) {
+    const wrapped = (code) => `${code}<p id="after">After</p>`;
+    for (const width of [280, 375, 1280]) {
+      for (const version of [null, 'v0.11.0', 'v0.10.0', 'v0.9.0', 'v0.7.0', 'v0.6.0', 'none']) {
+        for (const guarded of [false, true]) {
+          const form = guarded ? shield : plain;
+          const code = version === 'none' ? oldCode(form) : version ? aged(form.generated, version) : form.generated;
+          const boxes = version === null || FORMAT_TWO.includes(version);
+          const what = `${version ?? 'current'}, ${width}px, ${guarded ? '' : 'no '}Turnstile`;
+          const turnstile = held(stub);
+          const t = await open(b, wrapped(code), { head: SHOP, context: at(width), turnstile: guarded, init: watch, fault: { turnstile } });
+          if (version !== 'none') await t.page.focus('[name=email]');
+          if (guarded) {
+            await until('Turnstile asked for', () => t.count('turnstile') === 1);
+            // Code that made no room for the box gets it here, once.
+            if (!boxes) {
+              await settle(t.page);
+              const all = await places(t.page);
+              equal(`${what}: the fields stay`, [all.email.length, all.message.length], [1, 1]);
+              await t.page.evaluate(() => { window.moves = {}; });
+              await settle(t.page);
+            }
+            turnstile.release();
+          }
+          await connected(t);
+          await settle(t.page);
+          for (const [name, all] of Object.entries(await places(t.page))) equal(`${what}: ${name}`, all.length, 1);
+          const l = await layout(t.page);
+          if (guarded) (width <= 480 ? stacked : FORMAT_TWO.includes(version) ? sideBySideTwo : sideBySide)(l);
+          else if (version) equal(`${what}: the button stays left`, l.send.left, l.form.left);
+          else equal(`${what}: the button is right`, l.send.right, l.form.right);
+          await t.context.close();
+        }
+      }
+    }
+  },
+  async 'last row: format 3 with only osf.js, as inline scripts are blocked'(b) {
+    for (const guarded of [true, false]) {
+      const t = await open(b, `${(guarded ? shield : plain).generated}<script src="${OSF}/embed/osf.js" defer></script>`, { turnstile: guarded, context: at(1280),
+        head: `<meta http-equiv="Content-Security-Policy" content="script-src ${OSF} https://challenges.cloudflare.com">${SHOP}` });
+      await connected(t);
+      const l = await layout(t.page);
+      if (guarded) sideBySide(l); else equal('right', l.send.right, l.form.right);
+      equal('one row', await t.page.locator('.osf-bar').count(), 1);
+      await t.context.close();
+    }
+  },
+  async 'last row: Turnstile turned on since the code was copied'(b) {
+    const t = await open(b, plain.generated, { head: SHOP, context: at(1280), turnstile: true });
+    await t.page.focus('[name=email]');
+    await connected(t);
+    sideBySide(await layout(t.page));
+    await t.page.setViewportSize({ width: 375, height: 900 });
+    stacked(await layout(t.page));
+    await t.context.close();
+  },
+  async 'last row: the button keeps the look and the width of the website, and layout none leaves it alone'(b) {
+    const bare = await open(b, silent(plain), { head: SHOP, context: at(768) });
+    const { look } = await layout(bare.page);
+    await bare.context.close();
+    const t = await open(b, plain.generated, { head: SHOP, context: at(768) });
+    equal('look', (await layout(t.page)).look, look);
+    await t.context.close();
+    const wide = await open(b, plain.generated, { head: `${SHOP}<style>form [type=submit]{width:100%}</style>`, context: at(768) });
+    const l = await layout(wide.page);
+    equal('full width', [l.send.left, l.send.right], [l.form.left, l.form.right]);
+    await wide.context.close();
+    for (const extra of ['data-osf-layout="none"', 'data-osf-ui="none"']) {
+      const none = await open(b, plain.generated.replace('data-osf-load', `${extra} data-osf-load`), { head: SHOP, context: at(768) });
+      const n = await layout(none.page);
+      equal(`${extra}: left, no row`, [n.send.left, n.row], [n.form.left, null]);
+      await none.context.close();
+    }
+  },
+  async 'box: square, whatever the website sets for it'(b) {
+    const t = await open(b, shield.generated, { head: `${SHOP}<style>.osf-cf{border-radius:12px;overflow:hidden}</style>`, turnstile: true });
+    const radius = () => t.page.locator('.osf-cf').evaluate((n) => getComputedStyle(n).borderRadius);
+    equal('before', await radius(), '0px');
+    await t.page.focus('[name=email]');
+    await connected(t);
+    equal('after', await radius(), '0px');
+    await t.context.close();
+  },
+  async 'notice: smaller, readable, in the colour of the website, and easy to restyle'(b) {
+    for (const javaScriptEnabled of [true, false]) {
+      const t = await open(b, told.generated, { context: { javaScriptEnabled }, head: '<style>body{font:16px sans-serif;color:rgb(1,2,3)}</style>' });
+      const small = t.page.locator('[data-osf-notice] > small');
+      const [size, colour, whole] = await small.evaluate((n) => [parseFloat(getComputedStyle(n).fontSize), getComputedStyle(n).color, n.textContent === n.parentNode.textContent]);
+      ok(`size ${size}`, size >= 12 && size < 16);
+      equal('colour, all of the text', [colour, whole], ['rgb(1, 2, 3)', true]);
+      await t.context.close();
+    }
+  },
+});
+
+// --- The success message -------------------------------------------------------------
+
+const THANKS = 'Thanks - your message has been sent.';
+/** All that a screen reader is told since Send, without the empty and repeated ones. */
+const said = (page) => page.evaluate(() => window.said.filter((s, i, all) => s && s !== all[i - 1] && !/^Sending/.test(s)));
+const instant = { submit: json({ ok: true }) };
+for (const width of [280, 375, 1280]) {
+  tests[`success: ${width}px wide, one message in the place of the form, nothing below moves`] = async (b) => {
+    const cases = { current: plain.generated, Turnstile: shield.generated, 'format 2': aged(shield.generated, 'v0.11.0'), 'format 1': aged(plain.generated, 'v0.6.0'), 'no starter': oldCode(plain) };
+    for (const [name, code] of Object.entries(cases)) {
+      const guarded = code.includes('data-osf-turnstile');
+      const t = await open(b, `<h1>Contact</h1>${code}<p id="after">After</p>`, { context: at(width), turnstile: guarded, fault: guarded ? {} : instant,
+        head: `${SHOP}<style>body{color:rgb(1,2,3)}form{margin:7px 0 13px;color:rgb(4,5,6);font:18px/1.4 monospace}</style>` });
+      if (name !== 'no starter') await t.page.focus('[name=email]');
+      await connected(t);
+      await fill(t.page, 'x');
+      await settle(t.page);
+      const before = await layout(t.page);
+      await t.page.evaluate(watch);
+      await settle(t.page);
+      await button(t.page).click();
+      await sent(t.page);
+      await settle(t.page);
+      equal(`${name}: what is below stays in one place`, (await places(t.page)).after.length, 1);
+      const l = await layout(t.page);
+      equal(`${name}: height of the page`, l.height, before.height);
+      ok(`${name}: no sideways scrolling`, !l.overflow);
+      const m = await message(t.page).evaluate((n) => {
+        const r = n.getBoundingClientRect(), s = getComputedStyle(n), h = getComputedStyle(n.querySelector('h2')), a = getComputedStyle(n.querySelector('button'));
+        return { box: [r.left, r.right, r.top].map(Math.round), height: r.height, colour: [s.color, h.color, a.color, a.fontFamily, s.fontSize], focus: document.activeElement === n,
+          label: document.getElementById(n.getAttribute('aria-labelledby')).textContent, described: document.getElementById(n.getAttribute('aria-describedby')).textContent, children: [...n.firstChild.children].map((c) => c.textContent) };
+      });
+      equal(`${name}: over the form`, m.box, [before.form.left, before.form.right, before.form.top]);
+      ok(`${name}: at least as high as the form`, m.height >= before.form.bottom - before.form.top - 1);
+      equal(`${name}: font and colours of the website`, m.colour, ['rgb(4, 5, 6)', 'rgb(4, 5, 6)', 'rgb(4, 5, 6)', 'monospace', '18px']);
+      equal(`${name}: heading, text, button`, m.children, ['Message sent', THANKS, 'Send another']);
+      equal(`${name}: has the focus, which reads it`, [m.focus, m.label, m.described], [true, 'Message sent', THANKS]);
+      equal(`${name}: so nothing else says it`, (await said(t.page)).filter((s) => /sent/i.test(s)), []);
+      equal(`${name}: no dialog`, await t.page.locator('[role=dialog],.osf-overlay,.osf-dialog').count(), 0);
+      equal(`${name}: the form is hidden`, await t.page.locator('form :is(input,textarea,button)').filter({ visible: true }).count(), 0);
+      await t.page.keyboard.press('Tab');
+      equal(`${name}: Tab goes to the button`, await t.page.evaluate(() => document.activeElement.textContent), 'Send another');
+      await t.page.keyboard.press('Enter');
+      equal(`${name}: an empty form`, await t.page.evaluate(() => [document.activeElement.name, ...[...document.querySelectorAll('[name=email],[name=message]')].map((f) => f.value)]), ['email', '', '']);
+      equal(`${name}: the message is gone`, await message(t.page).count(), 0);
+      await settle(t.page);
+      equal(`${name}: the form is where it was`, (await layout(t.page)).form, before.form);
+      equal(`${name}: and still nothing moved`, (await places(t.page)).after.length, 1);
+      await fill(t.page, 'y');
+      await button(t.page).click();
+      await sent(t.page);
+      equal(`${name}: sent twice`, t.count('submit'), 2);
+      await t.context.close();
+    }
+  };
+}
+Object.assign(tests, {
+  async 'success: someone typing elsewhere keeps the focus and their place, and it is announced once'(b) {
+    const submit = held(json({ ok: true }));
+    const t = await open(b, `${plain.generated}<div style="height:1500px"></div><input name="other">`, { head: SHOP, fault: { submit } });
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await until('on its way', () => t.count('submit') === 1);
+    await t.page.focus('[name=other]');
+    const scrolled = await t.page.evaluate(() => scrollY);
+    ok('the form is out of the window', scrolled > 500);
+    submit.release();
+    await sent(t.page);
+    await t.page.waitForTimeout(500);
+    equal('focus and place', await t.page.evaluate(() => [document.activeElement.name, scrollY]), ['other', scrolled]);
+    equal('announced once', (await said(t.page)).filter((s) => /sent/i.test(s)), [`Message sent. ${THANKS}`]);
+    await t.context.close();
+  },
+  async 'success: scrolled into view when it is outside the window, at once with reduced motion'(b) {
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      const submit = held(json({ ok: true }));
+      const t = await open(b, `<div style="height:1200px"></div>${plain.generated}<div style="height:2500px"></div>`, { context: { reducedMotion }, fault: { submit }, init: () => {
+        const real = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (options) { window.scrolling = options.behavior; return real.call(this, options); };
+      } });
+      await fill(t.page, 'x');
+      await button(t.page).click();
+      await until('on its way', () => t.count('submit') === 1);
+      await t.page.evaluate(() => scrollTo({ top: 3000, behavior: 'instant' }));
+      submit.release();
+      await sent(t.page);
+      const inside = () => t.page.evaluate(() => { const r = document.querySelector('.osf-sent > div').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+      if (reducedMotion === 'reduce') ok('there at once', await inside());
+      await until('in the window', inside, 3000);
+      equal('how', await t.page.evaluate(() => window.scrolling), reducedMotion === 'reduce' ? 'auto' : 'smooth');
+      await t.context.close();
+    }
+    // Already in the window: the page stays.
+    const t = await open(b, `<div style="height:200px"></div>${plain.generated}<div style="height:2500px"></div>`, { fault: instant });
+    await fill(t.page, 'x');
+    await t.page.evaluate(() => scrollTo({ top: 60, behavior: 'instant' }));
+    await button(t.page).click();
+    await sent(t.page);
+    await t.page.waitForTimeout(300);
+    equal('not scrolled', await t.page.evaluate(() => scrollY), 60);
+    await t.context.close();
+  },
+  async 'success: data-osf-ui=none shows nothing, leaves the form and announces it'(b) {
+    const t = await open(b, silent(plain), { fault: instant });
+    await connected(t);
+    await fill(t.page, 'x');
+    const before = await layout(t.page);
+    await button(t.page).click();
+    await until('success', async () => (await t.events()).includes('success'));
+    await t.page.waitForTimeout(200);
+    equal('no message', await t.page.locator('.osf-sent').count(), 0);
+    // Without its look: the pointer is on the button.
+    equal('the form as it was', { ...await layout(t.page), look: 0 }, { ...before, look: 0 });
+    equal('its text is the business of the website', await t.page.inputValue('[name=message]'), 'x');
+    equal('announced once', (await said(t.page)).filter((s) => /sent/i.test(s)), ['Message sent.']);
+    await t.context.close();
+  },
+  async 'success: the variables of the website, also old ones, and a very small form'(b) {
+    const small = plain.generated.replace(/ *<label>Message\n[^]*?<\/label>\n/, '').replace(/ *<p data-osf-notice>.*\n/, '');
+    const t = await open(b, `${small}<p id="after">After</p>`, { fault: instant, context: at(280),
+      head: '<style>form{--osf-accent:rgb(10,60,20);--osf-radius:3px;--osf-surface:red;--osf-overlay-bg:blue}</style>' });
+    await t.page.fill('[name=email]', EMAIL);
+    await button(t.page).click();
+    await sent(t.page);
+    const [look, over] = await message(t.page).evaluate((n) => {
+      const a = getComputedStyle(n.querySelector('button')), after = document.getElementById('after').getBoundingClientRect();
+      return [[a.backgroundColor, a.color, a.borderTopLeftRadius, getComputedStyle(n).backgroundColor], n.getBoundingClientRect().bottom <= after.top + 1];
+    });
+    equal('button and background', look, ['rgb(10, 60, 20)', 'rgb(255, 255, 255)', '3px', 'rgba(0, 0, 0, 0)']);
+    ok('nothing lies over what is below', over);
+    await t.context.close();
+  },
+  async 'success: follows the form when the window changes'(b) {
+    const t = await open(b, `<div style="max-width:500px;margin:auto">${plain.generated}</div>`, { fault: instant, context: at(1280), head: `${SHOP}<style>form{padding:20px;max-width:400px}</style>` });
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await sent(t.page);
+    for (const width of [1280, 320]) {
+      await t.page.setViewportSize({ width, height: 900 });
+      await settle(t.page);
+      await settle(t.page);
+      const [m, f] = await t.page.evaluate(() => ['.osf-sent', 'form'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.width, r.top].map(Math.round); }));
+      equal(`${width}px`, m, f);
+    }
+    await t.context.close();
+  },
+  async 'confetti: from Send another after the page has scrolled to it'(b) {
+    const submit = held(json({ ok: true }));
+    const t = await open(b, `<div style="height:1200px"></div>${party.generated}<div style="height:2500px"></div>`, { fault: { submit }, init: countBursts });
+    await fill(t.page, unique('far'));
+    await button(t.page).click();
+    await until('on its way', () => t.count('submit') === 1);
+    await t.page.evaluate(() => scrollTo({ top: 2600, behavior: 'instant' }));
+    submit.release();
+    await until('a burst', () => t.page.evaluate(() => window.confetti));
+    equal('from', await t.page.evaluate(() => [window.from, window.bursts]), ['Send another', 1]);
+    await t.context.close();
+  },
+});
+
 // --- Screenshots of the states ------------------------------------------------------
 
 async function screenshots(folder) {
@@ -1951,7 +2290,7 @@ async function screenshots(folder) {
       for (const state of ['G', 'H', 'I']) {
         jobs.push(async () => {
           const t = await open(b, `<h1>Contact us</h1>${state === 'I' ? party.code : plain.code}`, {
-            head: `${head}<style>:root{--osf-accent:#b5452c;--osf-surface:light-dark(#fff,#2a2825);--osf-overlay-bg:light-dark(#fbfaf7eb,#1b1a18eb)}form [type=submit]{background:#b5452c;color:#fff;border:0;border-radius:8px}</style>`,
+            head: `${head}<style>:root{--osf-accent:#b5452c;}form [type=submit]{background:#b5452c;color:#fff;border:0;border-radius:8px}</style>`,
             context: { viewport, colorScheme, deviceScaleFactor: 2 }, turnstile: state === 'I' ? 'party' : true, fault: state === 'H' ? { submit: html(200) } : {},
           });
           await connected(t);
@@ -2015,7 +2354,6 @@ Object.assign(tests, {
     await button(t.page).click();
     await sent(t.page);
     equal('stored', stored(text).map((r) => JSON.parse(r.content).consent), ['yes']);
-    await press(t.page, 'OK');
     await press(t.page, 'Send another');
     equal('not ticked for the next message', await t.page.isChecked('[name=consent]'), false);
     await t.context.close();

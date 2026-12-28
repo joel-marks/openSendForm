@@ -7,6 +7,7 @@ namespace OpenSendForm\Tests\Cli;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Tests\Support\WithoutExtension;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -47,7 +48,7 @@ final class CliTurnstileTest extends TestCase
 
         $enable = $this->osf('form:turnstile', (string) $id, '--sitekey=0xSITE', '--secret=0xSECRET');
         self::assertSame(0, $enable['code'], $enable['stderr']);
-        self::assertStringContainsString("Turnstile enabled for form #{$id}.", $enable['stdout']);
+        self::assertStringContainsString("Turnstile is on for form #{$id}.", $enable['stdout']);
 
         $enabled = $this->repo()->findById($id);
         self::assertSame('0xSITE', $enabled['turnstile_sitekey']);
@@ -55,11 +56,27 @@ final class CliTurnstileTest extends TestCase
 
         $disable = $this->osf('form:turnstile', (string) $id, '--disable');
         self::assertSame(0, $disable['code'], $disable['stderr']);
-        self::assertStringContainsString("Turnstile disabled for form #{$id}.", $disable['stdout']);
+        self::assertStringContainsString("Turnstile is off for form #{$id}. Its keys are kept.", $disable['stdout']);
 
-        $disabled = $this->repo()->findById($id);
-        self::assertNull($disabled['turnstile_sitekey']);
-        self::assertNull($disabled['turnstile_secret']);
+        $disabled = (array) $this->repo()->findById($id);
+        self::assertFalse(TurnstileKeys::on($disabled));
+        self::assertSame(['0xSITE', '0xSECRET'], [$disabled['turnstile_sitekey'], $disabled['turnstile_secret']]);
+
+        $again = $this->osf('form:turnstile', (string) $id, '--enable');
+        self::assertSame(0, $again['code'], $again['stderr']);
+        self::assertTrue(TurnstileKeys::on((array) $this->repo()->findById($id)));
+    }
+
+    public function testEnableWithoutSavedKeysIsRefused(): void
+    {
+        $this->osf('form:create', '--name=Contact', '--recipient=owner@example.com', '--origin=https://example.com');
+        $id = $this->onlyFormId();
+
+        $result = $this->osf('form:turnstile', (string) $id, '--enable');
+
+        self::assertSame(1, $result['code']);
+        self::assertStringContainsString('does not have both Turnstile keys yet', $result['stderr']);
+        self::assertFalse(TurnstileKeys::on((array) $this->repo()->findById($id)));
     }
 
     public function testASecretThatCloudflareRefusesIsNotSaved(): void

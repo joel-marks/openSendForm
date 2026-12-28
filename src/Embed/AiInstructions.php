@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenSendForm\Embed;
 
+use OpenSendForm\Turnstile\TurnstileKeys;
 use RuntimeException;
 
 /**
@@ -28,8 +29,7 @@ final class AiInstructions
     public static function forForm(array $form, string $baseUrl): string
     {
         $settings = EmbedCode::settings($form);
-        $turnstile = (string) ($form['turnstile_sitekey'] ?? '') !== ''
-            && (string) ($form['turnstile_secret'] ?? '') !== '';
+        $turnstile = TurnstileKeys::on($form);
         $details = [
             'Form name' => self::line((string) $form['name']),
             'Form key (public)' => (string) $form['form_key'],

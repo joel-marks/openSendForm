@@ -938,42 +938,57 @@ form[data-submitting] button[type="submit"] {
     cursor: progress;
 }
 
-/* --- Status toggle switch (a plain CSRF POST submit, styled as a track +
-   thumb switch) — replaces the old Deactivate/Reactivate buttons. Works
-   without JS: it is a real <button type="submit"> inside a <form>. --------- */
+/* Design adapted from Uiverse.io by nikk7007 - https://uiverse.io/nikk7007/smooth-fox-6 - MIT License, Copyright (c) nikk7007 (Nikolas) */
 
-.osf-switch {
+/* --- Switch: a <button role="switch"> that posts at once, or a checkbox that is
+   saved with its form. Without CSS each stays an ordinary button or box. The type
+   selector outweighs the general size of a checkbox above. ----------------- */
+
+.osf-switch,
+input[type="checkbox"].osf-switch {
+    appearance: none;
+    -webkit-appearance: none;
     position: relative;
     display: inline-block;
-    width: 2.25rem;
-    height: 1.25rem;
-    padding: 0;
-    background: var(--osf-text-subtle);
-    border: 1px solid var(--osf-border);
-    border-radius: var(--osf-radius-lg);
-    cursor: pointer;
     flex: none;
+    width: 3rem;
+    height: 1.75rem;
+    margin: 0;
+    padding: 0;
+    vertical-align: middle;
+    background: var(--osf-text-subtle);
+    border: 0;
+    border-radius: var(--osf-radius);
+    cursor: pointer;
+    transition: background-color 0.2s ease;
 }
 
 .osf-switch::before {
     content: '';
     position: absolute;
-    top: 1px;
-    left: 1px;
-    width: 1rem;
-    height: 1rem;
-    background: var(--osf-text-on-accent);
-    border-radius: 50%;
-    transition: transform 0.15s ease;
+    top: 0.25rem;
+    left: 0.25rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    background: var(--osf-bg);
+    border-radius: calc(var(--osf-radius) - 0.125rem);
+    transition: transform 0.2s ease;
 }
 
-.osf-switch[aria-pressed="true"] {
+.osf-switch[aria-checked="true"],
+input[type="checkbox"].osf-switch:checked {
     background: var(--osf-success);
-    border-color: var(--osf-success);
 }
 
-.osf-switch[aria-pressed="true"]::before {
-    transform: translateX(1rem);
+.osf-switch[aria-checked="true"]::before,
+.osf-switch:checked::before {
+    transform: translateX(1.25rem);
+}
+
+.osf-switch:focus-visible,
+input[type="checkbox"].osf-switch:focus-visible {
+    outline: 0.125rem solid var(--osf-focus-ring);
+    outline-offset: 0.125rem;
 }
 
 .osf-switch:disabled {
@@ -981,40 +996,33 @@ form[data-submitting] button[type="submit"] {
     cursor: not-allowed;
 }
 
-/* Checkbox rendered as the switch (the mail "send emails" toggle): the same
-   track + thumb as the button switch above, driven by :checked instead of
-   aria-pressed. Degrades to a normal checkbox with no CSS.
-   width/height are repeated here (not just inherited from .osf-switch)
-   because the generic `input[type="checkbox"], input[type="radio"]` rule
-   above is MORE specific than the bare `.osf-switch` class (an attribute
-   selector outweighs a class) and would otherwise win the width cascade,
-   collapsing the switch to its native checkbox size — the bug that made
-   this instance render unstyled and collide with its label text while the
-   <button class="osf-switch"> instance (not an <input>, so that rule never
-   applies to it) rendered correctly. Repeating the two properties here, at
-   the highest-specificity selector for this element, is the single-source
-   fix: both markup patterns now resolve to the same rendered size. */
-input[type="checkbox"].osf-switch {
-    appearance: none;
-    -webkit-appearance: none;
-    width: 2.25rem;
-    height: 1.25rem;
+@media (prefers-reduced-motion: reduce) {
+    .osf-switch,
+    .osf-switch::before,
+    input[type="checkbox"].osf-switch { transition: none; }
+}
+
+/* A page title with the switch of the thing it names. */
+.osf-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--osf-space-2) var(--osf-space-4);
+    margin-bottom: var(--osf-space-4);
+}
+
+.osf-title-row h1 {
     margin: 0;
-    vertical-align: middle;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
-input[type="checkbox"].osf-switch:checked {
-    background: var(--osf-success);
-    border-color: var(--osf-success);
-}
-
-input[type="checkbox"].osf-switch:checked::before {
-    transform: translateX(1rem);
-}
-
-input[type="checkbox"].osf-switch:focus-visible {
-    outline: 2px solid var(--osf-focus-ring);
-    outline-offset: 2px;
+.osf-active-switch {
+    display: flex;
+    align-items: center;
+    gap: var(--osf-space-2);
+    margin: 0;
+    font-weight: 600;
 }
 
 /* Label that pairs the switch with its text on one row. Owns its vertical

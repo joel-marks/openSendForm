@@ -14,6 +14,7 @@ use OpenSendForm\Security\SubmitToken;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Submit\SubmitContext;
 use OpenSendForm\Submit\SubmitPipeline;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -164,10 +165,8 @@ final class Routes
         // Advertise the public sitekey when (and only when) this form has
         // Turnstile enabled, so the embed JS can render the widget. The
         // secret is never included in any response.
-        $sitekey = (string) ($form['turnstile_sitekey'] ?? '');
-        $secret = (string) ($form['turnstile_secret'] ?? '');
-        if ($sitekey !== '' && $secret !== '') {
-            $extra['turnstile'] = ['sitekey' => $sitekey];
+        if (TurnstileKeys::on($form)) {
+            $extra['turnstile'] = ['sitekey' => (string) $form['turnstile_sitekey']];
         }
 
         // Sent here so that switching it never changes the embed code.

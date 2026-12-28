@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use PHPUnit\Framework\TestCase;
 
 final class FormRepositoryTest extends TestCase
@@ -154,6 +155,27 @@ final class FormRepositoryTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $repo->setTurnstile($form['id'], null, '0xSECRET');
+    }
+
+    /** @dataProvider halfPairs */
+    public function testTurnstileCannotBeOnWithoutBothKeysButMayBeOffWithThem(?string $sitekey, ?string $secret): void
+    {
+        $repo = $this->repo();
+        $id = $repo->createForm('Contact', 'owner@example.com', ['https://example.com'])['id'];
+        $repo->setTurnstile($id, $sitekey, $secret, false);
+        $form = $repo->findById($id);
+        self::assertSame([0, $sitekey, $secret], [$form['turnstile_enabled'], $form['turnstile_sitekey'], $form['turnstile_secret']]);
+        self::assertFalse(TurnstileKeys::on($form));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Turnstile needs both a site key and a secret key.');
+        $repo->setTurnstile($id, $sitekey, $secret, true);
+    }
+
+    /** @return array<string, array{?string, ?string}> */
+    public static function halfPairs(): array
+    {
+        return ['no keys' => [null, null], 'site key' => ['site', null], 'secret' => [null, 'secret']];
     }
 
     public function testSetTurnstileReturnsFalseForMissingForm(): void

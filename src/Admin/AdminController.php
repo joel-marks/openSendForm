@@ -301,7 +301,8 @@ final class AdminController
         if ($schemaCurrent) {
             $faults = $c->get(\OpenSendForm\Turnstile\TurnstileFaults::class);
             foreach ($forms->listForms() as $form) {
-                $fault = (int) $form['is_active'] === 1 ? $faults->current((int) $form['id'])?->fault() : null;
+                $fault = (int) $form['is_active'] === 1 && \OpenSendForm\Turnstile\TurnstileKeys::on($form)
+                    ? $faults->current((int) $form['id'])?->fault() : null;
                 if ($fault !== null) {
                     $turnstileFaults[] = ['id' => (int) $form['id'], 'name' => (string) $form['name'], 'fault' => $fault];
                 }

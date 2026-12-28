@@ -266,6 +266,21 @@
         show(false);
     }
 
+    // --- Fields that matter only while a box is ticked ----------------
+    function initShownWith() {
+        var parts = document.querySelectorAll('[data-shown-with]');
+        Array.prototype.forEach.call(parts, function (part) {
+            var box = document.getElementById(part.getAttribute('data-shown-with'));
+            function update() {
+                part.hidden = !box.checked;
+            }
+            box.addEventListener('change', update);
+            // Going back to a page may tick the box again without an event.
+            window.addEventListener('pageshow', update);
+            update();
+        });
+    }
+
     // --- Sending without JavaScript is off while Turnstile is on ------
     function initNojsField() {
         var field = document.querySelector('[data-nojs-field]');
@@ -274,12 +289,10 @@
         }
         var box = document.getElementById('allow_nojs');
         var kept = document.getElementById('allow_nojs_kept');
-        var sitekey = document.getElementById('turnstile_sitekey');
-        var secret = document.getElementById('turnstile_secret');
+        var turnstile = document.getElementById('turnstile_on');
 
         function update() {
-            var off = sitekey.value.trim() !== '' &&
-                (secret.value.trim() !== '' || secret.hasAttribute('data-saved'));
+            var off = turnstile.checked;
             box.disabled = off;
             // A greyed out box is not sent, so this sends its value instead.
             kept.disabled = !(off && box.checked);
@@ -338,10 +351,7 @@
 
         function update() {
             var nojs = document.getElementById('allow_nojs').checked;
-            var sitekey = fields.turnstile_sitekey.value.trim() !== '';
-            var secret = fields.turnstile_secret.value.trim() !== '';
-            // Half a pair cannot be saved, so it changes nothing yet.
-            var turnstile = sitekey === (secret || (sitekey && saved.turnstile)) ? sitekey : saved.turnstile;
+            var turnstile = document.getElementById('turnstile_on').checked;
             var changes = (nojs && !turnstile) !== (saved.nojs && !saved.turnstile);
 
             warn('nojs', changes && nojs !== saved.nojs);
@@ -759,6 +769,7 @@
         initCopyByHand();
         initCodeBox();
         initNojsField();
+        initShownWith();
         initEmbedSettings();
         initConfirmPassword();
         initSubmitOnce();

@@ -19,6 +19,7 @@ use function OpenSendForm\Admin\icon;
  * @var string      $keepDays
  * @var bool        $isActive
  * @var bool        $allowNojs
+ * @var bool        $turnstileOn
  * @var string      $turnstileSitekey
  * @var bool        $turnstileSecretSet
  * @var string      $typedSecret A new secret, as typed, after a refusal.
@@ -42,12 +43,24 @@ $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 $snippet = $snippet ?? '';
 $marks = !$isNew && $snippet !== '';
 $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
-// Turnstile needs JavaScript, so it switches sending without JavaScript off.
-$turnstileOn = $turnstileSitekey !== '' && $turnstileSecretSet;
 $guide = static fn (string $url, string $text): string
     => '<a href="' . $url . '" target="_blank" rel="noopener">' . $text . '</a>';
 ?>
-<h1><?= $isNew ? 'New form' : 'Edit form' ?></h1>
+<?php if ($isNew): ?>
+<h1>New form</h1>
+<?php else: ?>
+<div class="osf-title-row">
+    <h1>Edit form</h1>
+    <?php // Turning it off asks first, on a page of its own. ?>
+    <form class="osf-active-switch" method="<?= $isActive ? 'get' : 'post' ?>" action="<?= h($action) ?>/<?= $isActive ? 'disable' : 'enable' ?>">
+        <?php if (!$isActive): ?><input type="hidden" name="_csrf" value="<?= h($csrf) ?>"><?php endif; ?>
+
+        <input type="hidden" name="from" value="edit">
+        <button type="submit" class="osf-switch" role="switch" aria-checked="<?= $isActive ? 'true' : 'false' ?>" aria-label="Active"></button>
+        <span><?= $isActive ? 'Active' : 'Paused' ?></span>
+    </form>
+</div>
+<?php endif; ?>
 
 <?php if (($error ?? '') !== ''): ?>
     <p class="osf-flash osf-flash--error" role="alert"><strong><?= h($error) ?></strong></p>
@@ -105,14 +118,6 @@ $guide = static fn (string $url, string $text): string
                       placeholder="https://example.com&#10;https://www.example.com" required><?= h($origins) ?></textarea>
             <small>The form only works on these websites. One per line, starting with https://</small>
         </div>
-
-        <div class="osf-field">
-            <label for="is_active">
-                <input type="checkbox" id="is_active" name="is_active" value="1" <?= $isActive ? 'checked' : '' ?>>
-                Active
-            </label>
-            <small>A form that is not active accepts no messages.</small>
-        </div>
     </section>
 
     <section aria-labelledby="group-delivery">
@@ -160,30 +165,33 @@ $guide = static fn (string $url, string $text): string
             <small data-nojs-off<?= $turnstileOn ? '' : ' hidden' ?>>Not available with Turnstile, which needs JavaScript.</small>
         </div>
 
-        <fieldset>
-            <legend><strong>Cloudflare Turnstile</strong> (optional)
-                <?php if ($marks): ?><span class="osf-badge osf-badge--info osf-badge--wrap" data-embed-mark="turnstile">on or off changes embed code</span><?php endif; ?></legend>
+        <div class="osf-field">
+            <?php // Sent when the box is not ticked, which sends nothing itself. ?>
+            <input type="hidden" name="turnstile_on" value="0">
+            <label class="osf-switch-field" for="turnstile_on">
+                <input type="checkbox" class="osf-switch" role="switch" id="turnstile_on" name="turnstile_on" value="1" <?= $turnstileOn ? 'checked' : '' ?>>
+                <span>Cloudflare Turnstile <?= $marks ? $mark : '' ?></span>
+            </label>
             <p class="osf-embed-warning" data-embed-warning="turnstile" role="status"></p>
-            <p><small>A spam check that needs both keys. <?= $guide('https://opensendform.com/guides/turnstile/', 'How to set it up') ?></small></p>
+            <small>A spam check by Cloudflare. <?= $guide('https://opensendform.com/guides/turnstile/', 'How to set it up') ?></small>
+        </div>
 
+        <?php // admin.js shows these only while the box is ticked. ?>
+        <div data-shown-with="turnstile_on">
             <div class="osf-field">
                 <label for="turnstile_sitekey">Site key</label>
                 <input type="text" id="turnstile_sitekey" name="turnstile_sitekey"
                        value="<?= h($turnstileSitekey) ?>" autocomplete="off">
-                <small>Clear it to turn Turnstile off.</small>
             </div>
 
             <div class="osf-field">
                 <label for="turnstile_secret">Secret key</label>
                 <input type="password" id="turnstile_secret" name="turnstile_secret"
-                       autocomplete="off" value="<?= h($typedSecret ?? '') ?>"<?= $turnstileSecretSet ? ' data-saved' : '' ?>
-
+                       autocomplete="off" value="<?= h($typedSecret ?? '') ?>"
                        placeholder="<?= $turnstileSecretSet ? '•••••••• (leave blank to keep)' : 'not set' ?>">
-                <small><?= $turnstileSecretSet
-                    ? 'A secret key is saved and is never shown.'
-                    : 'It is never shown again after you save it.' ?></small>
+                <small>It is never shown after you save it. Turning Turnstile off keeps both keys. To delete them, clear the site key before you turn it off.</small>
             </div>
-        </fieldset>
+        </div>
     </section>
 
     <section aria-labelledby="group-privacy">

@@ -94,8 +94,8 @@ final class FormRepository
     }
 
     /**
-     * Update a form's editable fields (everything but its key and Turnstile
-     * pair, which has its own both-or-neither setter). Reuses the same
+     * Update a form's editable fields. Its key never changes; whether it is active,
+     * Turnstile and the privacy texts have their own setters. Reuses the same
      * normalisation/validation as createForm so controllers never duplicate it.
      * A changed period also moves the expiry of messages that still wait.
      *
@@ -111,7 +111,6 @@ final class FormRepository
         string $recipientEmail,
         array $allowedOrigins,
         int $keepDays,
-        bool $isActive,
         bool $allowNojs,
         bool $confetti
     ): bool {
@@ -127,7 +126,6 @@ final class FormRepository
                     recipient_email = :recipient_email,
                     allowed_origins = :allowed_origins,
                     retention_days = :retention_days,
-                    is_active = :is_active,
                     allow_nojs = :allow_nojs,
                     confetti = :confetti,
                     updated_at = :now
@@ -137,7 +135,6 @@ final class FormRepository
                 'recipient_email' => $recipientEmail,
                 'allowed_origins' => json_encode($origins, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
                 'retention_days'  => $keepDays,
-                'is_active'       => $isActive ? 1 : 0,
                 'allow_nojs'      => $allowNojs ? 1 : 0,
                 'confetti'        => $confetti ? 1 : 0,
                 'now'             => self::now(),
@@ -284,45 +281,42 @@ final class FormRepository
     }
 
     /**
-     * Enable or disable per-form Cloudflare Turnstile.
+     * Save the Turnstile keys and the switch. Whether Turnstile is on is then
+     * decided by Turnstile\TurnstileKeys::on().
      *
-     * Both-or-neither: pass a sitekey AND a secret to enable, or null for
-     * both (equivalently `--disable`) to clear them. Empty strings are
-     * treated as null. Supplying exactly one is rejected — a half-configured
-     * form would either never verify or expose a widget with no backing
-     * secret.
+     * It cannot be on without both keys: such a form would either never verify or
+     * show a widget with no secret behind it. Switched off, the keys may stay, one
+     * of them or both. Empty strings are treated as null.
+     *
+     * @param bool|null $on Null means on when there is a key.
      *
      * @return bool True if a row was updated.
      *
-     * @throws InvalidArgumentException if exactly one of sitekey/secret is set.
+     * @throws InvalidArgumentException if it is on without both keys.
      */
-    public function setTurnstile(int $id, ?string $sitekey, ?string $secret): bool
+    public function setTurnstile(int $id, ?string $sitekey, ?string $secret, ?bool $on = null): bool
     {
-        $sitekey = $sitekey === null ? null : trim($sitekey);
-        $secret = $secret === null ? null : trim($secret);
+        $sitekey = trim((string) $sitekey);
+        $secret = trim((string) $secret);
+        $on ??= $sitekey !== '' || $secret !== '';
 
-        if ($sitekey === '') {
-            $sitekey = null;
-        }
-        if ($secret === '') {
-            $secret = null;
-        }
-
-        if (($sitekey === null) !== ($secret === null)) {
+        if ($on && ($sitekey === '' || $secret === '')) {
             throw new InvalidArgumentException(
-                'Turnstile requires both a sitekey and a secret, or neither.'
+                'Turnstile needs both a site key and a secret key. Enter both, or turn it off.'
             );
         }
 
         $statement = $this->db->execute(
             'UPDATE forms
-                SET turnstile_sitekey = :sitekey,
+                SET turnstile_enabled = :on,
+                    turnstile_sitekey = :sitekey,
                     turnstile_secret = :secret,
                     updated_at = :now
               WHERE id = :id',
             [
-                'sitekey' => $sitekey,
-                'secret'  => $secret,
+                'on'      => $on ? 1 : 0,
+                'sitekey' => $sitekey === '' ? null : $sitekey,
+                'secret'  => $secret === '' ? null : $secret,
                 'now'     => self::now(),
                 'id'      => $id,
             ]
@@ -552,6 +546,8 @@ final class FormRepository
                 ? (string) $row['turnstile_sitekey'] : null,
             'turnstile_secret'  => isset($row['turnstile_secret']) && $row['turnstile_secret'] !== null
                 ? (string) $row['turnstile_secret'] : null,
+            // Null, or absent before migration 018: having both keys decides.
+            'turnstile_enabled' => (int) ($row['turnstile_enabled'] ?? 1),
             'created_at'      => (string) $row['created_at'],
             'updated_at'      => (string) $row['updated_at'],
         ];

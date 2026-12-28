@@ -303,7 +303,7 @@ final class AccountAdminsHttpTest extends TestCase
         // are active, so an "on" switch is shown for each).
         self::assertStringContainsString('osf-badge--muted', $body);
         self::assertSame(2, substr_count($body, 'class="osf-switch"'));
-        self::assertSame(2, substr_count($body, 'aria-pressed="true"'));
+        self::assertSame(2, substr_count($body, 'aria-checked="true"'));
         // Last login shows "never" for the second (never signed in) admin.
         self::assertStringContainsString('never', $body);
     }
@@ -388,7 +388,7 @@ final class AccountAdminsHttpTest extends TestCase
         self::assertStringNotContainsString('/admin/admins/' . $admin['id'] . '/deactivate', $body);
         self::assertStringContainsString('last active admin', $body);
         self::assertMatchesRegularExpression(
-            '/<button type="button" class="osf-switch" role="switch" aria-pressed="true" disabled\s+title="The last active admin cannot be deactivated\."/',
+            '/<button type="button" class="osf-switch" role="switch" aria-checked="true" disabled\s+title="The last active admin cannot be deactivated\."/',
             $body
         );
 

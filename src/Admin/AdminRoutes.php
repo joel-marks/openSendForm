@@ -168,6 +168,8 @@ final class AdminRoutes
                 ->add($auth);
             $group->post('/forms/{id}/enable', self::handlerWithArgs($container, [FormsController::class, 'enable']))
                 ->add($auth);
+            $group->get('/forms/{id}/disable', self::handlerWithArgs($container, [FormsController::class, 'disableConfirm']))
+                ->add($auth);
             $group->post('/forms/{id}/disable', self::handlerWithArgs($container, [FormsController::class, 'disable']))
                 ->add($auth);
             $group->post('/forms/{id}/embed/copied', self::handlerWithArgs($container, [FormsController::class, 'embedCopied']))

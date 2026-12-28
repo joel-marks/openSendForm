@@ -81,7 +81,7 @@ final class EmbedNoticesTest extends TestCase
         self::assertMatchesRegularExpression('#Website owner \(optional\) <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Privacy policy address \(optional\) <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Ask for consent with a tick box <span[^>]*>changes embed code</span>#', $page);
-        self::assertStringContainsString('data-embed-mark="turnstile">on or off changes embed code</span>', $page);
+        self::assertMatchesRegularExpression('#Cloudflare Turnstile <span[^>]*>changes embed code</span>#', $page);
 
         $this->save(['allow_nojs' => '1']);
         AdminUiFieldWrapperAssertions::assertNoOrphanControls($this->edit(), 'form edit');

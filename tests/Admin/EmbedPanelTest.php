@@ -119,10 +119,10 @@ final class EmbedPanelTest extends TestCase
             preg_match_all('#<h2[^>]*>([^<]+)</h2>|<(?:input|textarea)[^>]* id="(\w+)"#', $m[0] ?? '', $found, PREG_SET_ORDER);
             $names = array_map(static fn (array $hit): string => $hit[2] ?? $hit[1], $found);
             self::assertSame([
-                'The form', 'name', 'origins', 'is_active',
+                'The form', 'name', 'origins',
                 'Delivery', 'recipient', ...($page === 'new' ? [] : ['current_password']),
                 'retention_days_1', 'retention_days_2', 'retention_days_3', 'retention_days_4', 'retention_days_5',
-                'Spam protection', 'allow_nojs_kept', 'allow_nojs', 'turnstile_sitekey', 'turnstile_secret',
+                'Spam protection', 'allow_nojs_kept', 'allow_nojs', 'turnstile_on', 'turnstile_sitekey', 'turnstile_secret',
                 'Privacy', 'website_owner', 'privacy_url', 'consent', 'consent_label',
                 'Extras', 'confetti',
             ], $names);

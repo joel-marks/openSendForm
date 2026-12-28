@@ -365,7 +365,7 @@ final class AdminUiTest extends TestCase
         $body = (string) $this->get("/admin/forms/{$id}/edit")->getBody();
         self::assertStringNotContainsString('the-super-secret-value', $body);
         self::assertStringContainsString('the-site-key', $body);       // sitekey is public
-        self::assertStringContainsString('A secret key is saved and is never shown.', $body);
+        self::assertStringContainsString('(leave blank to keep)', $body);
     }
 
     public function testBlankSecretOnEditKeepsExistingSecret(): void
@@ -416,31 +416,79 @@ final class AdminUiTest extends TestCase
 
     // --- Enable / disable -------------------------------------------------
 
-    public function testEnableDisableForm(): void
+    /** @dataProvider switchPlaces */
+    public function testPausingAsksFirstAndActivatingDoesNot(string $page, string $from): void
     {
-        $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $id = (int) $form['id'];
+        $id = (int) $this->forms->createForm('Contact & co', 'owner@example.com', ['https://example.com'])['id'];
         $this->login();
+        $page = str_replace('ID', (string) $id, $page);
 
-        $csrf = $this->csrfFrom($this->get('/admin/forms'));
-        $disable = $this->post("/admin/forms/{$id}/disable", ['_csrf' => $csrf]);
-        self::assertSame(302, $disable->getStatusCode());
+        $body = (string) $this->get($page)->getBody();
+        self::assertStringContainsString("/admin/forms/{$id}/disable\"", $body);
+        self::assertStringNotContainsString("action=\"/admin/forms/{$id}/enable\"", $body);
+
+        // Asking changes nothing.
+        $confirm = $this->get("/admin/forms/{$id}/disable" . ($from === '' ? '' : "?from={$from}"));
+        self::assertSame(200, $confirm->getStatusCode());
+        self::assertSame(1, $this->forms->findById($id)['is_active']);
+        $body = (string) $confirm->getBody();
+        self::assertStringContainsString('This stops the form on your website.', $body);
+        self::assertStringContainsString('Contact &amp; co', $body);
+        self::assertStringContainsString('<a href="' . $page . '" role="button" class="secondary">Cancel</a>', $body);
+
+        $done = $this->post("/admin/forms/{$id}/disable", ['_csrf' => $this->csrfFrom($confirm), 'from' => $from]);
+        self::assertSame([302, $page], [$done->getStatusCode(), $done->getHeaderLine('Location')]);
         self::assertSame(0, $this->forms->findById($id)['is_active']);
+        $response = $this->get($page);
+        $body = (string) $response->getBody();
+        self::assertMatchesRegularExpression('/>\s*paused\s*</i', $body);
+        self::assertStringContainsString("method=\"post\" action=\"/admin/forms/{$id}/enable\"", $body);
 
-        $csrf = $this->csrfFrom($this->get('/admin/forms'));
-        $enable = $this->post("/admin/forms/{$id}/enable", ['_csrf' => $csrf]);
-        self::assertSame(302, $enable->getStatusCode());
+        $done = $this->post("/admin/forms/{$id}/enable", ['_csrf' => $this->csrfFrom($response), 'from' => $from]);
+        self::assertSame([302, $page], [$done->getStatusCode(), $done->getHeaderLine('Location')]);
         self::assertSame(1, $this->forms->findById($id)['is_active']);
     }
 
-    public function testDisableRejectsBadCsrf(): void
+    /** @return array<string, array{string, string}> */
+    public static function switchPlaces(): array
     {
-        $form = $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com']);
-        $id = (int) $form['id'];
+        return ['the list' => ['/admin/forms', ''], "the form's page" => ['/admin/forms/ID/edit', 'edit']];
+    }
+
+    public function testTheSwitchNeedsAValidTokenAndNeverLeavesTheAdminPanel(): void
+    {
+        $id = (int) $this->forms->createForm('Contact', 'owner@example.com', ['https://example.com'])['id'];
         $this->login();
 
-        $this->post("/admin/forms/{$id}/disable", ['_csrf' => 'forged']);
+        $this->post("/admin/forms/{$id}/disable", ['_csrf' => 'forged', 'from' => 'edit']);
         self::assertSame(1, $this->forms->findById($id)['is_active'], 'form must stay active');
+        $this->forms->setActive($id, false);
+        $this->post("/admin/forms/{$id}/enable", ['_csrf' => 'forged']);
+        self::assertSame(0, $this->forms->findById($id)['is_active']);
+
+        $page = $this->get("/admin/forms/{$id}/disable?from=" . urlencode('//evil.example'));
+        self::assertStringNotContainsString('evil', (string) $page->getBody());
+        $done = $this->post("/admin/forms/{$id}/enable", ['_csrf' => $this->csrfFrom($page), 'from' => '//evil.example']);
+        self::assertSame('/admin/forms', $done->getHeaderLine('Location'));
+        self::assertSame('/admin/forms', $this->get('/admin/forms/999/disable')->getHeaderLine('Location'));
+    }
+
+    /** Saving the settings leaves it as it is, and a new form is active. */
+    public function testActiveIsNotAmongTheSettings(): void
+    {
+        $this->login();
+        $new = $this->get('/admin/forms/new');
+        self::assertStringNotContainsString('is_active', (string) $new->getBody());
+        self::assertStringNotContainsString('Paused', (string) $new->getBody());
+        $fields = ['name' => 'Contact', 'recipient' => 'a@example.com', 'origins' => 'https://example.com', 'retention_days' => '3'];
+        $this->post('/admin/forms', ['_csrf' => $this->csrfFrom($new)] + $fields);
+        $id = (int) $this->forms->listForms()[0]['id'];
+        self::assertSame(1, $this->forms->findById($id)['is_active']);
+
+        $this->forms->setActive($id, false);
+        $edit = $this->get("/admin/forms/{$id}/edit");
+        $this->post("/admin/forms/{$id}", ['_csrf' => $this->csrfFrom($edit), 'is_active' => '1'] + $fields);
+        self::assertSame(0, $this->forms->findById($id)['is_active']);
     }
 
     // --- Submissions: pagination + filters -------------------------------

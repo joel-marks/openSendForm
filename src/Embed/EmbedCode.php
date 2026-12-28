@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenSendForm\Embed;
 
 use OpenSendForm\Form\PrivacySettings;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use RuntimeException;
 
 /**
@@ -43,8 +44,7 @@ final class EmbedCode
      */
     public static function settings(array $form): array
     {
-        $turnstile = (string) ($form['turnstile_sitekey'] ?? '') !== ''
-            && (string) ($form['turnstile_secret'] ?? '') !== '';
+        $turnstile = TurnstileKeys::on($form);
 
         $privacy = PrivacySettings::ofForm($form);
 

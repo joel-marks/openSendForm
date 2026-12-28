@@ -9,6 +9,7 @@ use OpenSendForm\Submit\Stage;
 use OpenSendForm\Submit\SubmitContext;
 use OpenSendForm\Submit\SubmitOutcome;
 use OpenSendForm\Turnstile\TurnstileFaults;
+use OpenSendForm\Turnstile\TurnstileKeys;
 use OpenSendForm\Turnstile\TurnstileResult;
 use OpenSendForm\Turnstile\TurnstileVerifierInterface;
 use Throwable;
@@ -17,9 +18,8 @@ use Throwable;
  * Stage (g'): optional Cloudflare Turnstile check, between the submit-token
  * stage and email validation.
  *
- * Turnstile is enabled per form: only when the looked-up form carries BOTH a
- * sitekey and a secret. When it does not, this stage returns instantly
- * (no verify call is made). When it does:
+ * Turnstile is on per form (TurnstileKeys::on()). When it is off, this stage
+ * returns instantly (no verify call is made). When it is on:
  *  - a missing client token (reserved field _osf_cf) is an honest
  *    400 turnstile_required;
  *  - a token Cloudflare positively rejects is an honest 400 turnstile_failed
@@ -51,12 +51,8 @@ final class TurnstileStage implements Stage
             return null;
         }
 
-        $sitekey = (string) ($form['turnstile_sitekey'] ?? '');
-        $secret = (string) ($form['turnstile_secret'] ?? '');
-
-        // Disabled unless the form has BOTH a sitekey and a secret. Skip
-        // instantly — no network call.
-        if ($sitekey === '' || $secret === '') {
+        // Off: skip instantly, with no network call.
+        if (!TurnstileKeys::on($form)) {
             return null;
         }
 
@@ -65,7 +61,7 @@ final class TurnstileStage implements Stage
             return SubmitOutcome::error(400, 'turnstile_required', 'The Turnstile challenge response is missing.');
         }
 
-        $result = $this->verifier->verify($secret, $token, $context->remoteIp);
+        $result = $this->verifier->verify((string) $form['turnstile_secret'], $token, $context->remoteIp);
 
         try {
             $this->faults?->record((int) ($form['id'] ?? 0), $result);

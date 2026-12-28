@@ -286,7 +286,7 @@ requests wait for each other. `SimultaneousRequestsTest` sends 50 at once to a r
 ## Packaging
 `bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.12.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
-1.5 MB** (verified; now about 1,029,400 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
+1.5 MB** (verified; now about 1,030,800 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
 installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app never loads.
 
 ## Known gaps / not built (by design)
@@ -297,7 +297,7 @@ installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- **The zip is about 19 KB under 1 MB.** Above that, installations older than 0.5.1 cannot upgrade on hosts with a 2 MB limit.
+- **The zip is about 17 KB under 1 MB.** Above that, installations older than 0.5.1 cannot upgrade on hosts with a 2 MB limit.
 - QUESTIONS.md, form page: decisions to confirm.
 - QUESTIONS.md, privacy notice and Turnstile box: decisions to confirm. The sentences listed there as no longer true are corrected.
 - `osf.js` is at its limit: the next change needs room first.

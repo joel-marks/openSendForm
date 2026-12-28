@@ -86,18 +86,23 @@ final class EmbedPanelTest extends TestCase
         $this->login();
 
         $panel = $this->panel((string) $this->get(self::HOST . '/admin/forms/' . $form['id'] . '/edit')->getBody());
-        self::assertMatchesRegularExpression('#<pre id="embed-code" tabindex="0"[^>]*><code data-copied-form="embed-copied">&lt;form#', $panel);
+        self::assertSame(1, preg_match('#<pre id="embed-code" tabindex="0"[^>]*><code data-copied-form="embed-copied">(.*?)</code></pre>#s', $panel, $code));
+        self::assertStringStartsWith('<span class="osf-syntax-tag">&lt;form</span> <span class="osf-syntax-attribute">data-osf-key</span>', $code[1]);
+        // Shown in colours, and still the same as the copy button gives.
+        self::assertSame(1, preg_match('/ data-copy="([^"]*)" data-copied-form="embed-copied"/', $panel, $copy));
+        self::assertSame(html_entity_decode($copy[1], ENT_QUOTES), html_entity_decode(strip_tags($code[1]), ENT_QUOTES));
         self::assertStringContainsString('href="https://opensendform.com/guides/embed/"', $panel);
         self::assertStringContainsString('href="https://opensendform.com/guides/build-with-ai/"', $panel);
         // Buttons that need JavaScript are hidden until admin.js shows them.
-        self::assertSame(3, preg_match_all('/<button [^>]* hidden>/', $panel));
-        self::assertSame(3, substr_count($panel, '<button '));
+        self::assertSame(4, preg_match_all('/<button [^>]* hidden>/', $panel));
+        self::assertSame(4, substr_count($panel, '<button '));
 
         $text = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) preg_replace('#<pre.*?</pre>#s', '[code]', $panel))));
         self::assertSame(
-            'Add this form to your website Copy the code. Paste it into your page where the form should appear.'
-            . ' Publish the page. You can change the fields and labels. Leave the rest as it is. Full guide [code]'
-            . ' Copy the embed code Show less Using an AI tool to build your site? Copy AI instructions How it works',
+            'Add this form to your website Paste this code where the form should appear. You can change the fields'
+            . ' and labels. Full guide [code]'
+            . ' Copy the embed code Show less Using an AI tool to build your site? Copy AI instructions How it works'
+            . ' Form key: ' . $form['form_key'] . ' Copy the form key',
             $text
         );
     }

@@ -1,4 +1,5 @@
 <?php
+use OpenSendForm\Embed\CodeColours;
 use OpenSendForm\Form\FormRepository;
 use OpenSendForm\Form\PrivacySettings;
 use function OpenSendForm\Admin\h;
@@ -80,17 +81,6 @@ $guide = static fn (string $url, string $text): string
         <span><strong>Turnstile is not protecting this form.</strong>
         <?= h($turnstileFault) ?> Submissions still reach you in the meantime.</span>
     </div>
-<?php endif; ?>
-
-<?php if (!$isNew && $formKey !== null): ?>
-    <p>
-        <strong>Form key</strong><br>
-        <span class="osf-copy">
-            <code><?= h($formKey) ?></code>
-            <button type="button" class="secondary outline" data-copy="<?= h($formKey) ?>"><?= icon('copy') ?> Copy</button>
-        </span><br>
-        <small>The public name of this form in your website's code.</small>
-    </p>
 <?php endif; ?>
 
 <?php if ($marks): ?>
@@ -262,24 +252,31 @@ $guide = static fn (string $url, string $text): string
 </form>
 
 <?php if ($snippet !== ''): ?>
-    <hr>
+    <hr class="osf-divider">
     <?php // Without JavaScript the buttons stay hidden and all of the code is shown. ?>
     <section id="embed" aria-labelledby="embed-heading">
         <h2 id="embed-heading">Add this form to your website</h2>
-        <ol>
-            <li>Copy the code.</li>
-            <li>Paste it into your page where the form should appear.</li>
-            <li>Publish the page.</li>
-        </ol>
-        <p>You can change the fields and labels. Leave the rest as it is. <?= $guide('https://opensendform.com/guides/embed/', 'Full guide') ?></p>
+        <p>Paste this code where the form should appear. You can change the fields and labels. <?= $guide('https://opensendform.com/guides/embed/', 'Full guide') ?></p>
         <div class="osf-code" data-code-box>
-            <pre id="embed-code" tabindex="0" role="region" aria-label="Embed code"><code data-copied-form="embed-copied"><?= h($snippet) ?></code></pre>
+            <pre id="embed-code" tabindex="0" role="region" aria-label="Embed code"><code data-copied-form="embed-copied"><?= CodeColours::html($snippet) ?></code></pre>
             <button type="button" class="secondary osf-btn-sm osf-code-copy" data-copy="<?= h($snippet) ?>" data-copied-form="embed-copied" hidden><?= icon('copy') ?> Copy<span class="osf-visually-hidden"> the embed code</span></button>
         </div>
         <p><button type="button" class="secondary outline osf-btn-sm" data-code-toggle aria-expanded="true" aria-controls="embed-code" hidden>Show less</button></p>
         <p class="osf-ai-line">Using an AI tool to build your site?
             <button type="button" class="secondary outline osf-btn-sm" data-copy="<?= h($aiInstructions) ?>" data-copied-form="embed-copied" hidden><?= icon('copy') ?> Copy AI instructions</button>
             <?= $guide('https://opensendform.com/guides/build-with-ai/', 'How it works') ?></p>
+        <p class="osf-key-line">Form key:
+            <span class="osf-copy"><code><?= h((string) $formKey) ?></code>
+            <button type="button" class="secondary outline" data-copy="<?= h((string) $formKey) ?>" hidden><?= icon('copy') ?> Copy<span class="osf-visually-hidden"> the form key</span></button></span></p>
+        <?php if ($embedStatus->copiedUrl !== ''): ?>
+            <div class="osf-flash osf-flash--info" role="note">
+                <?= icon('info') ?>
+                <span>You opened this page at <strong><?= h($installUrl) ?></strong>. The embed code that you last copied
+                    uses <strong><?= h($embedStatus->copiedUrl) ?></strong>. Your website keeps using that address, so you do
+                    not have to change anything. The code above uses <?= h($installUrl) ?>: copy it only if your website
+                    should use this address.</span>
+            </div>
+        <?php endif; ?>
         <?php // Sent by admin.js after a copy. ?>
         <form id="embed-copied" method="post" action="/admin/forms/<?= (int) $formId ?>/embed/copied" hidden>
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">

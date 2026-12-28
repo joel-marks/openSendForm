@@ -293,7 +293,7 @@ final class AdminUiTest extends TestCase
         $id = (int) $form['id'];
         $this->login();
 
-        $edit = $this->get("/admin/forms/{$id}/edit");
+        $edit = $this->get("https://forms.example.test/admin/forms/{$id}/edit");
         self::assertSame(200, $edit->getStatusCode());
         self::assertStringContainsString((string) $form['form_key'], (string) $edit->getBody());
 

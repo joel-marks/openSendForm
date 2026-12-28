@@ -222,9 +222,15 @@
                 return;
             }
             var all = document.createRange();
-            var text = code.firstChild;
-            all.setStart(text, 0);
-            all.setEnd(text, text.data.replace(/\s+$/, '').length);
+            // The colours put the code in many pieces. Blank space at the end does not count.
+            var pieces = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+            var first = pieces.nextNode();
+            var last = first;
+            while (pieces.nextNode()) {
+                last = pieces.currentNode.data.trim() !== '' ? pieces.currentNode : last;
+            }
+            all.setStart(first, 0);
+            all.setEnd(last, last.data.replace(/\s+$/, '').length);
             var selection = window.getSelection();
             for (var i = 0; i < selection.rangeCount; i++) {
                 var range = selection.getRangeAt(i);

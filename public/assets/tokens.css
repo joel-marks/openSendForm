@@ -68,6 +68,15 @@
     /* Dropdown/menu elevation (the account menu panel). */
     --osf-shadow-dropdown: 0 8px 24px rgba(1, 4, 9, 0.4);
 
+    /* Code: the "prettylights" syntax colours of @primer/primitives 11.10.1 (MIT),
+       from dist/css/functional/themes/dark.css. Tag is its entityTag and
+       attribute its constant. */
+    --osf-syntax-tag:       #7ee787;
+    --osf-syntax-attribute: #79c0ff;
+    --osf-syntax-string:    #a5d6ff;
+    --osf-syntax-comment:   #9198a1;
+    --osf-syntax-keyword:   #ff7b72;
+
     /* --- Spacing scale (4 / 8 / 12 / 16 / 24 / 32) --------------------- */
     --osf-space-1: 4px;
     --osf-space-2: 8px;
@@ -145,6 +154,13 @@
 
     /* Dropdown/menu elevation (the account menu panel). */
     --osf-shadow-dropdown: 0 8px 24px rgba(31, 35, 40, 0.15);
+
+    /* Code: as above, from dist/css/functional/themes/light.css. */
+    --osf-syntax-tag:       #0550ae;
+    --osf-syntax-attribute: #0550ae;
+    --osf-syntax-string:    #0a3069;
+    --osf-syntax-comment:   #59636e;
+    --osf-syntax-keyword:   #cf222e;
 }
 
 /* Primer's "large" breakpoint. */

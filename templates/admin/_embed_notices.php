@@ -75,13 +75,3 @@ ob_start();
         </form>
     </div>
 <?php endif; ?>
-
-<?php if ($embedStatus->copiedUrl !== ''): ?>
-    <div class="osf-flash osf-flash--info" data-embed-notice role="note">
-        <?= icon('info') ?>
-        <span>You opened this page at <strong><?= h($installUrl) ?></strong>. The embed code that you last copied
-            uses <strong><?= h($embedStatus->copiedUrl) ?></strong>. Your website keeps using that address, so you do
-            not have to change anything. The embed code below uses <?= h($installUrl) ?>: copy it only if your website
-            should use this address.</span>
-    </div>
-<?php endif; ?>

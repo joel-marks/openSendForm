@@ -1208,6 +1208,17 @@ input[type="checkbox"].osf-switch:focus-visible {
     .osf-code-copy:focus-visible { opacity: 1; }
 }
 
+/* Colours from Embed\CodeColours. */
+.osf-syntax-tag       { color: var(--osf-syntax-tag); }
+.osf-syntax-attribute { color: var(--osf-syntax-attribute); }
+.osf-syntax-string    { color: var(--osf-syntax-string); }
+.osf-syntax-comment   { color: var(--osf-syntax-comment); }
+.osf-syntax-keyword   { color: var(--osf-syntax-keyword); }
+
+.osf-key-line { margin-bottom: 0; }
+
+.osf-divider { margin: var(--osf-space-6) 0; }
+
 /* A setting that another setting switches off. */
 .osf-field--off label { color: var(--osf-text-subtle); cursor: not-allowed; }
 

@@ -71,7 +71,7 @@ The secret key is never shown again. To keep it when you edit the form later, le
 
 ## 3. Check that it works
 
-1. Open the page with your form, reload it and click in a field. The Turnstile box appears on the right, beside the send button. In a narrow form, it is above the button. Before you click there is only an empty grey area, because nothing is loaded from Cloudflare until the form is used.
+1. Open the page with your form, reload it and click in a field. The Turnstile box appears on the left, in one row with the send button. In a narrow form, it is above the button. Before you click there is only an empty grey area, because nothing is loaded from Cloudflare until the form is used.
 2. Fill in the form and send it.
 3. Open the email that arrives. Near the end, look for this line:
 
@@ -85,11 +85,11 @@ If the secret key stops working later, your messages still arrive. The **Dashboa
 
 ### Light or dark
 
-The box follows the visitor's device. If your website is always light or always dark, add `data-osf-theme="light"` or `data-osf-theme="dark"` to the `<form>` tag. For rounded corners, see [Styling](/guides/embed/#styling).
+The box follows the visitor's device. If your website is always light or always dark, add `data-osf-theme="light"` or `data-osf-theme="dark"` to the `<form>` tag. The box always has square corners.
 
 ### If the button should stay where it is
 
-openSendForm moves the send button into one row with the Turnstile box. To keep your own layout, add `data-osf-layout="none"` to the `<form>` tag on your website. The box then appears above the button.
+openSendForm moves the send button to the right edge of the form, in one row with the Turnstile box. To keep your own layout, add `data-osf-layout="none"` to the `<form>` tag on your website. The box then appears above the button.
 
 ## Turn it off
 

@@ -25,7 +25,7 @@ final class SchemaMigrationsTest extends TestCase
         self::assertContains('002_create_forms.sql', $applied);
         self::assertContains('003_create_submissions.sql', $applied);
         self::assertContains('004_create_rate_counters.sql', $applied);
-        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], $runner->appliedVersions());
+        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], $runner->appliedVersions());
 
         // All tables now exist and are queryable.
         self::assertTableExists($db, 'forms');
@@ -42,7 +42,7 @@ final class SchemaMigrationsTest extends TestCase
         $secondRun = $runner->migrate();
 
         self::assertSame([], $secondRun);
-        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], $runner->appliedVersions());
+        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], $runner->appliedVersions());
     }
 
     public function testSubmissionsIndexExists(): void
@@ -84,6 +84,7 @@ final class SchemaMigrationsTest extends TestCase
 
         self::assertContains('allow_nojs', $columns);
         self::assertContains('contact_email', $columns);
+        self::assertSame([], array_diff(['website_owner', 'privacy_url', 'consent', 'consent_label'], $columns));
     }
 
     public function testMonitorCheckKindColumnExists(): void

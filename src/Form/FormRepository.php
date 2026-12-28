@@ -339,6 +339,34 @@ final class FormRepository
     }
 
     /**
+     * Save the website owner, the privacy policy address and the consent tick box.
+     *
+     * @return bool True if a row was updated.
+     */
+    public function setPrivacy(int $id, PrivacySettings $privacy): bool
+    {
+        $statement = $this->db->execute(
+            'UPDATE forms
+                SET website_owner = :owner,
+                    privacy_url = :url,
+                    consent = :consent,
+                    consent_label = :label,
+                    updated_at = :now
+              WHERE id = :id',
+            [
+                'owner'   => $privacy->owner === '' ? null : $privacy->owner,
+                'url'     => $privacy->policyUrl === '' ? null : $privacy->policyUrl,
+                'consent' => $privacy->consent ? 1 : 0,
+                'label'   => $privacy->consentLabel === '' ? null : $privacy->consentLabel,
+                'now'     => self::now(),
+                'id'      => $id,
+            ]
+        );
+
+        return $statement->rowCount() > 0;
+    }
+
+    /**
      * Remember the embed code that the admin copied (see Embed\EmbedStatus).
      *
      * @param array<string, mixed> $record
@@ -458,7 +486,7 @@ final class FormRepository
         }
 
         if ($normalised === []) {
-            throw new InvalidArgumentException('At least one allowed origin is required.');
+            throw new InvalidArgumentException('Enter at least one website address.');
         }
 
         return $normalised;
@@ -473,30 +501,30 @@ final class FormRepository
     {
         $origin = trim($origin);
         if ($origin === '') {
-            throw new InvalidArgumentException('Origin must not be empty.');
+            throw new InvalidArgumentException('A website address must not be empty.');
         }
 
         $parts = parse_url($origin);
         if ($parts === false || !isset($parts['scheme'], $parts['host'])) {
-            throw new InvalidArgumentException("Invalid origin (need scheme and host): {$origin}");
+            throw new InvalidArgumentException("This is not a full website address, such as https://example.com: {$origin}");
         }
 
         $scheme = strtolower($parts['scheme']);
         if ($scheme !== 'http' && $scheme !== 'https') {
-            throw new InvalidArgumentException("Invalid origin scheme (http/https only): {$origin}");
+            throw new InvalidArgumentException("A website address must start with https:// or http://: {$origin}");
         }
 
         // An origin carries no path, query or fragment. A bare trailing
         // slash is tolerated (and stripped); anything more is rejected.
         $path = $parts['path'] ?? '';
         if ($path !== '' && $path !== '/') {
-            throw new InvalidArgumentException("Origin must not contain a path: {$origin}");
+            throw new InvalidArgumentException("A website address must not contain a page name: {$origin}");
         }
         if (isset($parts['query']) || isset($parts['fragment'])) {
-            throw new InvalidArgumentException("Origin must not contain a query or fragment: {$origin}");
+            throw new InvalidArgumentException("A website address must not contain ? or #: {$origin}");
         }
         if (isset($parts['user']) || isset($parts['pass'])) {
-            throw new InvalidArgumentException("Origin must not contain credentials: {$origin}");
+            throw new InvalidArgumentException("A website address must not contain sign-in details: {$origin}");
         }
 
         $host = strtolower($parts['host']);
@@ -545,6 +573,11 @@ final class FormRepository
             // And for these two and migration 015.
             'last_delivery'   => is_array($lastDelivery) ? $lastDelivery : null,
             'delivery_alerts' => is_array($alerts) ? $alerts : null,
+            // And for these four and migration 017.
+            'website_owner'   => isset($row['website_owner']) ? (string) $row['website_owner'] : null,
+            'privacy_url'     => isset($row['privacy_url']) ? (string) $row['privacy_url'] : null,
+            'consent'         => (int) ($row['consent'] ?? 0),
+            'consent_label'   => isset($row['consent_label']) ? (string) $row['consent_label'] : null,
             'turnstile_sitekey' => isset($row['turnstile_sitekey']) && $row['turnstile_sitekey'] !== null
                 ? (string) $row['turnstile_sitekey'] : null,
             'turnstile_secret'  => isset($row['turnstile_secret']) && $row['turnstile_secret'] !== null

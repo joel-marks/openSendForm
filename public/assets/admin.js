@@ -10,7 +10,11 @@
  * Enhancements, each guarded by the presence of its target:
  *   [data-copy]                  — copy the given text to the clipboard.
  *   [data-copied-form]           — after a copy, send the form with that id, so that
- *                                  the server remembers which embed code was copied.
+ *                                  the server remembers which embed code was copied. On a
+ *                                  <code>: when all of it is selected and copied by hand.
+ *   [data-code-box]              — show only the first lines of long code, with
+ *                                  [data-code-toggle] to show the rest.
+ *   [data-nojs-field]            — sending without JavaScript is off while Turnstile is on.
  *   [data-embed-settings]        — say beside a setting that saving it changes the
  *                                  embed code.
  *   [data-confirm-password]      — show the password field once one of the named
@@ -93,6 +97,14 @@
     }
 
     // --- Clipboard copy ------------------------------------------------
+    var announcer = null;
+
+    function announce(text) {
+        if (announcer) {
+            announcer.textContent = text;
+        }
+    }
+
     function writeClipboard(text, button, onCopied) {
         var done = function (ok) {
             if (ok && onCopied) {
@@ -101,11 +113,21 @@
             if (!button) {
                 return;
             }
-            var original = button.getAttribute('data-copy-label') || button.textContent;
-            button.setAttribute('data-copy-label', original);
+            // The label with its icon, also when the button is pressed twice.
+            var label = button.osfLabel = button.osfLabel || Array.prototype.slice.call(button.childNodes);
+            window.clearTimeout(button.osfTimer);
+            var code = ok ? null : document.querySelector('[data-code-box] code');
+            if (code && button.closest('[data-code-box]')) {
+                window.getSelection().selectAllChildren(code);
+            }
             button.textContent = ok ? 'Copied' : 'Press Ctrl+C';
-            window.setTimeout(function () {
-                button.textContent = original;
+            announce(button.textContent);
+            button.osfTimer = window.setTimeout(function () {
+                button.textContent = '';
+                label.forEach(function (node) {
+                    button.appendChild(node);
+                });
+                announce('');
             }, 1500);
         };
 
@@ -118,14 +140,20 @@
             return;
         }
 
-        // Fallback: a temporary textarea + execCommand.
+        // Fallback, also for an installation without HTTPS: a temporary textarea +
+        // execCommand. It stands beside the button so that the page does not scroll.
         try {
+            var focused = document.activeElement;
             var area = document.createElement('textarea');
+            area.className = 'osf-visually-hidden';
             area.value = text;
-            document.body.appendChild(area);
+            (button ? button.parentNode : document.body).appendChild(area);
             area.select();
             var ok = document.execCommand('copy');
-            document.body.removeChild(area);
+            area.parentNode.removeChild(area);
+            if (focused && focused.focus) {
+                focused.focus({ preventScroll: true });
+            }
             done(ok);
         } catch (e) {
             done(false);
@@ -134,7 +162,15 @@
 
     function initCopyButtons() {
         var buttons = document.querySelectorAll('[data-copy]');
+        if (buttons.length === 0) {
+            return;
+        }
+        announcer = document.createElement('div');
+        announcer.className = 'osf-visually-hidden';
+        announcer.setAttribute('role', 'status');
+        document.body.appendChild(announcer);
         for (var i = 0; i < buttons.length; i++) {
+            buttons[i].hidden = false;
             buttons[i].addEventListener('click', function (event) {
                 event.preventDefault();
                 var button = this;
@@ -146,8 +182,8 @@
     }
 
     // --- Embed code: remember what was copied -------------------------
-    // Sends the page's own "I have copied it" form. Of the separate parts, all
-    // must have been copied first.
+    // Sends one of the page's own forms. Of the separate parts, all must have been
+    // copied first.
     function rememberCopied(button) {
         var form = document.getElementById(button.getAttribute('data-copied-form') || '');
         if (!form || !window.fetch) {
@@ -165,13 +201,96 @@
             body: new URLSearchParams(new FormData(form))
         }).then(function (response) {
             if (response.status === 204) {
-                embedStatus('Copied. This page will tell you when the embed code changes.', true);
+                embedStatus('This page will tell you when the embed code changes.', true);
             } else if (response.status === 409) {
                 embedStatus('The embed code has changed since you opened this page. Reload the page and copy it again.');
             }
         }, function () {
             /* Not recorded: the notice and its button stay. */
         });
+    }
+
+    // Copied by hand: only if the selection holds all of the code.
+    function initCopyByHand() {
+        var code = document.querySelector('code[data-copied-form]');
+        if (!code) {
+            return;
+        }
+        document.addEventListener('copy', function (event) {
+            // The text of a field, or the textarea of the fallback above.
+            if (event.target.closest && event.target.closest('input, textarea')) {
+                return;
+            }
+            var all = document.createRange();
+            var text = code.firstChild;
+            all.setStart(text, 0);
+            all.setEnd(text, text.data.replace(/\s+$/, '').length);
+            var selection = window.getSelection();
+            for (var i = 0; i < selection.rangeCount; i++) {
+                var range = selection.getRangeAt(i);
+                if (range.compareBoundaryPoints(Range.START_TO_START, all) <= 0 &&
+                    range.compareBoundaryPoints(Range.END_TO_END, all) >= 0) {
+                    rememberCopied(code);
+                    return;
+                }
+            }
+        });
+    }
+
+    // --- Long code: the first lines, and a button for the rest --------
+    function initCodeBox() {
+        var box = document.querySelector('[data-code-box]');
+        var toggle = document.querySelector('[data-code-toggle]');
+        if (!box || !toggle) {
+            return;
+        }
+        var pre = box.querySelector('pre');
+
+        function show(all) {
+            box.classList.toggle('osf-code--short', !all);
+            // Half hidden code is no stop for the Tab key.
+            pre.tabIndex = all ? 0 : -1;
+            pre.scrollTop = 0;
+            toggle.setAttribute('aria-expanded', all ? 'true' : 'false');
+            toggle.textContent = all ? 'Show less' : 'Show all code';
+        }
+
+        toggle.addEventListener('click', function () {
+            var all = toggle.getAttribute('aria-expanded') !== 'true';
+            show(all);
+            if (!all) {
+                toggle.scrollIntoView({ block: 'nearest' });
+            }
+        });
+        toggle.hidden = false;
+        show(false);
+    }
+
+    // --- Sending without JavaScript is off while Turnstile is on ------
+    function initNojsField() {
+        var field = document.querySelector('[data-nojs-field]');
+        if (!field) {
+            return;
+        }
+        var box = document.getElementById('allow_nojs');
+        var kept = document.getElementById('allow_nojs_kept');
+        var sitekey = document.getElementById('turnstile_sitekey');
+        var secret = document.getElementById('turnstile_secret');
+
+        function update() {
+            var off = sitekey.value.trim() !== '' &&
+                (secret.value.trim() !== '' || secret.hasAttribute('data-saved'));
+            box.disabled = off;
+            // A greyed out box is not sent, so this sends its value instead.
+            kept.disabled = !(off && box.checked);
+            field.classList.toggle('osf-field--off', off);
+            field.querySelector('[data-nojs-help]').hidden = off;
+            field.querySelector('[data-nojs-off]').hidden = !off;
+        }
+
+        box.form.addEventListener('input', update);
+        box.form.addEventListener('change', update);
+        update();
     }
 
     function embedStatus(text, clear) {
@@ -191,8 +310,9 @@
     }
 
     // --- Embed code: settings that change it --------------------------
-    // The same rule as EmbedCode::settings(): the contact email is in the code,
-    // and so is sending without JavaScript, unless Turnstile is on.
+    // The same rule as EmbedCode::settings(): the contact email, the website owner and
+    // the privacy policy address are in the code, and so are Turnstile, sending without
+    // JavaScript unless Turnstile is on, and the consent tick box with its text.
     function initEmbedSettings() {
         var form = document.querySelector('form[data-embed-settings]');
         if (!form) {
@@ -202,7 +322,11 @@
         var saved = {
             contact: form.getAttribute('data-saved-contact'),
             nojs: form.getAttribute('data-saved-nojs') === '1',
-            turnstile: form.getAttribute('data-saved-turnstile') === '1'
+            turnstile: form.getAttribute('data-saved-turnstile') === '1',
+            owner: form.getAttribute('data-saved-owner'),
+            privacy: form.getAttribute('data-saved-privacy'),
+            consent: form.getAttribute('data-saved-consent') === '1',
+            consentLabel: form.getAttribute('data-saved-consent-label')
         };
 
         function warn(name, on) {
@@ -214,7 +338,7 @@
         }
 
         function update() {
-            var nojs = fields.allow_nojs.checked;
+            var nojs = document.getElementById('allow_nojs').checked;
             var sitekey = fields.turnstile_sitekey.value.trim() !== '';
             var secret = fields.turnstile_secret.value.trim() !== '';
             // Half a pair cannot be saved, so it changes nothing yet.
@@ -223,8 +347,11 @@
 
             warn('contact', fields.contact_email.value.trim() !== saved.contact);
             warn('nojs', changes && nojs !== saved.nojs);
-            warn('turnstile', changes && turnstile !== saved.turnstile);
-            form.querySelector('[data-embed-mark="turnstile"]').hidden = !nojs;
+            warn('turnstile', turnstile !== saved.turnstile);
+            warn('owner', fields.website_owner.value.trim() !== saved.owner);
+            warn('privacy', fields.privacy_url.value.trim() !== saved.privacy);
+            warn('consent', fields.consent.checked !== saved.consent
+                || (saved.consent && fields.consent_label.value.trim() !== saved.consentLabel));
         }
 
         form.addEventListener('input', update);
@@ -631,6 +758,9 @@
     function onReady() {
         initThemeToggle();
         initCopyButtons();
+        initCopyByHand();
+        initCodeBox();
+        initNojsField();
         initEmbedSettings();
         initConfirmPassword();
         initSubmitOnce();

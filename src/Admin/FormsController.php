@@ -12,6 +12,7 @@ use OpenSendForm\Embed\AiInstructions;
 use OpenSendForm\Embed\EmbedCode;
 use OpenSendForm\Embed\EmbedStatus;
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Form\PrivacySettings;
 use OpenSendForm\Submission\SubmissionRepository;
 use OpenSendForm\Turnstile\TurnstileFaults;
 use OpenSendForm\Turnstile\TurnstileKeys;
@@ -65,7 +66,7 @@ final class FormsController
         ServerRequestInterface $request,
         ResponseInterface $response
     ): ResponseInterface {
-        return AdminView::renderPage($c, $response, 'form_edit', self::blankFormVars($c) + ['installUrl' => self::installUrl($request)], 'forms');
+        return AdminView::renderPage($c, $response, 'form_edit', self::blankFormVars($c), 'forms');
     }
 
     public static function create(
@@ -82,6 +83,7 @@ final class FormsController
         $input = self::readInput($data);
 
         try {
+            $privacy = self::privacy($input);
             $pair = self::resolveTurnstile($input['tsSitekey'], $input['tsSecret'], null);
             $checked = $pair[1] === null || self::turnstileKeys($c)->check($pair[1]);
             $form = self::forms($c)->createForm(
@@ -94,6 +96,7 @@ final class FormsController
                 $input['contact'],
                 $input['confetti']
             );
+            self::forms($c)->setPrivacy((int) $form['id'], $privacy);
             self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
             return self::renderInvalid($c, $request, $response, null, $data, $e->getMessage(), 422);
@@ -161,6 +164,7 @@ final class FormsController
         }
 
         try {
+            $privacy = self::privacy($input);
             $pair = self::resolveTurnstile($input['tsSitekey'], $input['tsSecret'], $form['turnstile_secret']);
             $checked = $pair[1] === null
                 || $pair[1] === $form['turnstile_secret']
@@ -176,6 +180,7 @@ final class FormsController
                 $input['contact'],
                 $input['confetti']
             );
+            self::forms($c)->setPrivacy((int) $form['id'], $privacy);
             self::turnstileKeys($c)->save((int) $form['id'], $pair[0], $pair[1]);
         } catch (InvalidArgumentException $e) {
             return self::renderInvalid($c, $request, $response, $form, $data, $e->getMessage(), 422);
@@ -232,7 +237,7 @@ final class FormsController
 
     /**
      * Remember that the shown embed code was copied: sent by admin.js after a
-     * press of Copy, or by the "I have copied it" button. The fingerprint says
+     * copy, or by the "My website is up to date" button. The fingerprint says
      * which code the page showed; if it is not the current one any more, nothing
      * is recorded.
      */
@@ -449,7 +454,8 @@ final class FormsController
      * @param array<string, mixed> $data
      * @return array{name: string, recipient: string, origins: array<int, string>,
      *               keepDays: int, isActive: bool,
-     *               allowNojs: bool, contact: string, confetti: bool, tsSitekey: string, tsSecret: string}
+     *               allowNojs: bool, contact: string, confetti: bool, owner: string, privacyUrl: string,
+     *               consent: bool, consentLabel: string, tsSitekey: string, tsSecret: string}
      */
     private static function readInput(array $data): array
     {
@@ -463,9 +469,23 @@ final class FormsController
             'allowNojs'     => isset($data['allow_nojs']),
             'contact'       => (string) ($data['contact_email'] ?? ''),
             'confetti'      => isset($data['confetti']),
+            'owner'         => (string) ($data['website_owner'] ?? ''),
+            'privacyUrl'    => (string) ($data['privacy_url'] ?? ''),
+            'consent'       => isset($data['consent']),
+            'consentLabel'  => (string) ($data['consent_label'] ?? ''),
             'tsSitekey'     => (string) ($data['turnstile_sitekey'] ?? ''),
             'tsSecret'      => (string) ($data['turnstile_secret'] ?? ''),
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $input From readInput().
+     *
+     * @throws InvalidArgumentException if a value cannot be used.
+     */
+    private static function privacy(array $input): PrivacySettings
+    {
+        return PrivacySettings::fromInput($input['owner'], $input['privacyUrl'], $input['consent'], $input['consentLabel']);
     }
 
     /**
@@ -537,6 +557,10 @@ final class FormsController
             'allowNojs'         => false,
             'contact'           => '',
             'confetti'          => false,
+            'owner'             => '',
+            'privacyUrl'        => '',
+            'consent'           => false,
+            'consentLabel'      => '',
             'turnstileSitekey'  => '',
             'turnstileSecretSet' => false,
             'error'             => '',
@@ -562,6 +586,10 @@ final class FormsController
             'allowNojs'         => (int) $form['allow_nojs'] === 1,
             'contact'           => (string) $form['contact_email'],
             'confetti'          => $form['confetti'] === 1,
+            'owner'             => (string) $form['website_owner'],
+            'privacyUrl'        => (string) $form['privacy_url'],
+            'consent'           => $form['consent'] === 1,
+            'consentLabel'      => (string) $form['consent_label'],
             'turnstileSitekey'  => (string) ($form['turnstile_sitekey'] ?? ''),
             'turnstileSecretSet' => ($form['turnstile_secret'] ?? null) !== null,
             'turnstileFault'    => self::turnstileFault($c, $form),
@@ -601,6 +629,10 @@ final class FormsController
             'allowNojs'          => isset($data['allow_nojs']),
             'contact'            => (string) ($data['contact_email'] ?? ''),
             'confetti'           => isset($data['confetti']),
+            'owner'              => (string) ($data['website_owner'] ?? ''),
+            'privacyUrl'         => (string) ($data['privacy_url'] ?? ''),
+            'consent'            => isset($data['consent']),
+            'consentLabel'       => (string) ($data['consent_label'] ?? ''),
             'turnstileSitekey'   => (string) ($data['turnstile_sitekey'] ?? ''),
             'typedSecret'        => $keepSecret ? (string) ($data['turnstile_secret'] ?? '') : '',
             'askPassword'        => $form !== null && self::recipientChanges($form, $data),
@@ -609,8 +641,7 @@ final class FormsController
             'error'              => $message,
         ];
         // The embed panel only renders for an existing form (it needs a key).
-        $installUrl = self::installUrl($request);
-        $vars += $form === null ? ['installUrl' => $installUrl] : self::embedVars($form, $installUrl);
+        $vars += $form === null ? [] : self::embedVars($form, self::installUrl($request));
 
         return AdminView::renderPage($c, $response, 'form_edit', $vars, 'forms', $status);
     }
@@ -659,6 +690,10 @@ final class FormsController
                 'contact'   => (string) $form['contact_email'],
                 'nojs'      => $form['allow_nojs'] === 1,
                 'turnstile' => $form['turnstile_sitekey'] !== null && $form['turnstile_secret'] !== null,
+                'owner'     => (string) $form['website_owner'],
+                'privacy'   => (string) $form['privacy_url'],
+                'consent'   => $form['consent'] === 1,
+                'consentLabel' => (string) $form['consent_label'],
             ],
         ];
     }

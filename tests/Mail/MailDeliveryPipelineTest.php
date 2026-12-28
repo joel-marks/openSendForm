@@ -7,6 +7,7 @@ namespace OpenSendForm\Tests\Mail;
 use OpenSendForm\AppFactory;
 use OpenSendForm\Config;
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Form\PrivacySettings;
 use OpenSendForm\Mail\MailerInterface;
 use OpenSendForm\Security\SubmitToken;
 use OpenSendForm\Storage\Database;
@@ -83,6 +84,21 @@ final class MailDeliveryPipelineTest extends TestCase
         );
     }
 
+    /** The tick is in the email. Without it the message still arrives: older code on a website has no box. */
+    public function testTheConsentTickIsInTheEmailAndNeverRequiredByTheServer(): void
+    {
+        $this->forms->setPrivacy((int) $this->form['id'], PrivacySettings::fromInput('Example Ltd', '', true, ''));
+        $mailer = new FakeMailer();
+        self::assertSame(['ok' => true], $this->json($this->submit($mailer, null, ['consent' => 'yes'])));
+        self::assertSame(['ok' => true], $this->json($this->submit($mailer)));
+
+        [$with, $without] = $mailer->calls;
+        self::assertStringContainsString("\n\nConsent: yes\n", (string) $with['textBody']);
+        self::assertMatchesRegularExpression('#>Consent</th>\s*<td[^>]*>yes</td>#', (string) $with['htmlBody']);
+        self::assertStringNotContainsString('Consent', (string) $without['textBody'] . $without['htmlBody']);
+        self::assertSame(['sent', null], [$this->lastSubmission()['status'], $this->lastSubmission()['content']]);
+    }
+
     public function testFailingTransportStillReturnsOkButMarksFailed(): void
     {
         $mailer = new FakeMailer();
@@ -157,7 +173,8 @@ final class MailDeliveryPipelineTest extends TestCase
 
     // --- Harness ----------------------------------------------------------
 
-    private function submit(?MailerInterface $mailer, ?Config $config = null): ResponseInterface
+    /** @param array<string, string> $more Fields. */
+    private function submit(?MailerInterface $mailer, ?Config $config = null, array $more = []): ResponseInterface
     {
         $config ??= Config::fromEnvironment(['APP_ENV' => 'testing', 'APP_SECRET' => self::SECRET]);
         $app = $this->app($config, $mailer);
@@ -170,7 +187,7 @@ final class MailDeliveryPipelineTest extends TestCase
             'name'                     => 'Ada',
             'email'                    => 'ada@example.com',
             'message'                  => 'Hello there',
-        ]));
+        ] + $more));
     }
 
     private function app(Config $config, ?MailerInterface $mailer): App

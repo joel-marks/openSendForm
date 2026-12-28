@@ -8,7 +8,7 @@ import DataFlow from '../../../components/DataFlow.astro';
 This page is for the people who decide about a website's forms and answer for them under data protection law (data controllers), and for their advisers.
 
 :::note[Information, not legal advice]
-openSendForm is designed to support GDPR compliance. Software alone cannot achieve that: it also depends on how you set it up, on your suppliers, and on what you do with the messages. This page is information, not legal advice. It describes version 0.9.0.
+openSendForm is designed to support GDPR compliance. Software alone cannot achieve that: it also depends on how you set it up, on your suppliers, and on what you do with the messages. This page is information, not legal advice. It describes version 0.10.0.
 :::
 
 ## In short
@@ -19,6 +19,8 @@ openSendForm is designed to support GDPR compliance. Software alone cannot achie
 - A message that cannot be delivered is kept for 1 to 5 days, as you choose for each form. We keep trying to deliver it for that long. Then it is deleted.
 - A record of each delivery, without the message, is deleted after 30 days.
 - The visitor's IP address, browser details and email address are not stored in a readable form, except inside a message that is still waiting.
+- Nothing is contacted until the form is used: not openSendForm, and not Cloudflare. This needs embed code from version 0.10.0 or newer.
+- The form says what happens to the visitor's details, and links to your privacy policy. See [The notice in the form](#the-notice-in-the-form).
 - The form sets no cookies itself. If you add Cloudflare Turnstile, [Cloudflare's part](#cloudflare-turnstile) comes on top.
 - The message then lives in the recipient's inbox. How long it stays there is up to you.
 
@@ -30,11 +32,11 @@ Every installation is separate. The openSendForm project receives no visitor dat
 
 | Step | Who receives data | What | Kept for |
 | --- | --- | --- | --- |
-| **Loading the form.** The form connects when it is near the screen, before the visitor does anything. With `data-osf-load="focus"` it waits until somebody uses the form | Your openSendForm installation, on your web host | The visitor's IP address, browser details and the address of your website, as with any web request. Nothing from the form | openSendForm stores nothing. See the logs of the web host, below |
+| **Using the form.** The form connects when somebody clicks in it, moves into a field or presses the button. Until then nothing is contacted. Older embed code, and code with `data-osf-load="near"`, connects when the form is near the screen | Your openSendForm installation, on your web host | The visitor's IP address, browser details and the address of your website, as with any web request. Nothing from the form | openSendForm stores nothing. See the logs of the web host, below |
 | **Turnstile check.** Only on forms where you turned Turnstile on | Cloudflare | The browser loads Turnstile from Cloudflare when the form connects. After sending, openSendForm gives Cloudflare the visitor's IP address and the result code from the browser. No form fields | Set by Cloudflare. See [Third parties](#third-parties) |
 | **Sending** | Your openSendForm installation | Everything in the form's fields. The IP address is used to limit how often somebody can send | The message until it is delivered. A keyed hash of the IP address, deleted at the first clean-up after 1 minute |
 | **DNS check.** Only if the form has a field named `email` | The DNS server that your web host uses, and the DNS servers it asks | The part of the email address after the @. Not the name before it, and not the visitor's IP address | openSendForm stores nothing. The DNS servers follow their own rules |
-| **Delivery** | Your mail server, any mail servers after it, and the recipient | The fields of the form, the address of your website, the time, and whether Turnstile was passed. The visitor's email address is the reply address. No IP address | In openSendForm: deleted at once. In mailboxes: as long as you keep it |
+| **Delivery** | Your mail server, any mail servers after it, and the recipient | The fields of the form, the address of your website, the time, whether Turnstile was passed, and a tick in the consent box if the form has one. The visitor's email address is the reply address. No IP address | In openSendForm: deleted at once. In mailboxes: as long as you keep it |
 | **Retries.** Only if the mail server does not accept the message, or while sending is turned off | The same mail server, again | The same message | 3 days, unless you set the form to 1, 2, 4 or 5 days |
 | **Delivery record** | Administrators of openSendForm | Form, website address, times, status, number of attempts and the last error. Not the message | 30 days after the message was delivered or deleted |
 | **Backups.** A copy of the database that each upgrade makes | Nobody else. It stays on your web host | Everything in the database at that moment, including messages that were waiting | 30 days, and only the 3 newest. Backups that your web host makes follow its own rules |
@@ -70,7 +72,7 @@ A keyed hash is a code made with a secret of your server. The address cannot be 
 | Sign-in session, with one cookie in the administrator's browser | To stay signed in while working | `var/sessions/`. In 0.8.0 and older: PHP's session folder on your web host | It stops working after 2 hours without use, and after 12 hours in any case. The file is deleted at the next clean-up |
 | Remembered devices, only if an administrator ticks **Keep me signed in on this device**: a short name such as "Firefox on macOS", when it was added and last used, when it ends, and a hash of the key in another cookie in the administrator's browser | To sign in on that device without a password or code | Database | 30 days after the sign-in, or sooner when it is removed under **Account**, at log out, or when the administrator's password, email address or two-factor sign-in changes |
 | Light or dark theme | To remember the choice | The administrator's browser | When the browser's data is cleared |
-| Form settings: name, recipient address, contact address, allowed websites, Turnstile keys, the state of the last delivery | To run the form | Database | When you delete the form |
+| Form settings: name, recipient address, contact address, website owner, privacy policy address, text of the consent tick box, allowed websites, Turnstile keys, the state of the last delivery | To run the form | Database | When you delete the form |
 | Test messages of the hourly check. They contain the recipient address of one form, and go to the From address | To find faults before your visitors do | Database | The text once it is sent or has failed, the record after 2 days |
 | Results of the hourly check: form, time, and what went wrong | To send each alert only once | Database | Not deleted automatically. They contain nothing about visitors |
 | Settings: mail server, mail password, From address, alert address | To send email | `var/config.php` | When you change them |
@@ -94,6 +96,35 @@ These are the usual roles. Check them for your own situation, because the law lo
 | **Email providers**, for sending and for the inbox | Usually processors for the site owner. Some also act as controllers for purposes of their own |
 
 **The openSendForm project is not part of this.** It publishes the software. It receives no messages, no visitor data and no statistics from other people's installations. The update check goes to GitHub, not to the project.
+
+## The notice in the form
+
+Every form has a short notice above the button. It is plain HTML in your page, so visitors can read it without JavaScript:
+
+> Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. Privacy policy
+
+- The name is what you enter as **Website owner**. Without it, the notice starts with "We".
+- "Privacy policy" is a link to the **Privacy policy address**. Without an address there is no link. We recommend that you add one.
+- It says "normally", because a message that cannot be delivered is kept while openSendForm tries again.
+- You may change its look and translate it. Do not remove it, and do not let it promise more than it does now.
+
+**You are responsible for the first sentence.** If you also use the details for something else, such as a newsletter, the sentence is not true for your form. Say so there and in your privacy policy. The notice does not mention Cloudflare: if you use Turnstile, your privacy policy must.
+
+The notice is short. It does not replace your privacy policy. There is [text to copy](#text-to-copy) for that.
+
+Embed code from before version 0.10.0 has no notice. Copy the code again to get it.
+
+### The consent tick box
+
+**Most contact forms do not need this.** Answering somebody who wrote to you usually has another lawful basis than consent. Use the tick box only if you rely on consent, for example for sensitive details, and get advice if you are not sure.
+
+1. In the admin panel, open **Forms** and press **Edit** beside the form.
+2. Tick **Ask for consent with a tick box**. You can change the text in **Text beside the tick box (optional)**.
+3. Press **Save changes**, and copy the embed code to your website again.
+
+The box is not ticked in advance, and the browser does not send the form without it. The email then has the line "Consent: yes".
+
+**openSendForm does not refuse a message without the tick.** Otherwise websites with older embed code would stop working. So check the email: if the line is missing, the visitor did not give consent there. The email does not contain the text beside the box, so keep a note of the text you used and when. openSendForm keeps no record of consent after the message is delivered.
 
 ## Third parties
 
@@ -119,7 +150,7 @@ This is what Cloudflare said on its own pages on 27 December 2026. Read the curr
 
 **You must assess whether Turnstile needs the visitor's consent.** The rules on cookies also cover other ways of storing or reading information on a visitor's device. Cloudflare calls its signals "strictly necessary" for detecting bots, but that is its own view and does not settle the question for your website. In the UK, start with the ICO's [guidance on the use of storage and access technologies](https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-the-use-of-storage-and-access-technologies/). In the EU, ask your national authority.
 
-Include the time of loading in your assessment. Turnstile loads when the form connects, which is before the visitor does anything. With `data-osf-load="focus"` on the `<form>` tag, nothing loads until somebody uses the form. See [When the form connects](/guides/embed/#when-the-form-connects).
+Include the time of loading in your assessment. Turnstile loads when the form connects, and that is when somebody starts to use the form, not when the page opens. With older embed code, or with `data-osf-load="near"` on the `<form>` tag, it loads before the visitor does anything. See [When the form connects](/guides/embed/#when-the-form-connects).
 
 ### Without Turnstile
 
@@ -131,7 +162,7 @@ To turn it off for a form:
 2. Under **Cloudflare Turnstile (optional)**, clear **Site key**.
 3. Press **Save changes**.
 
-You need new embed code only if **Allow submissions without JavaScript** is on. The form's page then says so.
+Turning Turnstile on or off changes the embed code. The form's page says so and shows what to replace. Until you do, the form keeps working.
 
 The other spam protection stays on: the hidden trap field, signed tokens, the list of allowed websites, and the limits on sending.
 
@@ -194,6 +225,7 @@ To delete the account of an administrator, open **Admins** as another administra
 
 ## Checklist for the controller
 
+- **The notice.** Enter the website owner and the privacy policy address for each form, and check that [the notice](#the-notice-in-the-form) is true for you.
 - **Lawful basis.** Decide on what basis you use the messages, and write it down before you start. See the ICO's [guide to lawful basis](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/lawful-basis/a-guide-to-lawful-basis/).
 - **Only what you need.** Ask only for fields that you use.
 - **Privacy policy.** Say what happens to a message, and link to the policy near the form. The ICO lists [what to include](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/individual-rights/the-right-to-be-informed/what-privacy-information-should-we-provide/). There is [text to copy](#text-to-copy) below.
@@ -226,7 +258,7 @@ To prevent abuse, openSendForm uses your IP address to limit how often messages 
 
 The email arrives in our mailbox at [EMAIL PROVIDER, COUNTRY]. We keep it for [PERIOD].
 
-[Only with Turnstile: The form uses Cloudflare Turnstile to keep out spam. When the form loads, Cloudflare receives technical information about your device and browser, including your IP address. See https://www.cloudflare.com/turnstile-privacy-policy/. Our basis for this is [BASIS, after your own assessment].]
+[Only with Turnstile: The form uses Cloudflare Turnstile to keep out spam. When you start to use the form, Cloudflare receives technical information about your device and browser, including your IP address. See https://www.cloudflare.com/turnstile-privacy-policy/. Our basis for this is [BASIS, after your own assessment].]
 
 [If data leaves the UK or the EU: Your data may be processed in [COUNTRY]. It is protected by [SAFEGUARD].]
 

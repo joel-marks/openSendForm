@@ -3147,3 +3147,61 @@ and operator-approved.
   The full upgrade is tested with the stand-in release of `ReleaseFixture` on a database that the 0.8.0 code made.
 - Found by the tests: after a rollback a session started by a device was ended. Fixed.
 - Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, remembered devices.
+
+
+## 2026-12-27 - Turnstile box
+- Branch: feature/turnstile-box, from the new release/forms (pull request to release/forms open, not merged, not released)
+- Tasks: all 10. Embed format 2 with `data-osf-turnstile` and `data-osf-load="focus"`; turning Turnstile on or off always changes the
+  code (EmbedStatus, form page, admin.js); the starter reserves the row and a box of the widget's exact size before any request; button
+  left, widget right, stacked on narrow forms, also for old code; `data-osf-theme`; fade; no empty box after a failure.
+- Measured on the real widget with Cloudflare's test keys, in Chromium 151 and Firefox 153: #f8f8f8, #313131, 300 x 65, 150 x 140.
+- Fade test: kept. It starts when our wrapper gets the widget's size, only ever gets more visible, ends at full opacity, and the test check
+  passes as before. A fade from the start of loading was over before anything was visible.
+- Test results: PHPUnit 1314 tests OK. `embed-resilience.mjs` 150 of 150 and `embed-admin.mjs` 12 of 12 in both browsers; the Turnstile
+  and connection checks again with the 0.6.0 and 0.9.0 starters OK. New `turnstile-real.mjs` OK in both browsers.
+- Found by the tests: after an older osf.js from a cache, the next failure crashed the starter instead of showing the panel. Fixed.
+- Sizes: starter.js 9,722 bytes, osf.js 30,713 bytes, just under the new limits.
+- Deviations: a touch that only scrolls no longer connects the form (`click` instead of `pointerdown`). README prose, guides and AI
+  instructions were not updated, as the prompt says; the sentences that are no longer true are listed in QUESTIONS.md, Turnstile box, 12.
+
+
+## 2026-12-28 - Privacy notice, consent tick box, AI instructions 3
+- Branch: feature/privacy-notice, from release/forms (pull request to release/forms open, not merged, not released)
+- Tasks: all 9. Website owner and privacy policy address per form, in the panel and in `bin/osf form:create` and `form:privacy`; the notice
+  in every embed code; the optional consent tick box with its own text; each changed line offered by itself; migration 017; AI instructions
+  version 3 (18,335 bytes, limit 18 KB); data protection, embed, Build with AI and Turnstile guides, README, manual test page.
+- Acceptance: the AI instructions were followed in a scratch Astro site with its own light and dark switch, on Cloudflare's test keys, with
+  real sends to Mailpit in both browsers. Unclear, and fixed: the rule for rounded corners had no effect in Astro's scoped styles; no
+  example of how a script sets the theme; the website's CSS stretched the tick box; it was not said that the owner, the policy and the tick
+  box must be settled before building, as they change the code; the Astro example read as if only the fields belong in the form. The
+  project was removed.
+- Test results: PHPUnit 1487 tests OK, run file by file, 6 at a time. Docs build, link check and 19 checker tests OK. `embed-admin.mjs` 13 of 13 in
+  both browsers. `embed-resilience.mjs` 157 of 157 in Firefox 153 and 156 of 157 in Chromium 151: one check
+  ("submit answered with HTML 403") timed out while a build ran beside it, and passed 4 of 4 times when repeated.
+- Deviations: a link in the form no longer connects it (starter). Decisions beyond the prompt are in QUESTIONS.md, privacy notice.
+
+
+## 2026-12-28 - Form page, version 0.10.0
+- Branch: feature/form-page, from release/forms (pull request to release/forms open, not merged, not released)
+- Tasks: all 10. New embed panel with a short code box and the copy button inside it; a copy by hand is recorded; "My website is up to date"
+  in each notice; the old panel's explanations in the embed guide (two parts, visitors without JavaScript, events; the variables were there);
+  short help texts; "Website addresses"; sending without JavaScript greyed out with Turnstile; five groups; version and release notes.
+- Upgrade test: the published 0.7.0 zip, installed with its web installer, with two forms and one sent, one failed and one dead message, all
+  made by 0.7.0 itself. Upgraded in the admin panel with the built 0.10.0 zip, then rolled back there. Forms, messages and tables were as before
+  the upgrade, and a new message was delivered after each step. The zip was signed with a throwaway key that only the scratch copy trusted,
+  as the real key is only on GitHub.
+- Test results: PHPUnit 1488 tests OK. `embed-admin.mjs` 20 of 20 and `embed-resilience.mjs` 157 of 157, each in Firefox 153 and Chromium 151.
+  `remember-device.mjs` OK. Docs build, link check and 19 checker tests OK. Release zip builds and verifies.
+- Deviations: none in scope. Decisions beyond the prompt are in QUESTIONS.md, form page.
+
+
+## 2026-12-28 - Buttons for the days that undelivered messages are kept
+- Branch: feature/retention-buttons, from release/forms after the form page was merged (pull request to release/forms open, not merged)
+- Task: the number box for `retention_days` is five joined radio buttons, `.osf-segmented` in admin.css; release note and screenshots.
+  Server checks and saving are unchanged.
+- Test results: PHPUnit 1489 tests OK. `embed-admin.mjs` 21 of 21 in Firefox 153 and Chromium 151, with keyboard, focus ring, contrast, 280 to
+  1280 px, both themes and no JavaScript. Computed styles of other fields are the same with and without the new rules.
+- Before this, on release/forms with the form page: every script in tests/browser passed. `2fa-double-submit.mjs` first failed because it was
+  run without the raised limits that its header asks for, and then while the computer was overloaded; alone and as documented it passes.
+- Deviations: README and guides do not describe the number box, so nothing changed there. The selected text is the accent colour mixed with 20% of
+  the text colour: the accent alone has a contrast of 4.18 on the light theme, under 4.5.

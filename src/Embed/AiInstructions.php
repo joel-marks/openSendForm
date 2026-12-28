@@ -12,14 +12,14 @@ use RuntimeException;
  * (templates/embed/osf-integration.md, also published on opensendform.com).
  *
  * The text leaves the admin panel for an outside service, so it holds only what
- * the website shows anyway, plus the form's name and allowed origins. It is built
+ * the website shows anyway, plus the form's name and website addresses. It is built
  * from named values, never from the whole form: the recipient, the Turnstile keys
  * and all other settings stay out.
  */
 final class AiInstructions
 {
     /** The size limit of the general file, in bytes. */
-    public const MAX_BYTES = 16384;
+    public const MAX_BYTES = 18432;
 
     /**
      * @param array<string, mixed> $form    A hydrated form (see FormRepository).
@@ -34,7 +34,7 @@ final class AiInstructions
             'Form name' => self::line((string) $form['name']),
             'Form key (public)' => (string) $form['form_key'],
             'Address of the openSendForm installation' => rtrim($baseUrl, '/'),
-            'Allowed origins' => implode(', ', $form['allowed_origins']),
+            'Website addresses' => implode(', ', $form['allowed_origins']),
             'Turnstile' => $turnstile ? 'on' : 'off',
             'Allow submissions without JavaScript' => match (true) {
                 $settings['nojs'] => 'on',
@@ -45,6 +45,11 @@ final class AiInstructions
         if ($settings['contact'] !== '') {
             $details['Public contact email'] = $settings['contact'];
         }
+        $details += [
+            'Website owner' => $settings['owner'] === '' ? 'not set' : self::line($settings['owner']),
+            'Privacy policy address' => $settings['privacy'] === '' ? 'not set' : self::line($settings['privacy']),
+            'Consent tick box' => $settings['consent'] === '' ? 'off' : 'on',
+        ];
 
         $text = "# This form\n\n"
             . "The details and the embed code of one form in openSendForm. General instructions follow below.\n\n";

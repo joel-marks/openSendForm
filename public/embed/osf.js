@@ -7,19 +7,17 @@
  * Current embed code contains a small inline starter (templates/embed/starter.js)
  * that loads this file and owns connecting, failing and recovering. It calls
  *   openSendForm.attach(form, host) -> { connect(), send() }
- * where host is { say(text), connect(), fail(code, sent) }. Starters live on other
- * people's websites for years, so THIS CONTRACT MUST NOT CHANGE. sent (a later
- * addition that older starters ignore) is true when the message left and no
- * answer from openSendForm came back.
+ * where host is { say(text), connect(), fail(code, sent) }. Starters stay on
+ * websites for years, so THIS CONTRACT MUST NOT CHANGE. sent (older starters
+ * ignore it): the message left and no answer came back.
  *
- * Forms without a starter (embed code from before it, or a page that blocks
- * inline scripts) get the simpler host at the end of this file.
+ * Forms without a starter (old code, or inline scripts blocked) get the simpler
+ * host at the end of this file.
  *
  * A form is never sent natively, and success is shown only when the server
  * answered {"ok":true}. Reserved wire fields: _osf_token, _osf_hp (honeypot),
  * _osf_cf (Turnstile). See the README.
- *
- * Indented with 2 spaces to keep it small; its size has a limit.
+ * Its size is limited.
  */
 (function () {
   'use strict';
@@ -29,14 +27,16 @@
   }
 
   var api = window.openSendForm = window.openSendForm || {};
+  // For the starter: its box is used.
+  api.box = !api.attach || api.box;
   if (api.attach) {
-    // Loaded again, by a second snippet or a page change: only look for new forms.
+    // Loaded again: only look for new forms.
     if (document.readyState !== 'loading') { api.init(); }
     return;
   }
 
   var CONNECT_MS = 8000;
-  // Longer: the server may look up DNS and send the email before it answers.
+  // The server may look up DNS and send the email first.
   var SUBMIT_MS = 30000;
   // The server silently drops a message whose token is under MIN_SUBMIT_SECONDS old.
   var TOKEN_AGE_MS = 4000;
@@ -53,16 +53,20 @@
     '.osf-form-error{color:var(--osf-error,#b00020);border:1px solid currentColor;border-radius:var(--osf-radius,6px);padding:.6em .8em;margin:0 0 1em}',
     '.osf-spinner{display:inline-block;width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.15em;margin-right:.45em;animation:osf-spin .6s linear infinite}',
     '@keyframes osf-spin{to{transform:rotate(360deg)}}',
-    // Room for the widget from the moment we know that it will come.
-    '.osf-cf{margin:0 0 1em;min-width:300px;min-height:65px;line-height:0}',
-    '.osf-cf-small{min-width:150px;min-height:140px}',
-    // Widget left, button right. If they do not fit, the button wraps and fills its
-    // line. What a starter puts after the button always gets a line of its own.
-    '.osf-row{display:flex;flex-wrap:wrap;align-items:center;gap:1em;flex:1 1 100%;width:100%;grid-column:1/-1}',
-    '.osf-row>*{margin:0!important;align-self:center!important}',
-    '.osf-row>:not(.osf-cf){flex:1 1 auto}',
-    '.osf-row>.osf-cf{flex:99999 0 auto}',
-    '.osf-row>.osf-panel,.osf-row>.osf-line{flex:0 0 100%;box-sizing:border-box}',
+    // The same as in the starter. The box is first, so that Tab reaches the check before
+    // Send. Under --_osf it is above the button. Never style the widget itself.
+    // Its sizes and colours, measured with Cloudflare's test keys on 2026-12-27: 300 x 65,
+    // compact 150 x 140, #f8f8f8, dark #313131. Without color-scheme:normal, "auto" follows
+    // the website instead of the visitor's system in Firefox.
+    '.osf-row{display:flex;flex-flow:row-reverse wrap;justify-content:start;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}',
+    '.osf-row>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:center!important}',
+    '.osf-row>:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content;margin-inline-end:auto!important}',
+    '.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8}',
+    '@container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}',
+    '@media(prefers-color-scheme:dark){form:not([data-osf-theme=light]) .osf-cf{background:#313131}}',
+    '[data-osf-theme=dark] .osf-cf{background:#313131}',
+    '@media(prefers-reduced-motion:no-preference){.osf-in{animation:osf-in .3s}}',
+    '@keyframes osf-in{from{opacity:0}}',
     '.osf-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:1em;background:var(--osf-overlay-bg,rgba(255,255,255,.92));z-index:20}',
     '.osf-dialog{max-width:22rem;width:100%;text-align:center;padding:1.5em;border-radius:var(--osf-radius,6px);background:var(--osf-surface,#fff);box-shadow:0 6px 30px rgba(0,0,0,.18)}',
     '.osf-dialog h2,.osf-submitted h2{margin:0 0 .4em}',
@@ -179,11 +183,11 @@
     var formError = null;
     var state = {
       token: null, tokenAt: 0, tokenAge: TOKEN_AGE_MS, submitting: false, lastFocus: null,
-      box: null, widget: null, cfToken: null, cfError: false, confetti: false, party: null
+      cell: form.querySelector('.osf-cf'), box: null, widget: null, cfToken: null, cfError: false, confetti: false, party: null
     };
+    state.row = state.cell && state.cell.parentNode;
 
-    // The snippet's own hidden _osf_hp input protects no-JS posts too; reuse
-    // it if present instead of adding a second field with the same name.
+    // The embed code's own field.
     var honeypot = form.querySelector('[name="_osf_hp"]');
     if (!honeypot) {
       honeypot = el('input', {
@@ -194,10 +198,7 @@
       form.appendChild(honeypot);
     }
 
-    /**
-     * Waits while the button is pressed: moving it then would lose the click.
-     * (:active alone never matches in a page without a doctype.)
-     */
+    /** Moving a pressed button loses the click. (:active alone fails without a doctype.) */
     function released() {
       var submit = findSubmit(form);
       return submit && submit.matches('button:active,input:active')
@@ -229,24 +230,45 @@
         state.tokenAge = Number.isInteger(min) && min >= 0 ? Math.max(TOKEN_AGE_MS, (min + 1) * 1000) : TOKEN_AGE_MS;
         state.confetti = data.confetti === true;
         code = 'turnstile_failed_to_load';
-        if (data.turnstile && data.turnstile.sitekey && state.widget === null) {
-          return setupTurnstile(data.turnstile.sitekey);
-        }
+        if (state.widget !== null) { return; }
+        if (data.turnstile && data.turnstile.sitekey) { return setupTurnstile(data.turnstile.sitekey); }
+        // Turned off since the embed code was copied: no box.
+        if (state.cell) { return released().then(dissolve); }
       });
-      return within(CONNECT_MS, reply, function () {
+      return within(CONNECT_MS, reply.then(function () { code = 'ok'; }), function () {
         if (!window.turnstile) { turnstilePromise = null; } // may hang for good
-      }).catch(function () { throw { code: code }; });
+      }).catch(released).then(function () {
+        if (code === 'ok') { return; }
+        // No empty box without an explanation.
+        if (state.cell && state.widget === null) {
+          state.cell.textContent = '';
+          state.cell.style.display = 'none';
+        }
+        throw { code: code };
+      });
     }
 
     function setupTurnstile(sitekey) {
       return released().then(function () {
-        if (!state.box) { placeBox(findSubmit(form)); }
+        if (!state.cell) { shown(function () { placeBox(findSubmit(form)); }); }
         return loadTurnstile();
-      }).then(function () {
+      }).then(released).then(function () {
         if (state.widget !== null) { return; }
-        state.widget = window.turnstile.render(state.box, {
+        var theme = form.getAttribute('data-osf-theme');
+        state.cell.style.display = '';
+        var small = shown(fit);
+        state.cell.removeAttribute('aria-hidden');
+        var box = state.box = state.cell.appendChild(el('div'));
+        // Fade in when the widget gets its size. Without the animation it is just visible.
+        if (window.ResizeObserver) {
+          new ResizeObserver(function (_, observer) {
+            if (box.offsetHeight) { box.className = 'osf-in'; observer.disconnect(); }
+          }).observe(box);
+        }
+        state.widget = window.turnstile.render(box, {
           sitekey: sitekey,
-          size: state.small ? 'compact' : 'normal',
+          size: small ? 'compact' : 'normal',
+          theme: theme === 'light' || theme === 'dark' ? theme : 'auto',
           callback: function (t) { state.cfToken = t; state.cfError = false; tidy(); },
           'expired-callback': function () { state.cfToken = null; },
           'error-callback': function () { state.cfToken = null; state.cfError = true; }
@@ -254,37 +276,52 @@
       });
     }
 
-    /** A place for the widget: in a row with the button, or above it. */
+    /** The box, if the starter made none. */
     function placeBox(submit) {
-      var cell = el('div');
-      var hidden = form.style.display;
-      form.style.display = ''; // a panel may stand in for the form
-      state.box = cell.appendChild(el('div'));
+      var cell = state.cell = el('div', { 'class': 'osf-cf', 'aria-hidden': 'true' });
       if (!submit) {
         form.appendChild(cell);
       } else if (!ui || form.getAttribute('data-osf-layout') === 'none') {
         submit.parentNode.insertBefore(cell, submit);
       } else {
-        var css = getComputedStyle(submit);
-        var margin = css.marginTop + ' 0 ' + css.marginBottom;
-        var width = submit.offsetWidth;
+        var margin = getComputedStyle(submit).marginBlock;
         state.row = wrap(submit, 'osf-row');
-        state.row.style.margin = margin;
-        // A full-width button would never leave room for the widget.
-        if (width > state.row.clientWidth * 0.9) { submit.style.flexBasis = 'max-content'; }
         state.row.insertBefore(cell, submit);
+        state.row.style.cssText = 'margin-block:' + margin + ';--_osf:' + Math.max(480, submit.offsetWidth + 340) + 'px';
       }
-      var space = (state.row || cell).clientWidth;
-      state.small = space > 0 && space < 300;
-      cell.className = 'osf-cf' + (state.small ? ' osf-cf-small' : '');
-      form.style.display = hidden;
+      fit();
+    }
+
+    /** Give the box the size of the widget that fits now. True for the compact one. */
+    function fit() {
+      var style = state.cell.style;
+      style.width = '100%';
+      var space = state.cell.clientWidth, small = space > 0 && space < 300;
+      style.width = small ? '150px' : '300px';
+      style.minHeight = small ? '140px' : '65px';
+      return small;
+    }
+
+    /** Measure with the form visible: a panel may stand in for it. */
+    function shown(measure) {
+      var hidden = form.style.display;
+      form.style.display = '';
+      try { return measure(); } finally { form.style.display = hidden; }
     }
 
     /** An invisible widget needs no room and no row. */
     function tidy() {
-      if (!form.offsetHeight || state.box.offsetHeight) { return; }
-      state.box.parentNode.className = '';
-      if (state.row) { state.row.className = ''; state.row.style.margin = ''; }
+      if (form.offsetHeight && !state.box.offsetHeight) { plain(state.cell); plain(state.row); }
+    }
+
+    function plain(node) {
+      if (node) { node.className = node.style.cssText = ''; }
+    }
+
+    function dissolve() {
+      plain(state.row);
+      state.cell.parentNode.removeChild(state.cell);
+      state.cell = state.row = null;
     }
 
     function resetTurnstile() {
@@ -448,8 +485,7 @@
       });
     }
 
-    // Error codes that belong to a field: the message goes to that field only.
-    // Any other code, or a missing field, gives a message above the form.
+    // Codes that belong to a field. Others, or a missing field, give a message above the form.
     var FIELD_FOR_CODE = { invalid_email: 'email', email_domain_invalid: 'email' };
 
     function showError(code, message) {
@@ -660,7 +696,7 @@
           + (code === 'maintenance' ? '' : ' If you use a VPN or privacy tool, that may be why.');
       }
       return code === 'token_failed' && isLocal()
-        ? text + ' This form is not connected. Add ' + location.origin + ' to Allowed origins in openSendForm.'
+        ? text + ' This form is not connected. Add ' + location.origin + ' to Website addresses in openSendForm.'
         : text;
     }
 

@@ -936,3 +936,78 @@ Nothing blocks. Please confirm or correct:
 7. **Turning email sending on or off does not ask,** nor does creating a form or changing its Turnstile keys or websites.
 8. **Behind a proxy that ends HTTPS** and does not set `HTTPS` for PHP, the cookie has no `Secure`, like the session cookie so far.
 9. **The README table now has sessions and devices.** Administrator accounts and settings are still only in the guide.
+
+## Turnstile box (2026-12-27, feature/turnstile-box)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Keyboard order.** The check comes before Send in both layouts, although Send is on the left in the wide one: the check has to be
+   passed first, and the order cannot change with the width without reloading the widget.
+2. **"Narrow" starts below 480px of form width,** or wider for a long button (its width + 340px). A short button would fit beside the
+   widget from about 400px, but then "Connecting" could push it to another line.
+3. **Below 300px the widget is above the button.** Before, a short button stood beside the compact widget.
+4. **"Taps":** touching the form to scroll the page no longer connects it (`click` instead of `pointerdown`). A field with
+   `autofocus` still connects at once, as the visitor can type without a click or Tab.
+5. **`data-osf-layout="none"`** also gets the reserved box, above the button, so that the button does not move. **`data-osf-ui="none"`** gets no box.
+6. **"system" means the visitor's system** in both browsers. In Firefox, Turnstile's `auto` followed the website's own `color-scheme`;
+   our wrapper sets `color-scheme: normal`. A website that is always dark should use `data-osf-theme="dark"`.
+7. **After a failure the button moves,** because the empty box goes away and later returns with the widget. Keeping the empty space would
+   keep the button in place, but is an unexplained gap.
+8. **An invisible widget** (a Cloudflare setting) shows the empty box until the form is used; then the box goes and the button moves.
+   openSendForm cannot know the widget's mode beforehand. The guide recommends Managed.
+9. **Codes copied before this change** do not say whether Turnstile was on. They get "Newer embed code is available", never the amber
+   warning for Turnstile, as they work either way.
+10. **The fade was tested with the test keys only.** They always pass, or ask for a click. A real check on a live website was not possible here.
+11. **Rounded corners:** a website needs `border-radius` and `overflow: hidden` on `.osf-cf`. That cuts the corners of the widget, which is
+    close to the ruling on not hiding it. To be decided before it is documented.
+12. **No longer true, not changed, because the prompt limits the texts to what the tests require:**
+    - README: `data-osf-embed` "always `1` so far"; the Turnstile row (widget left, button right); "Connecting" (within one screen);
+      which settings change the code. `data-osf-load="near"`, `data-osf-theme` and `data-osf-turnstile` are not described.
+    - Guides: embed ("When the form connects", attributes, "When you need new code"), turnstile ("You do not need to change the code",
+      the place of the box), data protection (when the form and Turnstile load, twice).
+    - AI instructions ("Loading", attributes, Turnstile) and the checklist in `tests/embed-manual.html`.
+    - Form page: "turning Turnstile on or off then changes the embed code" is true, but it is now so for every form.
+
+## Privacy notice (2026-12-28, feature/privacy-notice)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Version 0.10.0.** The AI instructions must name the version they need, and there was no version bump. The instructions, the README and
+   the guides say 0.10.0. If the release gets another number, they must change with it.
+2. **The standard consent text without an owner** was not given. It is "I agree that you may use my details to respond to my message."
+3. **Opening a link in the form no longer connects it.** Otherwise reading the privacy policy would have contacted openSendForm and
+   Cloudflare. This is a small change in the starter. A link in the form is no use of the form; everything else is as before.
+4. **The privacy policy opens in a new tab** (`target="_blank" rel="noopener"`), so that nobody loses what they typed.
+5. **The address:** https only, no sign-in details, 500 characters at most. Accented letters in the path are converted. A domain with such
+   letters must be entered in its `xn--` form.
+6. **The email shows "Consent: yes", not the text beside the box.** The guide advises the owner to keep a note of the text. Putting the
+   text in the email would need it from the visitor's browser, where it can be changed, or from the settings, which may be newer than
+   the website.
+7. **A message without the tick** looks like one from a form without a tick box. The email could say "not ticked" while the setting is on,
+   but that would be wrong for websites with older code.
+8. **The notice says "will use your details to respond to your message".** That is a promise by the owner, which openSendForm cannot check.
+   The guide says so. The notice does not mention Cloudflare; the guide says that the privacy policy must.
+9. **Turnstile box, 11 (rounded corners)** is decided by the prompt: `border-radius` and `overflow: hidden` on `.osf-cf`. Documented.
+   Turnstile box, 12 (sentences no longer true) is done.
+10. **The AI instructions are 97 bytes under the limit of 18 KB.** The next addition needs room first.
+
+## Form page (2026-12-28, feature/form-page)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Where the settings went.** Contact email and confetti are in Extras, the days for undelivered messages in Delivery, Active in The form.
+2. **Without JavaScript in the admin's browser, a copy cannot be recorded** now that "I have copied it" is gone. Such a person gets no notice
+   about later changes, unless a notice was there once and they pressed "My website is up to date". The embed guide says so.
+3. **Copy AI instructions still counts as copying the code,** as it contains the code. The prompt only names the copy button and copying by hand.
+4. **Select all on the whole page, then copy, counts too:** the selection holds all of the code.
+5. **"My website is up to date" is in all three notices:** changed, newer, and from before 0.6.0. The last one keeps its small dismiss button.
+6. **Error texts for website addresses** no longer say "origin", also in `bin/osf`, which shares them. The API message "Origin is not allowed for
+   this form." is unchanged, as part of the API.
+7. **The AI instructions stay version 3.** Version 3 has not been published yet, so the new name is simply part of it.
+8. **The text under Website addresses says "starting with https://".** `http://` still works, and local testing needs it.
+9. **A failed copy** in the code box selects the code, so that "Press Ctrl+C" works.
+10. **Little room left:** `osf.js` has 5 bytes, `starter.js` 13, the AI instructions 96, and the zip about 26 KB before installs older than
+    0.5.1 on hosts with small limits cannot upload it.
+11. **Buttons for the days:** the selected text is the accent colour with 20% of the text colour mixed in, because the accent alone has too little
+    contrast on the light theme (4.18, needed is 4.5). The "changes embed code" badges have the same low contrast; not changed, out of scope.
+12. **At 280px the number stands above the word "days"** in each button, so that all five fit on one row.

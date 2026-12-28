@@ -17,15 +17,15 @@ If you paste the form into the page yourself, you do not need it. Follow [Embed 
 
 ## Three steps
 
-1. **Copy.** In the admin panel, open **Forms** and press **Edit** beside your form. Under **Embed code**, press **Copy AI instructions**.
+1. **Copy.** In the admin panel, open **Forms** and press **Edit** beside your form. Under **Add this form to your website**, press **Copy AI instructions**.
 2. **Give it to your AI tool,** together with what you want. See the [example](#an-example-first-message).
 3. **Check the result.** See [how to check the work](#check-the-work).
 
-**Copy AI instructions** gives you the whole file, with your form's details and embed code above it. The button is there from version 0.7.0.
+**Copy AI instructions** gives you the whole file, with your form's details and embed code above it. The button is there from version 0.7.0. The instructions describe the embed code of version 0.10.0 and newer, so upgrade openSendForm first.
 
 If your website runs on WordPress, you need version 0.7.0 or newer: WordPress breaks the script of older embed code. See [WordPress](/guides/embed/#wordpress).
 
-With an older version, or if you do not have a form yet, use the download above. Then also give the tool your embed code from **Copy embed code**.
+With an older version, or if you do not have a form yet, use the download above. Then also give the tool the embed code from your form's page.
 
 ## Attach it in your tool
 
@@ -65,10 +65,17 @@ A good tool looks in your project first, and asks only what it cannot find:
 - the live and local addresses of your website
 - which fields you want
 - whether the form uses Turnstile
-- whether your privacy page limits what may load before a visitor acts
 - whether you want a public contact email
 
-Your local address must be in the form's **Allowed origins (one per line)** too, or the form does not connect on your computer. See [Test forms locally](/guides/local-testing/).
+It should also look at your website and recommend an answer to these. You decide:
+
+- a light or dark Turnstile box, or one that follows the visitor's device
+- rounded corners for the Turnstile box, to match your fields
+- the website owner and the privacy policy address. You enter them in openSendForm and copy the code again
+- whether the form invites sensitive details, such as health or beliefs. If so, get advice first
+- whether your privacy policy mentions the form. If not, it can offer the [sample text](/guides/data-protection/#text-to-copy). It must not add it without your yes
+
+Your local address must be in the form's **Website addresses** too, or the form does not connect on your computer. See [Test forms locally](/guides/local-testing/).
 
 ## Never share these
 
@@ -79,18 +86,19 @@ No AI tool needs them for this work:
 - your **admin password**, recovery codes or sign-in codes
 - the `var` folder of your installation
 
-If a tool asks for one of these, say no. The text from **Copy AI instructions** contains none of them, and it leaves out the address that receives your messages. It does contain the form's name, its allowed origins and the contact email if you set one.
+If a tool asks for one of these, say no. The text from **Copy AI instructions** contains none of them, and it leaves out the address that receives your messages. It does contain the form's name, its website addresses and the contact email if you set one.
 
 ## Check the work
 
 Do not rely on "it works" alone. Check these yourself:
 
-1. **The form connects.** Open the page and scroll to the form. "This form needs JavaScript." is gone, and the button can be pressed.
-2. **Turnstile is visible,** if the form uses it.
+1. **The form connects.** Open the page and click in a field. "This form needs JavaScript." is gone, and the button can be pressed.
+2. **Turnstile is visible** once you use the form, if the form has it.
 3. **The code is unchanged.** Ask: "Is the openSendForm script exactly the same as in my instructions? Compare them." The tool must not have written its own script.
 4. **It fails safely.** Fill in the form, turn off your internet connection and press the button. You stay on the page and your text is still there.
-5. **It looks right** on a phone and on a computer.
-6. **A real message arrives.** Send one yourself. Check the inbox, and **Submissions** in the admin panel.
+5. **The notice is there,** above the button, with the right name and a link that works. It may be translated, but it must say the same. A consent tick box must not be ticked in advance.
+6. **It looks right** on a phone and on a computer.
+7. **A real message arrives.** Send one yourself. Check the inbox, and **Submissions** in the admin panel.
 
 If something is wrong, give the tool the exact text on the page and the line in the browser console that starts with `openSendForm:`. The instructions have a table of faults and fixes.
 

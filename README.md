@@ -39,6 +39,8 @@ compliance; what your own privacy notice must say is up to you.
 | The delivery record: form, website, times, status and last error, without the message | 30 days after the message was delivered or deleted |
 | The visitor's IP address | Never stored. To limit how often someone can send or sign in, a keyed hash of it is kept for a time window (1 minute for submissions, 15 minutes for sign-ins) and deleted by the next clean-up after that |
 | Browser details | Never stored |
+| A form's settings, among them the website owner's name, the privacy policy address and the text of the consent tick box. Purpose: to run the form and to tell visitors who uses their details. These three are public, in the website's code | Until you change them or delete the form |
+| A tick in the consent box, if the form has one. It is a field of the message like any other. Purpose: to show the recipient that the visitor agreed | With the message: deleted at once when it is delivered |
 | An administrator's sign-in session, in `var/sessions/`, with one cookie. Purpose: to stay signed in while working | Ends after 2 hours without use, and after 12 hours in any case; the file is deleted by the next clean-up |
 | An administrator's remembered devices: a short name such as "Firefox on macOS", dates, and a hash of the key in a second cookie. Purpose: to sign in on that device without a password or code. Only if the administrator ticks the box | 30 days after the sign-in, or sooner when removed |
 | The database copies that upgrades make | 30 days, and the 3 newest at most |
@@ -332,7 +334,10 @@ Mailpit first (`SMTP_HOST=localhost`, `SMTP_PORT=1025`).
    ```
    The message is stored until it is delivered, and deleted at once after that.
    `--keep-days=1` to `--keep-days=5` sets how long an undelivered one is kept (3 by
-   default); `php bin/osf form:keep-days ID DAYS` changes it later.
+   default); `php bin/osf form:keep-days ID DAYS` changes it later. `--owner=NAME`,
+   `--privacy-url=URL`, `--consent=on` and `--consent-label=TEXT` fill in the notice about
+   personal details and the consent tick box; `php bin/osf form:privacy ID` with the same options
+   changes them later.
 
 2. Start the dev server:
    ```
@@ -522,7 +527,8 @@ the left (above the content on narrow screens). Bookmarks from before version
   delivery problems, each linking through to the filtered submissions view.
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
-  recipient, an optional public contact email, allowed origins (one per line),
+  recipient, an optional public contact email, the website owner and privacy policy address
+  for the notice in the form, an optional consent tick box, website addresses (one per line),
   how many days undelivered messages are kept, active state and the optional Turnstile
   key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
   form's page, say when a website needs new embed code.
@@ -814,18 +820,18 @@ unreachable - so enable HSTS at the web-server/host level if you want it.
 
 The guides explain this step by step: [Embed a form](https://opensendform.com/guides/embed/), and
 [Build with AI](https://opensendform.com/guides/build-with-ai/) for AI coding tools. **Copy AI
-instructions**, beside *Copy embed code*, copies the form's embed code and public details together with
+instructions**, below the code on the form's page, copies the form's embed code and public details together with
 [the rules for using it](templates/embed/osf-integration.md). That file is the one master: the website
 publishes it as https://opensendform.com/osf-integration.md. Raise its version and date when you change it.
 
 Paste one piece of code into any website. The admin **form-edit** screen shows it ready-filled
-with your form's key and this installation's URL (**Embed code** panel, with a copy button).
+with your form's key and this installation's URL (**Add this form to your website**, with a copy button in the code).
 It is a plain HTML form and a small script, the *starter*. Edit the fields to taste; keep the
 `<form>` tag with its `data-osf-*` attributes, the hidden `_osf_hp` field, the button's `type`
-and the script as they are:
+and the script as they are. Style and translate the notice about personal details, but keep it:
 
 ```html
-<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-embed="1">
+<form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-embed="2" data-osf-load="focus">
   <label>Your email
     <input type="email" name="email" required>
   </label>
@@ -833,32 +839,34 @@ and the script as they are:
     <textarea name="message" required></textarea>
   </label>
   <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">
+  <p data-osf-notice>We will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered.</p>
   <p data-osf-note>This form needs JavaScript.</p>
   <button type="submit" disabled>Send</button>
 </form>
 <script>
-// openSendForm starter: loads osf.js, and looks after the form when it can't.
-// WordPress alters ampersands and tags in scripts, so there are none here.
+// openSendForm starter: loads osf.js, and helps when it can't.
+// WordPress alters ampersands and tags: use none.
 (() => {
 const api = window.openSendForm = window.openSendForm || {};
 if (api.start) return api.start();
 const doc = document;
+const make = (tag, props) => Object.assign(doc.createElement(tag), props);
 const load = (src) => new Promise((resolve, reject) => {
 	const done = () => api.attach ? resolve() : reject({});
 	if (api.attach) return done();
 	setTimeout(done, 8000);
-	doc.head.append(Object.assign(doc.createElement('script'), { src, onload: done, onerror: done }));
+	doc.head.append(make('script', { src, onload: done, onerror: done }));
 });
 const adopt = (form) => {
-	const { osfUrl, osfLoad, osfUi, osfContact } = form.dataset;
-	const button = form.querySelector('[type=submit],button:not([type])') || doc.createElement('button');
-	const live = doc.createElement('div');
-	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line;
+	const { osfUrl, osfLoad, osfUi, osfContact, osfLayout } = form.dataset;
+	const button = form.querySelector('[type=submit],button:not([type])') || make('button');
+	const live = make('div');
+	let state, tries = 0, osf, timer, panel, again, back, kept, fault, pending, asked, tried, unsure, line, row, cell;
 	const say = (text) => { live.textContent = text; };
 	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
 	const typed = () => [...form.elements].some((f) => f.type === 'hidden' ? 0 : f.selectedIndex > 0
 		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value));
-	// The filled-in fields as "Label: value" lines, without hidden and reserved ones.
+	// The visible fields.
 	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
 		const found = form.elements[name], f = found.type ? found : found[0];
 		const box = /checkbox|radio/.test(f.type);
@@ -878,7 +886,8 @@ const adopt = (form) => {
 		event.preventDefault();
 		if (await copy()) location.href = link('Your message is copied. Paste it here.');
 	};
-	// Sets the text of the buttons, or puts it back.
+	// Moving a pressed button loses the click.
+	const released = async () => { while (button.matches('button:active,input:active')) await new Promise((go) => setTimeout(go, 50)); };
 	const label = (text) => {
 		if (osfUi === 'none') return;
 		const content = button.matches('input') ? 'value' : 'innerHTML';
@@ -895,9 +904,9 @@ const adopt = (form) => {
 		form.style.display = '';
 		if (focused) (back || button).focus();
 	};
-	// sent: the message left, and no answer says what became of it.
 	const fail = (code, sent) => {
 		if (sent) unsure = 1;
+		if (cell?.matches(':empty')) cell.style.display = 'none';
 		const doubt = code === 'maintenance' ? 0 : unsure;
 		const empty = tried ? 0 : panel ? !form.offsetHeight : !typed();
 		const heading = empty ? 'This form is not available right now'
@@ -909,7 +918,7 @@ const adopt = (form) => {
 			+ ' Everything you typed is still here.';
 		if (empty ? code !== 'maintenance' : 0) text += ' If you use a VPN or privacy tool, that may be why.';
 		if (local ? code === 'token_failed' : 0) {
-			text += `\n\nThis form is not connected. Add ${origin} to Allowed origins in openSendForm.`;
+			text += `\n\nThis form is not connected. Add ${origin} to Website addresses in openSendForm.`;
 		}
 		const news = code !== fault || pending || asked;
 		if (code !== fault) console.warn(`openSendForm: ${code} on ${origin}. Help: https://opensendform.com/guides/${
@@ -927,11 +936,9 @@ const adopt = (form) => {
 		if (!panel) back = focused ? at : 0;
 		hide();
 		line?.remove();
-		panel = doc.createElement('div');
-		panel.className = 'osf-panel';
+		panel = make('div', { className: 'osf-panel' });
 		const add = (tag, text, name, value) => {
-			const node = doc.createElement(tag);
-			node.textContent = text;
+			const node = make(tag, { textContent: text });
 			if (name) node.setAttribute(name, value);
 			panel.append(node);
 			return node;
@@ -963,13 +970,22 @@ const adopt = (form) => {
 		state = 'connecting';
 		clearTimeout(timer);
 		try {
-			// A retry gets a new address, as an error page may be cached.
 			await load(`${osfUrl}/embed/osf.js${fault ? '?retry=' + Date.now() : ''}`);
+			if (row) if (!api.box) {
+				// An older osf.js makes its own.
+				await released();
+				row.firstChild.remove();
+				cell.remove();
+				row.className = row.style = '';
+				row = cell = null;
+			}
 			osf = osf || api.attach(form, { say, connect, fail });
 			await osf.connect();
-		} catch (error) { return fail(error.code || 'script_failed'); }
+		} catch (error) {
+			if (cell) await released();
+			return fail(error.code || 'script_failed');
+		}
 		state = 'ready';
-		// When it came back by itself, a line takes the place of the panel.
 		const own = !(!fault || asked || pending);
 		const news = !own || !tried ? 'This form is working again.' : 'Connected again. ' + (!unsure || fault === 'maintenance'
 			? 'Your message has not been sent yet. Press Send to try again.'
@@ -980,9 +996,7 @@ const adopt = (form) => {
 		hide();
 		label();
 		if (seen) {
-			line = doc.createElement('p');
-			line.className = 'osf-line';
-			line.textContent = news;
+			line = make('p', { className: 'osf-line', textContent: news });
 			(button.isConnected ? button : form).after(line);
 		}
 		emit('osf:ready');
@@ -990,7 +1004,7 @@ const adopt = (form) => {
 		pending = 0;
 	};
 	const retry = () => { if (state !== 'failed' || doc.hidden || !form.isConnected) return; connect(); };
-	const begin = () => { if (!state) connect(); };
+	const begin = (e) => { if (state || e?.target.closest('a')) return; connect(); };
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		tried = 1;
@@ -1002,7 +1016,7 @@ const adopt = (form) => {
 		connect();
 	});
 	form.addEventListener('osf:success', () => { tried = unsure = 0; });
-	['focusin', 'pointerdown'].forEach((type) => form.addEventListener(type, begin));
+	['focusin', 'click'].forEach((type) => form.addEventListener(type, begin));
 	addEventListener('online', retry);
 	doc.addEventListener('visibilitychange', retry);
 	form.dataset.osfInit = 1;
@@ -1011,6 +1025,25 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
+	// Room for Turnstile. osf.js has the same CSS.
+	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
+		const { marginBlock } = getComputedStyle(button);
+		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });
+		row = make('div', { className: 'osf-row' });
+		row.append(make('style', { textContent: `.osf-row{display:flex;flex-flow:row-reverse wrap;justify-content:start;gap:1em;flex:1 100%;width:100%;grid-column:1/-1;container-type:inline-size}
+.osf-row>*{flex:0 0 100%;box-sizing:border-box;margin:0!important;align-self:center!important}
+.osf-row>:is(button,[type]){flex:1;min-width:clamp(0px,(var(--_osf) - 100%)*999,100%);max-width:max-content;margin-inline-end:auto!important}
+.osf-cf{flex:none;width:300px;min-height:65px;margin:0 0 1em;line-height:0;color-scheme:normal;background:#f8f8f8}
+@container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}
+@media(prefers-color-scheme:dark){form:not([data-osf-theme=light]) .osf-cf{background:#313131}}
+[data-osf-theme=dark] .osf-cf{background:#313131}` }), cell);
+		button.before(row);
+		row.style.marginBottom = '1em';
+		if (osfLayout !== 'none') {
+			row.append(button);
+			row.style = `margin-block:${marginBlock};--_osf:${Math.max(480, button.offsetWidth + 340)}px`;
+		}
+	}
 	if (form.contains(doc.activeElement)) begin();
 	else if (osfLoad !== 'focus') new IntersectionObserver((seen) => { if (seen.pop().isIntersecting) begin(); },
 		{ rootMargin: '100% 0px' }).observe(form);
@@ -1037,17 +1070,31 @@ without JavaScript** on (`forms.allow_nojs`): its code keeps the `action` and a 
 visitor without JavaScript is taken to the openSendForm address, which shows whether the message was
 sent. That knowingly gives up the token's min-time bot check for those messages; the origin
 allowlist, rate limits, honeypot and email validation still apply. A form with Turnstile cannot be
-sent without JavaScript either way, so it gets the default code: with *Allow submissions without
-JavaScript* on, turning Turnstile on or off changes the embed code, and you need to copy it again.
+sent without JavaScript either way, so it gets the default code, and the setting is greyed out.
+Its saved value is kept.
 
-**When to copy it again.** An upgrade never forces you to. Only two settings are part of the code:
-*Contact email* and *Allow submissions without JavaScript* (with that one on, also turning Turnstile
-on or off). They are marked on the form's page. The page remembers the code that you last copied,
+**The notice** (`<p data-osf-notice>`) says who uses the visitor's details, and that openSendForm
+normally deletes its copy after delivery. It is plain HTML, so it can be read without JavaScript.
+*Website owner* on the form's page puts a name in it instead of "We", and *Privacy policy address*
+(a full https address) adds a link. That link opens in a new tab, so that nobody loses what they typed.
+
+**The consent tick box** is off by default. Most contact forms do not need it: use it only if you rely
+on consent, for example for sensitive details. *Ask for consent with a tick box* adds a required,
+unticked box named `consent`, with a text that you can change. The email then says "Consent: yes".
+**The server accepts a message without the tick,** because websites with older embed code would otherwise
+stop working. So a missing line in the email means that no consent was given there.
+
+**When to copy it again.** An upgrade never forces you to. These settings are part of the code:
+*Contact email*, *Website owner*, *Privacy policy address*, the consent tick box and its text, *Allow
+submissions without JavaScript*, and turning Turnstile on or off. They are marked on the form's page. The page remembers the code that you last copied,
 says when your website needs new code, and offers the changed lines separately, so that you can keep
-your own fields.
+your own fields. A copy counts when a button is used or when all of the code is selected and copied by hand.
+*My website is up to date* is for websites that have the new code already.
 
-**Connecting.** The starter loads `osf.js` and asks for a submit token when the form is within about
-one screen height, or as soon as someone uses it. The connection counts as working only when
+**Connecting.** Nothing is requested from openSendForm or Cloudflare until someone clicks in the form,
+moves into a field or presses Send; opening a link in the form does not count. Then the starter loads
+`osf.js` and asks for a submit token. With `data-osf-load="near"`, and in code from before 0.10.0, it
+does so when the form is within about one screen height. The connection counts as working only when
 openSendForm itself answered with a token and, for a form with Turnstile, the widget has loaded.
 A security check page from the hosting server does not count, whatever its status code. If someone
 sends the form before that, the button says "Connecting" and the message goes out as soon as it can.
@@ -1087,15 +1134,19 @@ input, and an expired token is replaced invisibly.
 | Attribute | Meaning |
 | --- | --- |
 | `data-osf-key`, `data-osf-url` | the form and the installation; filled in for you |
-| `data-osf-embed` | the format of the embed code, always `1` so far; filled in for you |
+| `data-osf-embed` | the format of the embed code, now `2`; filled in for you |
 | `data-osf-contact` | the public contact email for the panels; leave it out for no email buttons |
-| `data-osf-load="focus"` | make no request at all until someone uses the form |
+| `data-osf-turnstile` | the form uses Turnstile, so the starter keeps a place free for the widget; filled in for you |
+| `data-osf-load` | `focus`, as in the generated code: no request at all until someone uses the form. `near`, or no attribute: connect when the form is near the screen |
+| `data-osf-theme` | `light`, `dark` or `system` (default) for the Turnstile widget. Read when the form connects |
 | `data-osf-ui="none"` | no built-in UI; use the events below |
 | `data-osf-layout="none"` | leave the button where it is when the form uses Turnstile |
 
-**The Turnstile row.** For a form with Turnstile, the widget is on the left and your button on the
+**The Turnstile row.** For a form with Turnstile, your button is on the left and the widget on the
 right of one row, and the space for the widget is kept free before it appears. If the form is too
-narrow for both, the button goes below the widget at full width. The width of the form decides, not
+narrow for both, the widget is above the button, which gets the full width. The widget has a fixed size
+(300 x 65 pixels, or 150 x 140 in a form under 300 pixels wide): never scale or style it. For rounded
+corners, set `border-radius` and `overflow: hidden` on the wrapper `.osf-cf`. The width of the form decides, not
 that of the window. Your button keeps its own styling; it is moved into a `<div class="osf-row">`, so
 a CSS rule like `form > button` no longer matches it. `data-osf-layout="none"` puts the widget above
 the button instead and does not move it.
@@ -1145,7 +1196,7 @@ It respects `prefers-reduced-motion` and the success dialog is focus-trapped
 | Code | Meaning |
 | --- | --- |
 | `script_failed` | `osf.js` did not load |
-| `token_failed` | no valid answer to the token request: blocked, offline, or the origin is not allowed |
+| `token_failed` | no valid answer to the token request: blocked, offline, or the website address is not in the form's list |
 | `turnstile_failed_to_load` | connected, but the Turnstile widget did not load |
 | `maintenance` | openSendForm is being upgraded |
 | `network_error` | no valid answer when sending, so the message may or may not have arrived |
@@ -1270,7 +1321,7 @@ your host to exempt the openSendForm address.
 **A form says that it is not available, or that it cannot send?** It got no valid answer from
 openSendForm. Open `/health` on the openSendForm address: it must show JSON. If you see a check page
 ("One moment, please" or similar), ask your host to exempt that address from its bot protection. If
-`/health` is fine, check the form's allowed origins.
+`/health` is fine, check the form's website addresses.
 
 **Host resource warnings?** The hourly `monitor:run` drives exactly one real
 submission through the full pipeline (token fetch, a short min-submit-time wait,

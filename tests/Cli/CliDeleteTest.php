@@ -83,6 +83,46 @@ final class CliDeleteTest extends TestCase
         self::assertSame(1, $this->forms()->findById(1)['retention_days']);
     }
 
+    public function testThePrivacyTextsAreSetAndCheckedOnTheCommandLine(): void
+    {
+        $create = ['form:create', '--name=Contact', '--recipient=owner@example.com', '--origin=https://example.com'];
+        $this->forms(); // makes the tables
+        foreach (['--privacy-url=http://example.com', '--consent=maybe', '--owner=' . str_repeat('x', 101)] as $bad) {
+            self::assertSame(1, $this->osf([...$create, $bad])['code'], $bad);
+        }
+        self::assertSame([], $this->forms()->listForms());
+
+        $result = $this->osf([...$create, '--owner=Example Ltd', '--consent=on']);
+        self::assertSame(0, $result['code'], $result['stderr']);
+        self::assertStringContainsString('on - I agree that Example Ltd may use', $result['stdout']);
+        self::assertStringContainsString('not set (recommended)', $result['stdout']);
+
+        // Only what is given changes.
+        $result = $this->osf(['form:privacy', '1', '--privacy-url=https://example.com/privacy']);
+        self::assertSame(0, $result['code'], $result['stderr']);
+        self::assertStringContainsString('The embed code has changed.', $result['stdout']);
+        $form = $this->forms()->findById(1);
+        self::assertSame(
+            ['Example Ltd', 'https://example.com/privacy', 1, null],
+            [$form['website_owner'], $form['privacy_url'], $form['consent'], $form['consent_label']]
+        );
+
+        $result = $this->osf(['form:privacy', '1', '--owner=', '--consent=off', '--consent-label=Yes.']);
+        self::assertSame(0, $result['code'], $result['stderr']);
+        $form = $this->forms()->findById(1);
+        self::assertSame([null, 0, 'Yes.'], [$form['website_owner'], $form['consent'], $form['consent_label']]);
+        self::assertStringNotContainsString('has changed', $this->osf(['form:privacy', '1'])['stdout']);
+
+        foreach ([['1', '--privacy-url=ftp://x'], ['1', '--other=1'], ['99', '--owner=x'], ['x'], []] as $bad) {
+            self::assertSame(1, $this->osf(['form:privacy', ...$bad])['code'], implode(' ', $bad));
+        }
+
+        // The README says that the settings go with the form.
+        self::assertSame(0, $this->osf(['form:delete', '1'])['code']);
+        self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) AS c FROM forms')['c']);
+        self::assertStringNotContainsString('example.com/privacy', (string) file_get_contents($this->dbPath));
+    }
+
     /** @dataProvider cronCommands */
     public function testBothCronJobsDeleteWhatHasExpired(string $command): void
     {

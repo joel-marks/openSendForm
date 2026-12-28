@@ -1,40 +1,48 @@
 # Add an openSendForm form to a website
 
-Version: 2 (2026-12-27)
+Version: 3 (2026-12-28)
+Needs openSendForm 0.10.0 or newer. If the `<form>` tag has no `data-osf-embed="2"`, the code is older: ask the user to upgrade and copy it again.
 
-These are instructions for an AI coding tool. People can read them too. If you can open web pages, compare the version above with <https://opensendform.com/osf-integration.md>. If that one is newer, follow it instead. Details of one form may stand above this title. They stay valid.
+If you can open web pages, compare the version above with <https://opensendform.com/osf-integration.md>. If that one is newer, follow it instead. Details of one form may stand above this title. They stay valid.
 
 The short version:
 
 1. Get the embed code from the user. Paste it exactly as it is.
-2. Change only the fields, labels, button text, classes and position.
+2. Change only the fields, texts, classes and position. Keep the notice about personal details.
 3. Do not write any loading, sending or error code. The embed code does all of that.
 4. Test it as described in "Tests", and say what you could not test.
 
 ## What openSendForm is
 
-openSendForm (OSF) is a free form-to-email app that people install on their own hosting. The website shows the form. The OSF installation receives the message and emails it to the owner.
+openSendForm (OSF) is a form-to-email app that people install on their own hosting. It receives the message from the website's form and emails it to the owner.
 
-There is no central service. **Every installation has its own address**, such as `https://forms.example.com`. Never guess it and never use an address from an example. `opensendform.com` is only the documentation.
+**Every installation has its own address**, such as `https://forms.example.com`. Never guess it and never use an address from an example. `opensendform.com` is only the documentation.
 
 ## Before you start
 
-First look in the project and in any form details above. Ask the user only for what you cannot find there:
+First inspect the website and any form details above. Ask the user only for what you cannot find there:
 
 - Is OSF installed, and at what address? If not, stop and point to the [installation guide](https://opensendform.com/guides/install/).
 - Does the form exist in the OSF admin panel? If not, the user creates it: **Forms > New form**.
-- What is the embed code? The user gets it with **Copy embed code** or **Copy AI instructions** on the form's page.
-- What are the live and local addresses of the website? Each must be in the form's **Allowed origins**: scheme, host and port, no path. `https://example.com` and `https://www.example.com` are two origins. So are `http://localhost:4321` and `http://127.0.0.1:4321`.
+- What is the embed code? The user copies it on the form's page, or uses **Copy AI instructions** there.
+- What are the live and local addresses of the website? Each must be in the form's **Website addresses**: scheme, host and port, no path. `https://example.com` and `https://www.example.com` are two addresses. So are `http://localhost:4321` and `http://127.0.0.1:4321`.
 - Which fields are wanted? The default is email and message.
-- Is Turnstile (a spam check by Cloudflare) on for this form?
-- Does the website's privacy page limit loading from other hosts before the visitor acts? If so, use `data-osf-load="focus"`.
+- Is Turnstile (a spam check by Cloudflare) on for this form? If so, the `<form>` tag has `data-osf-turnstile`.
 - Is a public contact email wanted, for when the form cannot connect? The user sets it as **Contact email** in OSF. It is visible in the page's code. Changing it changes the embed code.
 
-If you cannot ask, use the defaults and list your assumptions at the end.
+Then recommend an answer to each of these, with what you saw on the website as the reason, and let the user decide. Settle 3 and 4 before you build, as they change the embed code:
+
+1. **Turnstile theme**, only with Turnstile. A website that is always light: `data-osf-theme="light"`. Always dark: `"dark"`. It follows the device: `"system"`, the default. If it has its own light and dark switch, its script sets the attribute when the page loads, before the form connects: `document.querySelectorAll('form[data-osf-embed]').forEach((f) => { f.dataset.osfTheme = 'dark'; })`, with the website's current theme, `light` or `dark`. A later switch applies to the widget at the next page load.
+2. **Rounded corners**, only with Turnstile. Should the box match the form fields? If yes, add this to the website's CSS, with the radius of the fields: `.osf-cf { border-radius: 8px; overflow: hidden; }`. It must be global CSS, such as `<style is:global>` in Astro: scoped styles do not reach what OSF adds. Style only this wrapper, never the widget or its iframe.
+3. **Website owner and privacy policy address.** The notice in the form names the owner and links to the policy. If either is missing, suggest values from the website. The user sets them in OSF under **Website owner** and **Privacy policy address**, saves, and copies the code again. Do not type them into the code yourself.
+4. **Sensitive details.** Does the form invite them, such as health or beliefs? If yes, tell the user to get advice on data protection first, and mention the setting **Ask for consent with a tick box**. Most contact forms do not need it.
+5. **The privacy policy.** Does it mention the form? If not, offer the [sample text](https://opensendform.com/guides/data-protection/#text-to-copy). Never add it without a yes. The user fills in the brackets.
+
+If you cannot ask, use the defaults, change nothing in the privacy policy, and list your assumptions at the end.
 
 ## The embed code
 
-It has two parts: a `<form>` and an inline `<script>`, the starter. **It must come from the admin panel.** Never write it from memory, rebuild it, shorten it, or take it from another website. Without it, stop and ask for it.
+It has two parts: a `<form>` and an inline `<script>`, the starter. **It must come from the admin panel.** Never write it from memory, rebuild or shorten it. Without it, stop and ask for it.
 
 Copy it with a file operation if you can, not by retyping. Afterwards compare the script with the original, character by character. If you had to retype it, tell the user so.
 
@@ -42,6 +50,7 @@ You may change:
 
 - the fields and their labels, the text and classes of the button, and any wrappers
 - classes and ids, also on the `<form>` tag, and where the form is on the page
+- the look and the language of the notice (`data-osf-notice`) and of the consent tick box. A translation must say the same, no more and no less
 
 You must not change:
 
@@ -49,7 +58,11 @@ You must not change:
 - the hidden `_osf_hp` field. It is a trap for bots. It must stay hidden and empty
 - `type="submit"` and `disabled` on the button. The starter enables it
 - the line with `data-osf-note` ("This form needs JavaScript."). The starter removes it
+- the notice: it stays in the form, above the button, readable without JavaScript, with its link
+- the tick box, if there is one: `name="consent"`, `value="yes"`, `required`, and not ticked. Never add one by hand
 - the script. Do not format, minify, bundle, translate or move it to a file. Only the attributes `is:inline` (Astro) and `nonce` (CSP) may be added to its tag
+
+**New code for an existing form:** take the new `<form>` attributes, notice, tick box and script. Keep the website's own `data-osf-theme`, `data-osf-load`, `data-osf-layout` and `data-osf-ui`, its classes and ids, its fields and its translations.
 
 If the code has `data-osf-nojs`, an `action` and no `disabled`, the owner allows sending without JavaScript. Keep those as they are too.
 
@@ -71,16 +84,15 @@ If the code has `data-osf-nojs`, an `action` and no `disabled`, the owner allows
 | On the `<form>` tag | Meaning |
 | --- | --- |
 | `data-osf-key`, `data-osf-url`, `data-osf-embed` | which form, which installation, code format. Never change |
-| `data-osf-contact` | the public contact email. Set it in OSF, not by hand |
-| `data-osf-load="focus"` | no request at all until someone uses the form |
+| `data-osf-contact`, `data-osf-turnstile`, `data-osf-nojs` | settings made in OSF. Never add or remove them by hand |
+| `data-osf-load` | `focus`, as in new code: no request until someone uses the form. `near`: connect when the form is within one screen height |
+| `data-osf-theme` | the Turnstile widget: `light`, `dark` or `system` (default) |
 | `data-osf-layout="none"` | leave the button where it is; Turnstile goes above it |
 | `data-osf-ui="none"` | no built-in messages; you must show every state yourself |
 
 ## Loading
 
-The embed code already waits: it makes no request until the form is within about one screen height, or someone uses it. **Never write a custom loader**, and do not delay or lazy-load the script. Never add a `<script src>` for `osf.js` as well.
-
-If nothing may load before the visitor acts, add `data-osf-load="focus"` to the `<form>` tag. It then connects when someone clicks or focuses the form.
+The embed code already waits. With `data-osf-load="focus"`, nothing is requested from OSF or Cloudflare until someone clicks in the form, moves into a field or presses Send. Opening a link in the form does not count. Keep `focus` unless the user wants `near`, which shows the Turnstile widget earlier. **Never write a custom loader**, and do not delay or lazy-load the script. Never add a `<script src>` for `osf.js` as well.
 
 ## Examples
 
@@ -91,7 +103,7 @@ If nothing may load before the visitor acts, add `data-osf-load="focus"` to the 
 **Astro:** make a component, for example `src/components/ContactForm.astro`, and add `is:inline` to the script tag. Without it, Astro bundles and changes the script.
 
 ```astro
-<form data-osf-key="..." ...> fields </form>
+<form data-osf-key="..." ...> everything in it </form>
 <script is:inline>
   the script, unchanged
 </script>
@@ -144,7 +156,11 @@ Style your own fields and button with the website's CSS. For the parts that OSF 
 
 On a dark website, set `--osf-surface` and `--osf-overlay-bg`, because they are light by default.
 
-**Turnstile:** OSF adds the widget by itself. Do not add Cloudflare's script or a widget. The button moves into `<div class="osf-row">` beside the widget, or below it in a narrow form. A CSS rule like `form > button` then no longer matches, so use a class. `data-osf-layout="none"` keeps the button in place.
+**Turnstile row:** OSF adds the widget by itself. Do not add Cloudflare's script or a widget. When the page loads, the button moves into `<div class="osf-row">`, together with an empty box, `<div class="osf-cf">`, that keeps the place for the widget. An empty grey box before that is normal. The button is on the left and the box on the right. In a form under about 480px wide, the box is above a full-width button. A CSS rule like `form > button` no longer matches, so use a class. `data-osf-layout="none"` keeps the button in place, with the box above it.
+
+**The widget has a fixed size:** 300 x 65 px, or 150 x 140 px in a form under 300px wide. Do not scale, stretch, hide or cover it, and do not change the size of the box.
+
+**Tick box:** CSS for text fields often stretches it. Then add `[name="consent"] { display: inline; width: auto; }`.
 
 **Events** on the `<form>` element. They bubble, and you do not need them for a normal form:
 
@@ -170,7 +186,7 @@ frame-src   https://challenges.cloudflare.com
 style-src   'unsafe-inline'
 ```
 
-- The hash is that of the starter, exactly as served. The browser console prints it when it blocks the script. A nonce works too.
+- The hash is that of the starter, exactly as served. The browser console prints it. A nonce works too.
 - Leave out the Cloudflare entries if the form does not use Turnstile.
 - Without `'unsafe-inline'` for styles, the `_osf_hp` field becomes visible, and messages from people who fill it in are lost. Then hide it in the website's own stylesheet: `[name="_osf_hp"] { display: none }`. OSF's messages stay unstyled.
 
@@ -179,22 +195,24 @@ style-src   'unsafe-inline'
 - Ask for, or store, the Turnstile secret key, SMTP passwords or admin passwords. The website needs none of them.
 - Add an `action`, a `mailto:` or another service as a fallback.
 - Hide or replace OSF's error messages, or remove its console warnings.
+- Remove the notice, hide it, or tick the consent box in advance.
 - Say that a message was sent without `osf:success`.
 - Send a test message without permission. It is a real email to a real person.
-- Change the allowed origins, or any other OSF setting, yourself. Tell the user what to change.
+- Change the website addresses, or any other OSF setting, yourself. Tell the user what to change.
 
 ## Tests
 
-Run these in a real browser before you call the work finished. Use an address that is in Allowed origins, never `file://`.
+Run these in a real browser before you call the work finished. Use an address that is in Website addresses, never `file://`.
 
-1. **Connected:** scroll to the form. The "needs JavaScript" line is gone, the button is enabled, and `osf:ready` fires. The request that ends in `/token` answers with JSON that has `"ok":true`.
-2. **Turnstile**, if it is on: the widget is visible beside or above the button.
-3. **Blocked script:** the visitor must stay on the page. No message leaves in these two tests.
-   - Block `**/embed/osf.js*` and open the page. "This form is not available right now" replaces the empty form.
+1. **Before use:** open the page and touch nothing. The "needs JavaScript" line is gone and the button is enabled. With `focus`, there is no request to OSF or Cloudflare.
+2. **Connected:** click in a field. `osf:ready` fires. The request that ends in `/token` answers with JSON that has `"ok":true`.
+3. **Turnstile**, if it is on: the widget is then visible beside or above the button, in the right theme.
+4. **Blocked script:** the visitor must stay on the page. No message leaves in these two tests.
+   - Block `**/embed/osf.js*` and click in a field. "This form is not available right now" replaces the empty form.
    - Hold that request, fill in the form, press Send, and only then let the request fail. "Your message has not been sent" appears beside the button, and the text is still in the fields. In Playwright: `page.route('**/embed/osf.js*', async (route) => { await typed; await route.abort(); })`, and open the page with `waitUntil: 'domcontentloaded'`.
-4. **Widths:** check about 375px and 1280px. Nothing sticks out or overlaps.
-5. **Unchanged:** the script in the built page equals the original.
-6. **One real message:** ask the user to send it, and to check the inbox and **Submissions** in the admin panel.
+5. **Widths:** check about 375px and 1280px, light and dark if the website has both. Nothing sticks out or overlaps.
+6. **Unchanged:** the script in the built page equals the original. The notice is there with JavaScript off. A tick box is not ticked.
+7. **One real message:** ask the user to send it, and to check the inbox and **Submissions** in the admin panel.
 
 Report which tests you ran, and which are left for the user. If OSF cannot be reached from where you work, say so.
 
@@ -208,8 +226,8 @@ curl -i -H "Origin: https://www.example.com" https://forms.example.com/v1/form/F
 
 | Symptom | Likely cause | Check | Fix |
 | --- | --- | --- | --- |
-| "This form is not available right now", `token_failed` | the address is not in Allowed origins, often a local one | the command above answers `origin_not_allowed` | the user adds the exact origin in OSF |
-| the same, and the origin is listed | wrong key, or the form is not active | `unknown_form` | copy the embed code again, or activate the form |
+| "This form is not available right now", `token_failed` | the address is not in Website addresses, often a local one | the command above answers `origin_not_allowed` | the user adds the exact address in OSF |
+| the same, and the address is listed | wrong key, or the form is not active | `unknown_form` | copy the embed code again, or activate the form |
 | `script_failed` or `token_failed`, with HTML instead of JSON, even with status 200 | bot protection on the OSF hosting | open `/health` on the OSF address: it must show `"status":"ok"` | the owner asks the host to exempt the OSF address |
 | only some visitors fail | a VPN or privacy tool, or the host blocks their network | try without it, or on another network | exempt the OSF address; set a contact email |
 | "This form needs JavaScript." stays | the script is missing, changed or blocked by CSP | a console error; compare the script | paste it again unchanged; allow it in the CSP; on WordPress, copy new code from OSF 0.7.0 or newer |

@@ -75,9 +75,13 @@ const forms = JSON.parse(php(`
   use OpenSendForm\\Embed\\EmbedCode; use OpenSendForm\\Form\\FormRepository; use OpenSendForm\\Storage\\{Database, MigrationRunner};
   $db = Database::connect(getenv('DB_DSN')); (new MigrationRunner($db, '${ROOT}/migrations'))->migrate();
   $repo = new FormRepository($db); $out = [];
-  foreach (['plain' => [false, null], 'second' => [false, null], 'contact' => [false, 'hello@shop.example.net'], 'nojs' => [true, null], 'nojsTurnstile' => [true, null], 'party' => [false, null], 'shield' => [false, null]] as $name => [$nojs, $contact]) {
+  foreach (['plain' => [false, null], 'second' => [false, null], 'contact' => [false, 'hello@shop.example.net'], 'nojs' => [true, null], 'nojsTurnstile' => [true, null], 'party' => [false, null], 'shield' => [false, null], 'told' => [false, null], 'toldShield' => [false, null]] as $name => [$nojs, $contact]) {
     $form = $repo->createForm($name, 'owner@example.com', ['${SITE}'], 3, true, $nojs, $contact, $name === 'party');
-    if (in_array($name, ['nojsTurnstile', 'shield'], true)) { $repo->setTurnstile($form['id'], 'site', 'secret'); $form = $repo->findById($form['id']); }
+    if (in_array($name, ['nojsTurnstile', 'shield', 'toldShield'], true)) { $repo->setTurnstile($form['id'], 'site', 'secret'); $form = $repo->findById($form['id']); }
+    if (str_starts_with($name, 'told')) {
+      $repo->setPrivacy($form['id'], OpenSendForm\\Form\\PrivacySettings::fromInput('Example Ltd', '${SITE}/privacy', true, ''));
+      $form = $repo->findById($form['id']);
+    }
     $out[$name] = ['id' => $form['id'], 'key' => $form['form_key'], 'code' => EmbedCode::forForm($form, '${OSF}')];
   }
   echo json_encode($out);`));
@@ -272,7 +276,7 @@ async function shows(page, [heading, text], buttons) {
   equal('panel buttons', await panel(page).locator('button,a').allInnerTexts(), buttons);
 }
 
-const { plain, second, contact, nojs, nojsTurnstile, party, shield } = forms;
+const { plain, second, contact, nojs, nojsTurnstile, party, shield, told, toldShield } = forms;
 const focusMode = (form) => form.generated;
 const silent = (form) => form.code.replace('data-osf-embed=', 'data-osf-ui="none" data-osf-embed=');
 const oldCode = (form) => `<form action="${OSF}/v1/form/${form.key}/submit" method="post"
@@ -1968,6 +1972,89 @@ async function screenshots(folder) {
   await b.close();
   console.log(`Screenshots are in ${folder}`);
 }
+
+// --- The notice and the consent tick box -------------------------------------------
+
+const NOTICE = 'Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. Privacy policy';
+for (const width of WIDTHS) {
+  tests[`notice: ${width}px wide, light and dark, with and without JavaScript`] = async (b) => {
+    for (const colorScheme of ['light', 'dark']) {
+      for (const javaScriptEnabled of [false, true]) {
+        const t = await open(b, toldShield.generated, { turnstile: true, context: { ...at(width), colorScheme, javaScriptEnabled },
+          head: `${SHOP}<style>[type=checkbox]{display:inline;width:auto}:root{color-scheme:light dark}</style>` });
+        const notice = t.page.locator('[data-osf-notice]');
+        const what = `${colorScheme}, JavaScript ${javaScriptEnabled}`;
+        ok(`${what}: visible`, await notice.isVisible() && await notice.getByRole('link').isVisible());
+        equal(what, await notice.innerText(), NOTICE);
+        equal(`${what}: not ticked`, await t.page.isChecked('[name=consent]'), false);
+        if (javaScriptEnabled) {
+          await t.page.focus('[name=message]');
+          await connected(t);
+          await t.page.getByText('widget').waitFor();
+        }
+        const l = await layout(t.page);
+        ok(`${what}: no sideways scrolling`, !l.overflow);
+        const [above, inside, colours] = await notice.evaluate((n) => {
+          const r = n.getBoundingClientRect(), f = n.closest('form').getBoundingClientRect(), s = getComputedStyle(n);
+          return [r.bottom, r.left >= f.left && r.right <= f.right, [s.color, getComputedStyle(document.body).color, s.opacity]];
+        });
+        ok(`${what}: above the row`, above <= (l.row ?? l.send).top && above <= l.send.top);
+        ok(`${what}: inside the form`, inside);
+        equal(`${what}: the website's own colour`, [colours[0], colours[2]], [colours[1], '1']);
+        await t.context.close();
+      }
+    }
+  };
+}
+Object.assign(tests, {
+  async 'consent: nothing is sent without the tick, and the tick is in the message'(b) {
+    const t = await open(b, told.generated);
+    const text = unique('consent');
+    await fill(t.page, text);
+    await connected(t);
+    await button(t.page).click();
+    await t.page.waitForTimeout(500);
+    equal('the browser asks for it', [t.count('submit'), await t.page.evaluate(() => document.activeElement.name)], [0, 'consent']);
+    await t.page.getByLabel('I agree that Example Ltd may use my details to respond to my message.').check();
+    await button(t.page).click();
+    await sent(t.page);
+    equal('stored', stored(text).map((r) => JSON.parse(r.content).consent), ['yes']);
+    await press(t.page, 'OK');
+    await press(t.page, 'Send another');
+    equal('not ticked for the next message', await t.page.isChecked('[name=consent]'), false);
+    await t.context.close();
+  },
+  async 'consent: older code without the tick box still sends'(b) {
+    const before = told.generated.replace(/ *<label><input type="checkbox".*\n/, '').replace(/ *<p data-osf-notice>.*\n/, '');
+    ok('neither is there', !/consent|data-osf-notice/.test(before));
+    for (const code of [before, oldCode(told)]) {
+      const t = await open(b, code);
+      const text = unique('no-consent');
+      await fill(t.page, text);
+      await button(t.page).click();
+      await sent(t.page);
+      equal('stored', stored(text).map((r) => 'consent' in JSON.parse(r.content)), [false]);
+      await t.context.close();
+    }
+  },
+  // Older starters connect on any click in the form.
+  async 'box: opening the privacy policy contacts nobody and keeps the text'(b) {
+    const t = await open(b, toldShield.generated, { turnstile: true });
+    for (const typed of [false, true]) {
+      if (typed) await fill(t.page, 'keep me');
+      const count = t.requests.length;
+      const [tab] = await Promise.all([t.context.waitForEvent('page'), t.page.getByRole('link', { name: 'Privacy policy' }).click()]);
+      await tab.waitForURL(`${SITE}/privacy`);
+      await tab.close();
+      await t.page.waitForTimeout(500);
+      if (!typed) equal('requests', [count, t.requests.length], [0, 0]);
+      equal('text', await t.page.inputValue('[name=message]'), typed ? 'keep me' : '');
+    }
+    await connected(t);
+    await t.stayed();
+    await t.context.close();
+  },
+});
 
 // --- Runner -------------------------------------------------------------------------
 

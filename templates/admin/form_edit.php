@@ -1,4 +1,5 @@
 <?php
+use OpenSendForm\Form\PrivacySettings;
 use function OpenSendForm\Admin\h;
 use function OpenSendForm\Admin\icon;
 
@@ -30,7 +31,11 @@ use function OpenSendForm\Admin\icon;
  * @var string      $aiInstructions The embed code with instructions for an AI coding tool.
  * @var bool        $confetti
  * @var \OpenSendForm\Embed\EmbedStatus $embedStatus Existing forms only.
- * @var array{contact: string, nojs: bool, turnstile: bool} $savedForm Existing forms only: as saved.
+ * @var string      $owner        Website owner, as visitors know it, or empty.
+ * @var string      $privacyUrl   Address of the privacy policy, or empty.
+ * @var bool        $consent      Whether the embed code has a consent tick box.
+ * @var string      $consentLabel Its text, or empty for the standard one.
+ * @var array{contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: bool, consentLabel: string} $savedForm Existing forms only: as saved.
  */
 $action = $isNew ? '/admin/forms' : '/admin/forms/' . (int) $formId;
 
@@ -76,7 +81,11 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
       data-embed-settings
       data-saved-contact="<?= h($savedForm['contact']) ?>"
       data-saved-nojs="<?= $savedForm['nojs'] ? '1' : '' ?>"
-      data-saved-turnstile="<?= $savedForm['turnstile'] ? '1' : '' ?>"<?php endif; ?>>
+      data-saved-turnstile="<?= $savedForm['turnstile'] ? '1' : '' ?>"
+      data-saved-owner="<?= h($savedForm['owner']) ?>"
+      data-saved-privacy="<?= h($savedForm['privacy']) ?>"
+      data-saved-consent="<?= $savedForm['consent'] ? '1' : '' ?>"
+      data-saved-consent-label="<?= h($savedForm['consentLabel']) ?>"<?php endif; ?>>
     <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
 
     <div class="osf-field">
@@ -102,6 +111,46 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
         <p class="osf-embed-warning" data-embed-warning="contact" role="status"></p>
         <small>If the form cannot connect, visitors can write to this address instead.
             It is visible in your website's code, so it may attract spam.</small>
+    </div>
+
+    <div class="osf-field">
+        <label for="website_owner">Website owner (optional) <?= $marks ? $mark : '' ?></label>
+        <input type="text" id="website_owner" name="website_owner" value="<?= h($owner) ?>"
+               maxlength="<?= PrivacySettings::OWNER_MAX ?>">
+        <p class="osf-embed-warning" data-embed-warning="owner" role="status"></p>
+        <small>The name that visitors know, such as your company. The form says who will use
+            their details. Without a name it says "We".</small>
+    </div>
+
+    <div class="osf-field">
+        <label for="privacy_url">Privacy policy address (optional) <?= $marks ? $mark : '' ?></label>
+        <input type="url" id="privacy_url" name="privacy_url" value="<?= h($privacyUrl) ?>"
+               placeholder="https://example.com/privacy">
+        <p class="osf-embed-warning" data-embed-warning="privacy" role="status"></p>
+        <?php if ($privacyUrl === ''): ?>
+            <p><small><strong>Recommended:</strong> add the address of your privacy policy, so that
+                visitors can read it before they send the form.</small></p>
+        <?php endif; ?>
+        <small>The full address, starting with https://. The form links to it.</small>
+    </div>
+
+    <div class="osf-field">
+        <label for="consent">
+            <input type="checkbox" id="consent" name="consent" value="1" <?= $consent ? 'checked' : '' ?>>
+            Ask for consent with a tick box <?= $marks ? $mark : '' ?>
+
+        </label>
+        <p class="osf-embed-warning" data-embed-warning="consent" role="status"></p>
+        <small>Most contact forms do not need this. Use it only if you rely on consent, for
+            example for sensitive details.</small>
+    </div>
+
+    <div class="osf-field">
+        <label for="consent_label">Text beside the tick box (optional)</label>
+        <input type="text" id="consent_label" name="consent_label" value="<?= h($consentLabel) ?>"
+               maxlength="<?= PrivacySettings::LABEL_MAX ?>"
+               placeholder="<?= h(PrivacySettings::defaultConsentText($owner)) ?>">
+        <small>Only used with the tick box. Leave it empty for the standard text.</small>
     </div>
 
     <div class="osf-field">
@@ -208,7 +257,8 @@ $mark = '<span class="osf-badge osf-badge--info">changes embed code</span>';
             installation, and looks after the visitor's message if that fails.
             Edit the fields between the <code>&lt;label&gt;</code> tags to suit -
             the <code>&lt;form&gt;</code> tag, the hidden field, the button's
-            <code>type</code> and the script must stay as they are.</p>
+            <code>type</code> and the script must stay as they are. You may style and
+            translate the notice about personal details, but do not remove it.</p>
         <p><strong>Without JavaScript:</strong>
             <?php if ($turnstileSitekey !== '' && $turnstileSecretSet): ?>
                 visitors cannot send this form, because Turnstile needs JavaScript.

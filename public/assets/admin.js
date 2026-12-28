@@ -191,8 +191,9 @@
     }
 
     // --- Embed code: settings that change it --------------------------
-    // The same rule as EmbedCode::settings(): the contact email is in the code, and
-    // so are Turnstile, and sending without JavaScript unless Turnstile is on.
+    // The same rule as EmbedCode::settings(): the contact email, the website owner and
+    // the privacy policy address are in the code, and so are Turnstile, sending without
+    // JavaScript unless Turnstile is on, and the consent tick box with its text.
     function initEmbedSettings() {
         var form = document.querySelector('form[data-embed-settings]');
         if (!form) {
@@ -202,7 +203,11 @@
         var saved = {
             contact: form.getAttribute('data-saved-contact'),
             nojs: form.getAttribute('data-saved-nojs') === '1',
-            turnstile: form.getAttribute('data-saved-turnstile') === '1'
+            turnstile: form.getAttribute('data-saved-turnstile') === '1',
+            owner: form.getAttribute('data-saved-owner'),
+            privacy: form.getAttribute('data-saved-privacy'),
+            consent: form.getAttribute('data-saved-consent') === '1',
+            consentLabel: form.getAttribute('data-saved-consent-label')
         };
 
         function warn(name, on) {
@@ -224,6 +229,10 @@
             warn('contact', fields.contact_email.value.trim() !== saved.contact);
             warn('nojs', changes && nojs !== saved.nojs);
             warn('turnstile', turnstile !== saved.turnstile);
+            warn('owner', fields.website_owner.value.trim() !== saved.owner);
+            warn('privacy', fields.privacy_url.value.trim() !== saved.privacy);
+            warn('consent', fields.consent.checked !== saved.consent
+                || (saved.consent && fields.consent_label.value.trim() !== saved.consentLabel));
         }
 
         form.addEventListener('input', update);

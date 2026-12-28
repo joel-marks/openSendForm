@@ -19,7 +19,7 @@ use RuntimeException;
 final class AiInstructions
 {
     /** The size limit of the general file, in bytes. */
-    public const MAX_BYTES = 16384;
+    public const MAX_BYTES = 18432;
 
     /**
      * @param array<string, mixed> $form    A hydrated form (see FormRepository).
@@ -45,6 +45,11 @@ final class AiInstructions
         if ($settings['contact'] !== '') {
             $details['Public contact email'] = $settings['contact'];
         }
+        $details += [
+            'Website owner' => $settings['owner'] === '' ? 'not set' : self::line($settings['owner']),
+            'Privacy policy address' => $settings['privacy'] === '' ? 'not set' : self::line($settings['privacy']),
+            'Consent tick box' => $settings['consent'] === '' ? 'off' : 'on',
+        ];
 
         $text = "# This form\n\n"
             . "The details and the embed code of one form in openSendForm. General instructions follow below.\n\n";

@@ -339,6 +339,34 @@ final class FormRepository
     }
 
     /**
+     * Save the website owner, the privacy policy address and the consent tick box.
+     *
+     * @return bool True if a row was updated.
+     */
+    public function setPrivacy(int $id, PrivacySettings $privacy): bool
+    {
+        $statement = $this->db->execute(
+            'UPDATE forms
+                SET website_owner = :owner,
+                    privacy_url = :url,
+                    consent = :consent,
+                    consent_label = :label,
+                    updated_at = :now
+              WHERE id = :id',
+            [
+                'owner'   => $privacy->owner === '' ? null : $privacy->owner,
+                'url'     => $privacy->policyUrl === '' ? null : $privacy->policyUrl,
+                'consent' => $privacy->consent ? 1 : 0,
+                'label'   => $privacy->consentLabel === '' ? null : $privacy->consentLabel,
+                'now'     => self::now(),
+                'id'      => $id,
+            ]
+        );
+
+        return $statement->rowCount() > 0;
+    }
+
+    /**
      * Remember the embed code that the admin copied (see Embed\EmbedStatus).
      *
      * @param array<string, mixed> $record
@@ -545,6 +573,11 @@ final class FormRepository
             // And for these two and migration 015.
             'last_delivery'   => is_array($lastDelivery) ? $lastDelivery : null,
             'delivery_alerts' => is_array($alerts) ? $alerts : null,
+            // And for these four and migration 017.
+            'website_owner'   => isset($row['website_owner']) ? (string) $row['website_owner'] : null,
+            'privacy_url'     => isset($row['privacy_url']) ? (string) $row['privacy_url'] : null,
+            'consent'         => (int) ($row['consent'] ?? 0),
+            'consent_label'   => isset($row['consent_label']) ? (string) $row['consent_label'] : null,
             'turnstile_sitekey' => isset($row['turnstile_sitekey']) && $row['turnstile_sitekey'] !== null
                 ? (string) $row['turnstile_sitekey'] : null,
             'turnstile_secret'  => isset($row['turnstile_secret']) && $row['turnstile_secret'] !== null

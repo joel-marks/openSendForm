@@ -41,7 +41,8 @@ $embedAction = '/admin/forms/' . (int) $formId . '/embed';
             <?php endforeach; ?>
         </ul>
         <p>If you changed the fields on your website, replace only these parts. Replacing everything with
-            the <a href="#embed">full embed code</a> would overwrite your own fields.</p>
+            the <a href="#embed">full embed code</a> would overwrite your own fields.
+            If you translated a text, translate the new one too.</p>
         <form id="embed-parts-copied" method="post" action="<?= h($embedAction) ?>/copied">
             <input type="hidden" name="_csrf" value="<?= h($csrf) ?>">
             <input type="hidden" name="fingerprint" value="<?= h($embedStatus->fingerprint) ?>">

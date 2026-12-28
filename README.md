@@ -39,6 +39,8 @@ compliance; what your own privacy notice must say is up to you.
 | The delivery record: form, website, times, status and last error, without the message | 30 days after the message was delivered or deleted |
 | The visitor's IP address | Never stored. To limit how often someone can send or sign in, a keyed hash of it is kept for a time window (1 minute for submissions, 15 minutes for sign-ins) and deleted by the next clean-up after that |
 | Browser details | Never stored |
+| A form's settings, among them the website owner's name, the privacy policy address and the text of the consent tick box. Purpose: to run the form and to tell visitors who uses their details. These three are public, in the website's code | Until you change them or delete the form |
+| A tick in the consent box, if the form has one. It is a field of the message like any other. Purpose: to show the recipient that the visitor agreed | With the message: deleted at once when it is delivered |
 | An administrator's sign-in session, in `var/sessions/`, with one cookie. Purpose: to stay signed in while working | Ends after 2 hours without use, and after 12 hours in any case; the file is deleted by the next clean-up |
 | An administrator's remembered devices: a short name such as "Firefox on macOS", dates, and a hash of the key in a second cookie. Purpose: to sign in on that device without a password or code. Only if the administrator ticks the box | 30 days after the sign-in, or sooner when removed |
 | The database copies that upgrades make | 30 days, and the 3 newest at most |
@@ -332,7 +334,10 @@ Mailpit first (`SMTP_HOST=localhost`, `SMTP_PORT=1025`).
    ```
    The message is stored until it is delivered, and deleted at once after that.
    `--keep-days=1` to `--keep-days=5` sets how long an undelivered one is kept (3 by
-   default); `php bin/osf form:keep-days ID DAYS` changes it later.
+   default); `php bin/osf form:keep-days ID DAYS` changes it later. `--owner=NAME`,
+   `--privacy-url=URL`, `--consent=on` and `--consent-label=TEXT` fill in the notice about
+   personal details and the consent tick box; `php bin/osf form:privacy ID` with the same options
+   changes them later.
 
 2. Start the dev server:
    ```
@@ -522,7 +527,8 @@ the left (above the content on narrow screens). Bookmarks from before version
   delivery problems, each linking through to the filtered submissions view.
 - **Forms** (`/admin/forms`) - list every form (public key with a copy
   button, recipient, active and Turnstile badges) and create/edit them:
-  recipient, an optional public contact email, allowed origins (one per line),
+  recipient, an optional public contact email, the website owner and privacy policy address
+  for the notice in the form, an optional consent tick box, allowed origins (one per line),
   how many days undelivered messages are kept, active state and the optional Turnstile
   key pair. Forms can be enabled/disabled from the list. A badge in the list, and a notice on the
   form's page, say when a website needs new embed code.
@@ -822,7 +828,7 @@ Paste one piece of code into any website. The admin **form-edit** screen shows i
 with your form's key and this installation's URL (**Embed code** panel, with a copy button).
 It is a plain HTML form and a small script, the *starter*. Edit the fields to taste; keep the
 `<form>` tag with its `data-osf-*` attributes, the hidden `_osf_hp` field, the button's `type`
-and the script as they are:
+and the script as they are. Style and translate the notice about personal details, but keep it:
 
 ```html
 <form data-osf-key="osf_YOURKEY" data-osf-url="https://forms.example.com" data-osf-embed="2" data-osf-load="focus">
@@ -833,6 +839,7 @@ and the script as they are:
     <textarea name="message" required></textarea>
   </label>
   <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">
+  <p data-osf-notice>We will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered.</p>
   <p data-osf-note>This form needs JavaScript.</p>
   <button type="submit" disabled>Send</button>
 </form>
@@ -859,7 +866,7 @@ const adopt = (form) => {
 	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
 	const typed = () => [...form.elements].some((f) => f.type === 'hidden' ? 0 : f.selectedIndex > 0
 		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value));
-	// The visible fields as "Label: value" lines.
+	// The visible fields.
 	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
 		const found = form.elements[name], f = found.type ? found : found[0];
 		const box = /checkbox|radio/.test(f.type);
@@ -997,7 +1004,7 @@ const adopt = (form) => {
 		pending = 0;
 	};
 	const retry = () => { if (state !== 'failed' || doc.hidden || !form.isConnected) return; connect(); };
-	const begin = () => { if (!state) connect(); };
+	const begin = (e) => { if (state || e?.target.closest('a')) return; connect(); };
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		tried = 1;
@@ -1018,7 +1025,7 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
-	// A row with an empty box for Turnstile. osf.js has the same CSS.
+	// Room for Turnstile. osf.js has the same CSS.
 	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
 		const { marginBlock } = getComputedStyle(button);
 		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });
@@ -1063,17 +1070,29 @@ without JavaScript** on (`forms.allow_nojs`): its code keeps the `action` and a 
 visitor without JavaScript is taken to the openSendForm address, which shows whether the message was
 sent. That knowingly gives up the token's min-time bot check for those messages; the origin
 allowlist, rate limits, honeypot and email validation still apply. A form with Turnstile cannot be
-sent without JavaScript either way, so it gets the default code: with *Allow submissions without
-JavaScript* on, turning Turnstile on or off changes the embed code, and you need to copy it again.
+sent without JavaScript either way, so it gets the default code.
 
-**When to copy it again.** An upgrade never forces you to. Only two settings are part of the code:
-*Contact email* and *Allow submissions without JavaScript* (with that one on, also turning Turnstile
-on or off). They are marked on the form's page. The page remembers the code that you last copied,
+**The notice** (`<p data-osf-notice>`) says who uses the visitor's details, and that openSendForm
+normally deletes its copy after delivery. It is plain HTML, so it can be read without JavaScript.
+*Website owner* on the form's page puts a name in it instead of "We", and *Privacy policy address*
+(a full https address) adds a link. That link opens in a new tab, so that nobody loses what they typed.
+
+**The consent tick box** is off by default. Most contact forms do not need it: use it only if you rely
+on consent, for example for sensitive details. *Ask for consent with a tick box* adds a required,
+unticked box named `consent`, with a text that you can change. The email then says "Consent: yes".
+**The server accepts a message without the tick,** because websites with older embed code would otherwise
+stop working. So a missing line in the email means that no consent was given there.
+
+**When to copy it again.** An upgrade never forces you to. These settings are part of the code:
+*Contact email*, *Website owner*, *Privacy policy address*, the consent tick box and its text, *Allow
+submissions without JavaScript*, and turning Turnstile on or off. They are marked on the form's page. The page remembers the code that you last copied,
 says when your website needs new code, and offers the changed lines separately, so that you can keep
 your own fields.
 
-**Connecting.** The starter loads `osf.js` and asks for a submit token when the form is within about
-one screen height, or as soon as someone uses it. The connection counts as working only when
+**Connecting.** Nothing is requested from openSendForm or Cloudflare until someone clicks in the form,
+moves into a field or presses Send; opening a link in the form does not count. Then the starter loads
+`osf.js` and asks for a submit token. With `data-osf-load="near"`, and in code from before 0.10.0, it
+does so when the form is within about one screen height. The connection counts as working only when
 openSendForm itself answered with a token and, for a form with Turnstile, the widget has loaded.
 A security check page from the hosting server does not count, whatever its status code. If someone
 sends the form before that, the button says "Connecting" and the message goes out as soon as it can.
@@ -1113,15 +1132,19 @@ input, and an expired token is replaced invisibly.
 | Attribute | Meaning |
 | --- | --- |
 | `data-osf-key`, `data-osf-url` | the form and the installation; filled in for you |
-| `data-osf-embed` | the format of the embed code, always `1` so far; filled in for you |
+| `data-osf-embed` | the format of the embed code, now `2`; filled in for you |
 | `data-osf-contact` | the public contact email for the panels; leave it out for no email buttons |
-| `data-osf-load="focus"` | make no request at all until someone uses the form |
+| `data-osf-turnstile` | the form uses Turnstile, so the starter keeps a place free for the widget; filled in for you |
+| `data-osf-load` | `focus`, as in the generated code: no request at all until someone uses the form. `near`, or no attribute: connect when the form is near the screen |
+| `data-osf-theme` | `light`, `dark` or `system` (default) for the Turnstile widget. Read when the form connects |
 | `data-osf-ui="none"` | no built-in UI; use the events below |
 | `data-osf-layout="none"` | leave the button where it is when the form uses Turnstile |
 
-**The Turnstile row.** For a form with Turnstile, the widget is on the left and your button on the
+**The Turnstile row.** For a form with Turnstile, your button is on the left and the widget on the
 right of one row, and the space for the widget is kept free before it appears. If the form is too
-narrow for both, the button goes below the widget at full width. The width of the form decides, not
+narrow for both, the widget is above the button, which gets the full width. The widget has a fixed size
+(300 x 65 pixels, or 150 x 140 in a form under 300 pixels wide): never scale or style it. For rounded
+corners, set `border-radius` and `overflow: hidden` on the wrapper `.osf-cf`. The width of the form decides, not
 that of the window. Your button keeps its own styling; it is moved into a `<div class="osf-row">`, so
 a CSS rule like `form > button` no longer matches it. `data-osf-layout="none"` puts the widget above
 the button instead and does not move it.

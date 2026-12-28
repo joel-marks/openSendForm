@@ -20,7 +20,7 @@ const adopt = (form) => {
 	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
 	const typed = () => [...form.elements].some((f) => f.type === 'hidden' ? 0 : f.selectedIndex > 0
 		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value));
-	// The visible fields as "Label: value" lines.
+	// The visible fields.
 	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
 		const found = form.elements[name], f = found.type ? found : found[0];
 		const box = /checkbox|radio/.test(f.type);
@@ -158,7 +158,7 @@ const adopt = (form) => {
 		pending = 0;
 	};
 	const retry = () => { if (state !== 'failed' || doc.hidden || !form.isConnected) return; connect(); };
-	const begin = () => { if (!state) connect(); };
+	const begin = (e) => { if (state || e?.target.closest('a')) return; connect(); };
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		tried = 1;
@@ -179,7 +179,7 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
-	// A row with an empty box for Turnstile. osf.js has the same CSS.
+	// Room for Turnstile. osf.js has the same CSS.
 	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
 		const { marginBlock } = getComputedStyle(button);
 		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });

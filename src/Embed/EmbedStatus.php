@@ -72,12 +72,34 @@ final class EmbedStatus
             $nojs ? 'sending without JavaScript' : '',
             $settings['turnstile'] !== $copied['turnstile'] ? 'Turnstile' : '',
         ]);
-        $parts = [[
-            'name' => 'The opening form tag',
-            'why'  => implode(', ', $why),
-            'code' => EmbedCode::formTag($url, (string) $form['form_key'], $settings['contact'], $settings['nojs'], $settings['turnstile']),
-        ]];
-        $removed = [];
+        $parts = $removed = [];
+        if ($why !== []) {
+            $parts[] = [
+                'name' => 'The opening form tag',
+                'why'  => implode(', ', $why),
+                'code' => EmbedCode::formTag($url, (string) $form['form_key'], $settings['contact'], $settings['nojs'], $settings['turnstile']),
+            ];
+        }
+        if ($settings['consent'] === '' && $copied['consent'] !== '') {
+            $removed[] = EmbedCode::consent($copied['consent']);
+        } elseif ($settings['consent'] !== $copied['consent']) {
+            $parts[] = [
+                'name' => 'The consent tick box, above the notice',
+                'why'  => $copied['consent'] === '' ? 'new' : 'its text',
+                'code' => EmbedCode::consent($settings['consent']),
+            ];
+        }
+        $why = array_filter([
+            $settings['owner'] !== $copied['owner'] ? 'website owner' : '',
+            $settings['privacy'] !== $copied['privacy'] ? 'privacy policy address' : '',
+        ]);
+        if ($why !== []) {
+            $parts[] = [
+                'name' => 'The notice about personal details, above the button',
+                'why'  => implode(', ', $why),
+                'code' => EmbedCode::notice($settings['owner'], $settings['privacy']),
+            ];
+        }
         if ($nojs && $settings['nojs']) {
             $removed[] = EmbedCode::NOTE;
         } elseif ($nojs) {
@@ -107,7 +129,7 @@ final class EmbedStatus
      * if it is neither, because the settings changed in the meantime.
      *
      * @param array<string, mixed> $form
-     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, script: string}|null
+     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string, script: string}|null
      */
     public static function recordFor(array $form, string $baseUrl, string $fingerprint): ?array
     {
@@ -132,18 +154,18 @@ final class EmbedStatus
      * The settings behind the last copied code, or null if none is recorded.
      *
      * @param array<string, mixed> $form
-     * @return array{contact: string, nojs: bool, turnstile: bool}|null
+     * @return array{contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string}|null
      */
     public static function copiedSettings(array $form): ?array
     {
         $copied = self::copied($form);
 
-        return $copied === null ? null : array_intersect_key($copied, ['contact' => 1, 'nojs' => 1, 'turnstile' => 1]);
+        return $copied === null ? null : array_intersect_key($copied, EmbedCode::settings($form));
     }
 
     /**
      * @param array<string, mixed> $form
-     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, script: string}|null
+     * @return array{fingerprint: string, url: string, contact: string, nojs: bool, turnstile: bool, owner: string, privacy: string, consent: string, script: string}|null
      */
     private static function copied(array $form): ?array
     {
@@ -159,6 +181,10 @@ final class EmbedStatus
             'nojs'        => (bool) ($record['nojs'] ?? false),
             // Not recorded before format 2. That code works either way, so it is no change.
             'turnstile'   => (bool) ($record['turnstile'] ?? EmbedCode::settings($form)['turnstile']),
+            // Not recorded before these existed: that code has no notice and no tick box.
+            'owner'       => (string) ($record['owner'] ?? ''),
+            'privacy'     => (string) ($record['privacy'] ?? ''),
+            'consent'     => (string) ($record['consent'] ?? ''),
             'script'      => (string) ($record['script'] ?? ''),
         ];
     }

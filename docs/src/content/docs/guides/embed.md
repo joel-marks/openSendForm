@@ -63,14 +63,53 @@ You can add, remove and reorder fields. You can also change the text on the butt
 ### What must stay as it is
 
 - the attributes on the `<form>` tag
+- the notice about personal details, above the button. You may change its look and translate it, but do not remove it. See [The notice](#the-notice-about-personal-details)
+- the consent tick box, if you turned it on. Do not tick it in advance
 - the hidden field `_osf_hp`, a trap for spam robots. If it becomes visible and somebody fills it in, the message is thrown away
 - the line "This form needs JavaScript.", which disappears by itself
 - `type="submit"` and `disabled` on the button. The script turns the button on
 - everything in the `<script>`
 
+## The notice about personal details
+
+Every form says what happens to the visitor's details:
+
+> Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. Privacy policy
+
+Fill it in on the form's page, under **Forms**:
+
+1. **Website owner (optional):** the name that visitors know. Without it, the notice starts with "We".
+2. **Privacy policy address (optional):** the full address, starting with `https://`. Without it there is no link. We recommend that you add it.
+3. Press **Save changes**, and copy the embed code again.
+
+The notice is plain HTML with the attribute `data-osf-notice`, so your own CSS applies to it. For example:
+
+```css
+[data-osf-notice] {
+  font-size: 0.875rem;
+}
+```
+
+You can translate it on your website. Say the same thing, no more and no less.
+
+### A tick box for consent
+
+Most contact forms do not need this. Use it only if you rely on consent, for example for sensitive details. Turn on **Ask for consent with a tick box**, save, and copy the code again. The form then has a required box that is not ticked, and the email says "Consent: yes".
+
+If your CSS makes text fields as wide as the form, it may stretch the tick box too. This puts it back beside its text:
+
+```css
+[name="consent"] {
+  display: inline;
+  width: auto;
+}
+```
+
+openSendForm accepts a message without the tick, because a website with older embed code would otherwise stop working. More in [the data protection guide](/guides/data-protection/#the-consent-tick-box).
+
 ## Attributes
 
-These are on the `<form>` tag. The first four are filled in for you.
+These are on the `<form>` tag. The first six are filled in for you.
 
 | Attribute | What it does |
 | --- | --- |
@@ -78,24 +117,22 @@ These are on the `<form>` tag. The first four are filled in for you.
 | `data-osf-url` | The address of your openSendForm installation |
 | `data-osf-embed` | The format of the embed code |
 | `data-osf-contact` | The **Contact email** of the form, if you have set one |
+| `data-osf-turnstile` | The form uses Turnstile, so the script keeps a place free for it |
+| `data-osf-load="focus"` | Loads nothing until somebody uses the form. You may change it to `near`, see [below](#when-the-form-connects) |
 
 You can add these yourself:
 
 | Attribute | What it does |
 | --- | --- |
-| `data-osf-load="focus"` | Loads nothing until somebody uses the form |
+| `data-osf-theme` | `light` or `dark` for the Turnstile box. Without it, or with `system`, the box follows the visitor's device |
 | `data-osf-layout="none"` | Leaves the button in its place when the form uses Turnstile |
 | `data-osf-ui="none"` | Shows no messages. You must then show every message yourself, with your own script |
 
 ### When the form connects
 
-The form makes no request when the page opens. It connects when the visitor scrolls to within about one screen of it. You do not have to delay the script yourself.
+Nothing is contacted until the form is used. The form connects when somebody clicks in it, moves into a field or presses the button. Opening the privacy policy from the form does not count. You do not have to delay the script yourself.
 
-If your privacy page says that nothing loads from other addresses before the visitor acts, use `data-osf-load="focus"`:
-
-```html
-<form data-osf-load="focus" data-osf-key="..." data-osf-url="...">
-```
+If you want the Turnstile box to be ready earlier, change `data-osf-load="focus"` to `data-osf-load="near"`. The form then connects when the visitor scrolls to within about one screen of it, before they do anything. Code from before version 0.10.0 always works like that.
 
 ## Styling
 
@@ -122,7 +159,20 @@ form {
 }
 ```
 
-If the form uses Turnstile, the button moves into one row with the Turnstile box. A CSS rule such as `form > button` then no longer applies. Give the button a class instead.
+If the form uses Turnstile, the button moves into one row with the Turnstile box: the button on the left, the box on the right. In a narrow form the box is above the button. Until the form is used, the box is an empty grey area. A CSS rule such as `form > button` then no longer applies. Give the button a class instead.
+
+To give the Turnstile box the rounded corners of your fields, style the wrapper around it, never the widget inside:
+
+```css
+.osf-cf {
+  border-radius: 8px;
+  overflow: hidden;
+}
+```
+
+Put it in CSS for the whole website. Styles that belong to one component, as in Astro or Vue, do not reach it.
+
+The widget has a fixed size: 300 by 65 pixels, or 150 by 140 in a very narrow form. Do not scale it.
 
 ## WordPress and page builders
 
@@ -176,8 +226,14 @@ If you set a **Contact email** for the form, visitors also get a button to write
 
 An upgrade of openSendForm does not force you to change your website. Only the settings marked **changes embed code** do:
 
+- **Website owner**
+- **Privacy policy address**
+- **Ask for consent with a tick box**, and its text
 - **Contact email**
-- **Allow submissions without JavaScript**. While that is on, turning Turnstile on or off also counts
+- **Allow submissions without JavaScript**
+- turning **Cloudflare Turnstile** on or off
+
+When you replace the code, keep your own fields, classes, translations and the attributes that you added yourself.
 
 The form's page remembers the code you last copied, and tells you where you stand:
 
@@ -192,7 +248,7 @@ openSendForm cannot see your website. It only knows what you copied. **Copy AI i
 ## Test it
 
 1. Open the published page. Use its web address, not a file on your computer.
-2. Check that the button works and that "This form needs JavaScript." is gone.
+2. Check that "This form needs JavaScript." is gone, and that the notice above the button is right.
 3. Look at it on a phone too.
 4. Send one message with a real email address.
 5. Check the inbox, and **Submissions** in the admin panel.

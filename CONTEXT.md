@@ -1,6 +1,6 @@
 # openSendForm — current state
 
-Last updated: 2026-12-27 (Turnstile box, branch `release/forms`, not released, Claude Code)
+Last updated: 2026-12-28 (privacy notice, branch `feature/privacy-notice` for `release/forms`, not released, Claude Code)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one
@@ -12,8 +12,9 @@ changed the starter so that it works in WordPress, and only WordPress websites n
 0.8.0 brought the data protection rules below (migration 015) and the guide about them. 0.9.0: longer sessions, remembered
 devices (migration 016), the current password for more changes.
 **Next release: the forms sprints collect on `release/forms`,** not on main, because main publishes the website.
-Done there: the reserved Turnstile box, themes and loading on first use (embed format 2).
-Suite: **1314 tests**, plus 150 embed and 12 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
+Done there: the reserved Turnstile box, themes and loading on first use (embed format 2); the notice about personal details,
+the privacy policy link, the consent tick box (migration 017) and version 3 of the AI instructions.
+Suite: **1487 tests**, plus 157 embed and 13 admin browser checks each in Firefox and Chromium. CI runs the tests + a package build/verify on every PR/push.
 **MySQL does not work, see Open items.**
 
 ## Data protection (rules: top of CLAUDE.md; table for users: README)
@@ -93,11 +94,16 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **Never customise the Cloudflare Turnstile widget** (Joel, 2026-12-27). Use only its documented options. Do not hide, scale,
   filter, cover or imitate it. Styling applies only to our own wrapper.
 
+- **Notice:** every form has `<p data-osf-notice>` above the button: plain HTML, so it needs no JavaScript and a website can style and
+  translate it. It must never claim more than the code does. `Form\PrivacySettings` checks and tidies website owner, privacy policy
+  address (https only), consent and its text for the panel and `bin/osf form:privacy`. The link opens in a new tab.
+- **Consent tick box:** off by default; `name="consent" value="yes" required`, never ticked. The email says "Consent: yes". **The server
+  never requires it:** older code has none. Braces and square brackets in these texts become entities (Astro, Vue, Hugo, WordPress).
 - `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
-  starter `templates/embed/starter.js` (limit 9.5 KB, now 9,722 bytes of 9,728; no `&`, no `<`). The README and `tests/embed-manual.html`
+  starter `templates/embed/starter.js` (limit 9.5 KB, now 9,713 bytes of 9,728; no `&`, no `<`). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - **Loading:** generated code has `data-osf-load="focus"`: no request to openSendForm or Cloudflare until a click, a tap, Tab or
-  Send (`focusin`, `click`, `submit`). `near`, or no attribute (older code), connects within one screen height.
+  Send (`focusin`, `click`, `submit`), but not a link in the form, such as the privacy policy. `near`, or no attribute (older code), connects within one screen height.
 - The starter loads `osf.js` and owns connecting, both failure panels, retries, copy and email. Limit for `osf.js`: 30 KB (now 30,713 of 30,720 bytes).
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
   customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
@@ -132,7 +138,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`.
 
 ## Instructions for AI coding tools (0.7.0)
-- **One master: `templates/embed/osf-integration.md`** (limit 16 KB, now 14,882 bytes, ASCII, version 2). Ships in the zip; the
+- **One master: `templates/embed/osf-integration.md`** (limit 18 KB, now 18,335 bytes, ASCII, version 3, needs 0.10.0). Ships in the zip; the
   website publishes it at build time. Raise its version and date when it changes; that alone redeploys the site.
 - `Embed\AiInstructions::forForm` puts the form's public details and exact embed code above it, from named values
   only: never the recipient, the Turnstile keys or other settings. Copying it counts as copying the embed code.
@@ -147,8 +153,9 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   address, settings, script hash; migration 014). States: changed (amber, badge in the list), newer (starter only,
   neutral), legacy (`embed_notice`, set by the migration for existing forms, dismissible), none.
 - It compares at the address in the copied code; another admin address gives a separate note.
-- Only `EmbedCode::settings()` affects the code: contact email, sending without JavaScript, Turnstile. Codes copied before format 2
-  have no Turnstile record and are never called out of date for it. admin.js repeats that rule for the live warning: keep them equal.
+- Only `EmbedCode::settings()` affects the code: contact email, sending without JavaScript, Turnstile, website owner, privacy policy
+  address, consent text. Each changed line is offered by itself. Codes copied before the notice existed count as having none, so they
+  are "newer" until one of these settings is used. Codes copied before format 2 have no Turnstile record and are never called out of date for it. admin.js repeats that rule for the live warning: keep them equal.
 - `POST /admin/forms/{id}/embed/copied` records only if the posted fingerprint is the current code's.
 - Saving a form now stays on its edit page.
 
@@ -274,9 +281,9 @@ installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app
 - Docs URLs (opensendform.com/guides/...) are permanent.
 
 ## Open items
-- QUESTIONS.md, Turnstile box: decisions to confirm, and sentences in the README, guides and AI instructions that are no longer
-  true. **They must be corrected before the release** (sprint 5 for the AI instructions).
-- `starter.js` and `osf.js` are at their limits: the next change needs room first.
+- **Version number:** the AI instructions and guides say that the next release is **0.10.0**. If it gets another number, change them.
+- QUESTIONS.md, privacy notice and Turnstile box: decisions to confirm. The sentences listed there as no longer true are corrected.
+- `starter.js`, `osf.js` and the AI instructions are at their limits: the next change needs room first.
 - QUESTIONS.md, remembered devices: decisions to confirm.
 - QUESTIONS.md, data protection core and data protection guide: decisions to confirm. Among them: `monitor_checks` has no deletion time.
 - Embed: old embed code still posts natively if `osf.js` itself is blocked; websites need the new code.

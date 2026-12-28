@@ -3163,3 +3163,19 @@ and operator-approved.
 - Sizes: starter.js 9,722 bytes, osf.js 30,713 bytes, just under the new limits.
 - Deviations: a touch that only scrolls no longer connects the form (`click` instead of `pointerdown`). README prose, guides and AI
   instructions were not updated, as the prompt says; the sentences that are no longer true are listed in QUESTIONS.md, Turnstile box, 12.
+
+
+## 2026-12-28 - Privacy notice, consent tick box, AI instructions 3
+- Branch: feature/privacy-notice, from release/forms (pull request to release/forms open, not merged, not released)
+- Tasks: all 9. Website owner and privacy policy address per form, in the panel and in `bin/osf form:create` and `form:privacy`; the notice
+  in every embed code; the optional consent tick box with its own text; each changed line offered by itself; migration 017; AI instructions
+  version 3 (18,335 bytes, limit 18 KB); data protection, embed, Build with AI and Turnstile guides, README, manual test page.
+- Acceptance: the AI instructions were followed in a scratch Astro site with its own light and dark switch, on Cloudflare's test keys, with
+  real sends to Mailpit in both browsers. Unclear, and fixed: the rule for rounded corners had no effect in Astro's scoped styles; no
+  example of how a script sets the theme; the website's CSS stretched the tick box; it was not said that the owner, the policy and the tick
+  box must be settled before building, as they change the code; the Astro example read as if only the fields belong in the form. The
+  project was removed.
+- Test results: PHPUnit 1487 tests OK, run file by file, 6 at a time. Docs build, link check and 19 checker tests OK. `embed-admin.mjs` 13 of 13 in
+  both browsers. `embed-resilience.mjs` 157 of 157 in Firefox 153 and 156 of 157 in Chromium 151: one check
+  ("submit answered with HTML 403") timed out while a build ran beside it, and passed 4 of 4 times when repeated.
+- Deviations: a link in the form no longer connects it (starter). Decisions beyond the prompt are in QUESTIONS.md, privacy notice.

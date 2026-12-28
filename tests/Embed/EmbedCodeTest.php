@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenSendForm\Tests\Embed;
 
 use OpenSendForm\Embed\EmbedCode;
+use OpenSendForm\Form\PrivacySettings;
 use OpenSendForm\Version;
 use PHPUnit\Framework\TestCase;
 
@@ -77,6 +78,82 @@ final class EmbedCodeTest extends TestCase
         $form = self::formPart(EmbedCode::build('https://f.example', 'osf_KEY', "o'neil@example.com"));
 
         self::assertStringContainsString('data-osf-contact="o&#039;neil@example.com"', $form);
+    }
+
+    // --- The notice and the consent tick box ----------------------------------------
+
+    /**
+     * Every combination of the settings, each with exactly its own lines.
+     *
+     * @dataProvider combinations
+     */
+    public function testEveryCombinationOfTheSettings(
+        string $owner, string $url, bool $consent, string $label, bool $turnstile, bool $nojs, string $contact
+    ): void {
+        $code = EmbedCode::forForm([
+            'form_key' => 'osf_KEY', 'contact_email' => $contact, 'allow_nojs' => $nojs ? 1 : 0,
+            'turnstile_sitekey' => $turnstile ? 'site' : null, 'turnstile_secret' => $turnstile ? 'secret' : null,
+            'website_owner' => $owner, 'privacy_url' => $url, 'consent' => $consent ? 1 : 0, 'consent_label' => $label,
+        ], 'https://f.example');
+        $form = self::formPart($code);
+
+        $notice = '  <p data-osf-notice>' . ($owner === '' ? 'We' : 'Example Ltd') . ' will use your details to respond to your message.'
+            . ' Our form system normally deletes its copy once the message has been delivered.'
+            . ($url === '' ? '' : ' <a href="https://example.com/privacy" target="_blank" rel="noopener">Privacy policy</a>')
+            . "</p>\n";
+        $text = $label !== '' ? 'I say yes.'
+            : 'I agree that ' . ($owner === '' ? 'you' : 'Example Ltd') . ' may use my details to respond to my message.';
+        $box = $consent ? "  <label><input type=\"checkbox\" name=\"consent\" value=\"yes\" required> {$text}</label>\n" : '';
+        $native = $nojs && !$turnstile;
+        $end = $box . $notice
+            . ($native ? "  <button type=\"submit\">Send</button>\n" : "  <p data-osf-note>This form needs JavaScript.</p>\n  <button type=\"submit\" disabled>Send</button>\n");
+
+        self::assertStringEndsWith("autocomplete=\"off\">\n" . $end, $form);
+        self::assertSame($consent ? 1 : 0, substr_count($form, 'name="consent"'));
+        self::assertStringNotContainsString('checked', $form);
+        self::assertSame($turnstile, str_contains($form, 'data-osf-turnstile'));
+        self::assertSame($native, str_contains($form, 'data-osf-nojs'));
+        self::assertSame($contact !== '', str_contains($form, 'data-osf-contact="a@example.com"'));
+    }
+
+    /** @return iterable<string, array{string, string, bool, string, bool, bool, string}> */
+    public static function combinations(): iterable
+    {
+        foreach (['', 'Example Ltd'] as $owner) {
+            foreach (['', 'https://example.com/privacy'] as $url) {
+                foreach ([[false, ''], [false, 'I say yes.'], [true, ''], [true, 'I say yes.']] as [$consent, $label]) {
+                    foreach ([false, true] as $turnstile) {
+                        foreach ([false, true] as $nojs) {
+                            foreach (['', 'a@example.com'] as $contact) {
+                                $row = [$owner, $url, $consent, $label, $turnstile, $nojs, $contact];
+                                yield (string) json_encode($row) => $row;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public function testHostileValuesStayText(): void
+    {
+        $evil = '"><script>alert(1)</script>\'&amp; {{7*7}} {% x %} [gallery] </p></form>';
+        $privacy = PrivacySettings::fromInput($evil, "https://example.com/?a=1&b='onclick=x", true, $evil);
+        $form = self::formPart(EmbedCode::forForm([
+            'form_key' => 'osf_KEY', 'website_owner' => $privacy->owner, 'privacy_url' => $privacy->policyUrl,
+            'consent' => 1, 'consent_label' => $privacy->consentLabel,
+        ], 'https://f.example'));
+
+        self::assertDoesNotMatchRegularExpression('/<script|\{|\}|\[|<\/form/', $form);
+        self::assertSame(1, substr_count($form, '</p>' . "\n  <p data-osf-note"));
+
+        $dom = new \DOMDocument();
+        self::assertTrue($dom->loadHTML('<?xml encoding="utf-8" ?>' . $form . '</form>', LIBXML_NOERROR));
+        $xpath = new \DOMXPath($dom);
+        self::assertSame(0, $xpath->query('//script | //*[@onclick]')->length);
+        self::assertStringStartsWith($evil . ' will use your details', $xpath->query('//p[@data-osf-notice]')->item(0)->textContent);
+        self::assertSame(' ' . $evil, $xpath->query('//label[input[@name="consent"]]')->item(0)->textContent);
+        self::assertSame("https://example.com/?a=1&b='onclick=x", $xpath->query('//p/a/@href')->item(0)->nodeValue);
     }
 
     public function testTheStarterIsSmallAndSafeToInline(): void

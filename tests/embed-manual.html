@@ -36,6 +36,7 @@
   fieldset{border:1px solid #d7d7d7;border-radius:.4rem}
   label{display:block;margin:.5rem 0}
   input,textarea{width:100%;padding:.4rem;box-sizing:border-box}
+  .tick input{width:auto}
   button{cursor:pointer}
   ol.checklist li{margin:.4rem 0}
   #log{background:#0d1117;color:#c9d1d9;font-family:ui-monospace,monospace;font-size:.8rem;
@@ -54,7 +55,7 @@
     <p id="mount-status"><em>Enter a form key above (or add <code>?key=osf_…</code>
       to the URL) to mount the embed.</em></p>
 
-    <form id="osf-manual" data-osf-key="" data-osf-url="" data-osf-embed="1">
+    <form id="osf-manual" data-osf-key="" data-osf-url="" data-osf-embed="2" data-osf-load="focus">
       <label>Your email
         <input type="email" name="email" required>
       </label>
@@ -62,6 +63,8 @@
         <textarea name="message" required></textarea>
       </label>
       <input type="text" name="_osf_hp" style="display:none" aria-hidden="true" tabindex="-1" autocomplete="off">
+      <label class="tick"><input type="checkbox" name="consent" value="yes" required> I agree that Example Ltd may use my details to respond to my message.</label>
+      <p data-osf-notice>Example Ltd will use your details to respond to your message. Our form system normally deletes its copy once the message has been delivered. <a href="https://example.com/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
       <p data-osf-note>This form needs JavaScript.</p>
       <button type="submit" disabled>Send</button>
     </form>
@@ -83,7 +86,12 @@
     form and press Send immediately. The button says "Connecting", then the message is sent. It must
     be in the admin panel's submissions.</li>
   <li><strong>Before focus:</strong> with <em>Wait for focus</em> ticked, the Network tab shows no
-    request for <code>osf.js</code> or <code>/token</code> until the form is used.</li>
+    request for <code>osf.js</code> or <code>/token</code> until the form is used. Opening
+    <em>Privacy policy</em> in the form makes no request to openSendForm either.</li>
+  <li><strong>The notice:</strong> it is above the button and readable, also with JavaScript off. The link
+    opens in a new tab, and what you typed is still there.</li>
+  <li><strong>Consent:</strong> the box is not ticked. Send without it: the browser asks for it and nothing
+    is sent. Tick it and send: the email says "Consent: yes".</li>
   <li><strong>Not available:</strong> block <code>/token</code> in the Network tab and reload. A panel
     replaces the fields. On localhost it also says which origin to allow. Unblock it and press
     <em>Try again</em>: the form is back.</li>
@@ -105,9 +113,9 @@
     appears at the email field only, and the text stays.</li>
   <li><strong>token_expired (invisible retry):</strong> lower <code>TOKEN_MAX_AGE_SECONDS</code> to
     a few seconds, load the form, wait past it, then send. It still succeeds without an error.</li>
-  <li><strong>Turnstile (optional):</strong> for a form with Turnstile, the widget is on the left and
-    the button on the right of one row. Make the window narrow: the button moves below the widget and
-    fills the line. Block <code>/submit</code> and send: the panel is below the row, at full width.
+  <li><strong>Turnstile (optional):</strong> for a form with Turnstile, tick <em>Room for Turnstile</em>. The
+    button is on the left and an empty box on the right of one row, and the widget appears in the box. Make
+    the window narrow: the box is above the button, which fills the line. Try both themes. Block <code>/submit</code> and send: the panel is below the row, at full width.
     Send before the widget is done: after 10 seconds the form asks you to complete it.</li>
   <li><strong>Button left alone:</strong> with <em>No Turnstile row</em> ticked, the widget is above the
     button, which stays where it was.</li>
@@ -130,7 +138,9 @@
     key: params.get('key') || '',
     url: (params.get('url') || location.origin).replace(/\/+$/, ''),
     contact: params.get('contact') || '',
-    load: params.get('load') || '',
+    load: params.get('load') || 'near',
+    turnstile: params.get('turnstile') || '',
+    theme: params.get('theme') || '',
     ui: params.get('ui') || '',
     layout: params.get('layout') || ''
   };
@@ -139,6 +149,8 @@
   config.append(
     text('Form key', 'key'), text('Installation URL', 'url'), text('Contact email', 'contact'),
     tick('Wait for focus (data-osf-load="focus")', 'load', 'focus'),
+    tick('Room for Turnstile (data-osf-turnstile)', 'turnstile', 'on'),
+    text('Turnstile theme: light, dark or system', 'theme'),
     tick('No built-in UI (data-osf-ui="none")', 'ui', 'none'),
     tick('No Turnstile row (data-osf-layout="none")', 'layout', 'none'),
     Object.assign(document.createElement('button'), { textContent: 'Mount form' })
@@ -194,7 +206,7 @@ const adopt = (form) => {
 	const emit = (type, detail) => form.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
 	const typed = () => [...form.elements].some((f) => f.type === 'hidden' ? 0 : f.selectedIndex > 0
 		|| f.checked !== f.defaultChecked || f.value !== (f.defaultValue ?? f.value));
-	// The visible fields as "Label: value" lines.
+	// The visible fields.
 	const message = () => [...new FormData(form)].flatMap(([name, value]) => {
 		const found = form.elements[name], f = found.type ? found : found[0];
 		const box = /checkbox|radio/.test(f.type);
@@ -332,7 +344,7 @@ const adopt = (form) => {
 		pending = 0;
 	};
 	const retry = () => { if (state !== 'failed' || doc.hidden || !form.isConnected) return; connect(); };
-	const begin = () => { if (!state) connect(); };
+	const begin = (e) => { if (state || e?.target.closest('a')) return; connect(); };
 	form.addEventListener('submit', (event) => {
 		event.preventDefault();
 		tried = 1;
@@ -353,7 +365,7 @@ const adopt = (form) => {
 	form.after(live);
 	form.querySelectorAll('[data-osf-note]').forEach((n) => n.remove());
 	button.disabled = false;
-	// A row with an empty box for Turnstile. osf.js has the same CSS.
+	// Room for Turnstile. osf.js has the same CSS.
 	if (button.isConnected) if (form.matches('[data-osf-turnstile]:not([data-osf-ui=none])')) {
 		const { marginBlock } = getComputedStyle(button);
 		cell = make('div', { className: 'osf-cf', ariaHidden: 'true' });

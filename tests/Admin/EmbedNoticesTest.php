@@ -80,6 +80,9 @@ final class EmbedNoticesTest extends TestCase
         self::assertSame(1, substr_count($page, 'All other settings apply'));
         self::assertMatchesRegularExpression('#Contact email \(optional\) <span[^>]*>changes embed code</span>#', $page);
         self::assertMatchesRegularExpression('#Allow submissions without JavaScript <span[^>]*>changes embed code</span>#', $page);
+        self::assertMatchesRegularExpression('#Website owner \(optional\) <span[^>]*>changes embed code</span>#', $page);
+        self::assertMatchesRegularExpression('#Privacy policy address \(optional\) <span[^>]*>changes embed code</span>#', $page);
+        self::assertMatchesRegularExpression('#Ask for consent with a tick box <span[^>]*>changes embed code</span>#', $page);
         self::assertStringContainsString('data-embed-mark="turnstile">on or off changes embed code</span>', $page);
 
         $this->save(['allow_nojs' => '1']);
@@ -128,6 +131,14 @@ final class EmbedNoticesTest extends TestCase
             'without JavaScript, Turnstile'  => [['turnstile' => '1'] + $keep, $keep + ['allow_nojs' => '1'], false],
             'Turnstile off'                  => [['turnstile' => '1'] + $keep, [], true],
             'Turnstile stays on'             => [['turnstile' => '1'] + $keep, $keep + ['name' => 'Other'], false],
+            'website owner'                  => [[], ['website_owner' => 'Example Ltd'], true],
+            'website owner, only spaces'     => [['website_owner' => 'Example Ltd'], ['website_owner' => ' Example  Ltd '], false],
+            'privacy policy'                 => [[], ['privacy_url' => 'https://example.com/privacy'], true],
+            'privacy policy removed'         => [['privacy_url' => 'https://example.com/privacy'], [], true],
+            'tick box on'                    => [[], ['consent' => '1'], true],
+            'tick box off'                   => [['consent' => '1'], [], true],
+            'text of the tick box'           => [['consent' => '1'], ['consent' => '1', 'consent_label' => 'Yes.'], true],
+            'text without the tick box'      => [[], ['consent_label' => 'Yes.'], false],
             'Turnstile off, option on'       => [['turnstile' => '1', 'allow_nojs' => '1'] + $keep, ['allow_nojs' => '1'], true],
         ];
     }
@@ -215,6 +226,113 @@ final class EmbedNoticesTest extends TestCase
         $notice = $this->notice($this->edit());
         self::assertStringContainsString('(Turnstile)', $notice);
         self::assertStringNotContainsString('data-osf-turnstile', $notice);
+    }
+
+    // --- The notice and the consent tick box ------------------------------------
+
+    /**
+     * After copying, each change offers its own lines and nothing else, until it is copied.
+     *
+     * @dataProvider privacyChanges
+     * @param array<string, string> $before
+     * @param array<string, string> $after
+     * @param array<int, string>    $offered
+     */
+    public function testEachPrivacySettingOffersItsOwnLines(array $before, array $after, array $offered, ?string $removed): void
+    {
+        $this->save($before);
+        $this->copy();
+        $this->edit();
+        $this->assertNotices($this->edit(), []);
+
+        $this->save($after);
+        $this->edit();
+        $page = $this->edit();
+        $this->assertNotices($page, [self::AMBER]);
+        $notice = $this->notice($page);
+        self::assertSame(count($offered), substr_count($notice, 'data-copied-part'), $notice);
+        foreach ($offered as $part) {
+            self::assertStringContainsString($part, html_entity_decode($notice, ENT_QUOTES));
+        }
+        self::assertSame($removed !== null, str_contains($notice, 'Remove this line'));
+        self::assertStringContainsString((string) $removed, html_entity_decode($notice, ENT_QUOTES));
+        self::assertStringContainsString('embed code changed', $this->page('/admin/forms'));
+
+        // Going back needs nothing; copying ends it.
+        $this->save($before);
+        $this->edit();
+        $this->assertNotices($this->edit(), []);
+        $this->save($after);
+        $this->copy();
+        $this->edit();
+        $this->assertNotices($this->edit(), []);
+        self::assertStringNotContainsString('embed code changed', $this->page('/admin/forms'));
+    }
+
+    /** @return array<string, array{array<string, string>, array<string, string>, array<int, string>, ?string}> */
+    public static function privacyChanges(): array
+    {
+        $owner = ['website_owner' => 'Example Ltd'];
+        $policy = ['privacy_url' => 'https://example.com/privacy'];
+        $box = '<label><input type="checkbox" name="consent" value="yes" required> ';
+
+        return [
+            'owner' => [[], $owner, ['<p data-osf-notice>Example Ltd will use'], null],
+            'owner removed' => [$owner, [], ['<p data-osf-notice>We will use'], null],
+            'policy' => [$owner, $owner + $policy, ['<a href="https://example.com/privacy"'], null],
+            'box on' => [[], ['consent' => '1'], [$box . 'I agree that you may'], null],
+            'box off' => [$owner + ['consent' => '1'], $owner, [], $box . 'I agree that Example Ltd may'],
+            'box text' => [['consent' => '1'], ['consent' => '1', 'consent_label' => 'Yes.'], [$box . 'Yes.</label>'], null],
+            'owner, in both' => [['consent' => '1'], $owner + ['consent' => '1'],
+                [$box . 'I agree that Example Ltd', '<p data-osf-notice>Example Ltd will use'], null],
+        ];
+    }
+
+    /** Code that was copied before the notice existed has none, and keeps working. */
+    public function testCodeFromBeforeTheNoticeIsNotOutOfDateUntilASettingIsUsed(): void
+    {
+        $this->copy();
+        $this->edit();
+        $record = array_diff_key($this->form()['embed_copied'], ['owner' => 1, 'privacy' => 1, 'consent' => 1]);
+        $record['fingerprint'] = hash('sha256', 'code without a notice');
+        $this->forms->setEmbedCopied($this->id, $record);
+        $this->assertNotices($this->edit(), [self::NEWER]);
+
+        $this->save(['website_owner' => 'Example Ltd']);
+        $this->assertNotices($this->edit(), [self::AMBER]);
+    }
+
+    public function testThePolicyIsRecommendedUntilItIsSet(): void
+    {
+        $advice = '<strong>Recommended:</strong> add the address of your privacy policy';
+        self::assertStringContainsString($advice, $this->page('/admin/forms/new'));
+        self::assertStringContainsString($advice, $this->edit());
+        self::assertStringContainsString('Most contact forms do not need this. Use it only if you rely on consent, for example for sensitive details.', $this->text($this->edit()));
+        self::assertDoesNotMatchRegularExpression('/id="consent"[^>]*checked/', $this->edit());
+
+        $this->save(['privacy_url' => 'https://example.com/privacy']);
+        self::assertStringNotContainsString($advice, $this->edit());
+    }
+
+    public function testAWrongAddressSavesNothingAndKeepsTheInput(): void
+    {
+        $evil = '"><script>alert(1)</script>';
+        $response = $this->post('/admin/forms/' . $this->id, ['name' => 'Other', 'website_owner' => $evil,
+            'consent' => '1', 'consent_label' => $evil, 'privacy_url' => 'javascript:alert(1)'] + self::fields());
+        self::assertSame(422, $response->getStatusCode());
+        $page = (string) $response->getBody();
+        self::assertStringContainsString('must be a full address that starts with https://', $page);
+        self::assertStringContainsString('value="javascript:alert(1)"', $page);
+        self::assertStringNotContainsString('<script>alert', $page);
+        self::assertSame(['Contact', null, 0], [$this->form()['name'], $this->form()['website_owner'], $this->form()['consent']]);
+
+        // On a new form too: none is made.
+        $count = count($this->forms->listForms());
+        self::assertSame(422, $this->post('/admin/forms', ['privacy_url' => 'http://example.com'] + self::fields())->getStatusCode());
+        self::assertCount($count, $this->forms->listForms());
+        $this->post('/admin/forms', $keep = ['website_owner' => $evil, 'privacy_url' => 'https://example.com/p', 'consent' => '1'] + self::fields());
+        self::assertSame($keep['website_owner'], $this->forms->listForms()[0]['website_owner']);
+        self::assertStringNotContainsString('<script>alert', $this->page('/admin/forms/' . $this->forms->listForms()[0]['id'] . '/edit'));
     }
 
     /** Code copied before format 2 does not say whether Turnstile was on, and works either way. */

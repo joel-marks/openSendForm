@@ -967,3 +967,26 @@ Nothing blocks. Please confirm or correct:
       the place of the box), data protection (when the form and Turnstile load, twice).
     - AI instructions ("Loading", attributes, Turnstile) and the checklist in `tests/embed-manual.html`.
     - Form page: "turning Turnstile on or off then changes the embed code" is true, but it is now so for every form.
+
+## Privacy notice (2026-12-28, feature/privacy-notice)
+
+Nothing blocks. Please confirm or correct:
+
+1. **Version 0.10.0.** The AI instructions must name the version they need, and there was no version bump. The instructions, the README and
+   the guides say 0.10.0. If the release gets another number, they must change with it.
+2. **The standard consent text without an owner** was not given. It is "I agree that you may use my details to respond to my message."
+3. **Opening a link in the form no longer connects it.** Otherwise reading the privacy policy would have contacted openSendForm and
+   Cloudflare. This is a small change in the starter. A link in the form is no use of the form; everything else is as before.
+4. **The privacy policy opens in a new tab** (`target="_blank" rel="noopener"`), so that nobody loses what they typed.
+5. **The address:** https only, no sign-in details, 500 characters at most. Accented letters in the path are converted. A domain with such
+   letters must be entered in its `xn--` form.
+6. **The email shows "Consent: yes", not the text beside the box.** The guide advises the owner to keep a note of the text. Putting the
+   text in the email would need it from the visitor's browser, where it can be changed, or from the settings, which may be newer than
+   the website.
+7. **A message without the tick** looks like one from a form without a tick box. The email could say "not ticked" while the setting is on,
+   but that would be wrong for websites with older code.
+8. **The notice says "will use your details to respond to your message".** That is a promise by the owner, which openSendForm cannot check.
+   The guide says so. The notice does not mention Cloudflare; the guide says that the privacy policy must.
+9. **Turnstile box, 11 (rounded corners)** is decided by the prompt: `border-radius` and `overflow: hidden` on `.osf-cf`. Documented.
+   Turnstile box, 12 (sentences no longer true) is done.
+10. **The AI instructions are 97 bytes under the limit of 18 KB.** The next addition needs room first.

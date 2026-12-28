@@ -8,7 +8,9 @@ use OpenSendForm\Auth\PasswordHasher;
 use OpenSendForm\Auth\RecoveryCodes;
 use OpenSendForm\Clock\SystemClock;
 use OpenSendForm\Config;
+use OpenSendForm\Embed\EmbedCode;
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Form\PrivacySettings;
 use OpenSendForm\Install\Paths;
 use OpenSendForm\Mail\DeliverabilityChecker;
 use OpenSendForm\Mail\DeliveryService;
@@ -110,6 +112,8 @@ try {
             exit(cmdFormSetActive($db, $args, false));
         case 'form:keep-days':
             exit(cmdFormKeepDays($db, $args));
+        case 'form:privacy':
+            exit(cmdFormPrivacy($db, $args));
         case 'form:turnstile':
             exit(cmdFormTurnstile($db, $args));
         case 'form:delete':
@@ -148,7 +152,8 @@ try {
 }
 
 /**
- * form:create --name= --recipient= --origin= (repeatable) [--keep-days=]
+ * form:create --name= --recipient= --origin= (repeatable) [--keep-days=], and the
+ * options of form:privacy
  */
 function cmdFormCreate(Database $db, array $args): int
 {
@@ -156,6 +161,7 @@ function cmdFormCreate(Database $db, array $args): int
     $recipient = null;
     $origins = [];
     $keepDays = (string) FormRepository::KEEP_DAYS_DEFAULT;
+    $privacy = readPrivacyOptions($args, PrivacySettings::fromInput('', '', false, ''));
 
     foreach ($args as $arg) {
         if (str_starts_with($arg, '--keep-days=')) {
@@ -182,13 +188,16 @@ function cmdFormCreate(Database $db, array $args): int
         return 1;
     }
 
-    $form = (new FormRepository($db))->createForm($name, $recipient, $origins, (int) $keepDays);
+    $repo = new FormRepository($db);
+    $form = $repo->createForm($name, $recipient, $origins, (int) $keepDays);
+    $repo->setPrivacy($form['id'], $privacy);
 
     fwrite(STDOUT, "Created form #{$form['id']} \"{$form['name']}\"\n");
     fwrite(STDOUT, "  form_key:   {$form['form_key']}\n");
     fwrite(STDOUT, "  recipient:  {$form['recipient_email']}\n");
     fwrite(STDOUT, '  origins:    ' . implode(', ', $form['allowed_origins']) . "\n");
     fwrite(STDOUT, "  undelivered messages are kept for {$form['retention_days']} day(s)\n");
+    printPrivacy($privacy);
 
     return 0;
 }
@@ -268,6 +277,83 @@ function cmdFormKeepDays(Database $db, array $args): int
     fwrite(STDOUT, "Undelivered messages of form #{$id} are now kept for " . (int) $days . " day(s).\n");
 
     return 0;
+}
+
+/**
+ * form:privacy ID [--owner=] [--privacy-url=] [--consent=on|off] [--consent-label=]
+ *
+ * Changes only what is given; an empty value clears it. All of it is in the embed code.
+ */
+function cmdFormPrivacy(Database $db, array $args): int
+{
+    $id = array_shift($args);
+    if ($id === null || !ctype_digit($id)) {
+        fwrite(STDERR, "form:privacy requires a numeric form ID\n\n" . usage());
+        return 1;
+    }
+    $repo = new FormRepository($db);
+    $form = $repo->findById((int) $id);
+    if ($form === null) {
+        fwrite(STDERR, "No form found with ID {$id}\n");
+        return 1;
+    }
+
+    $privacy = readPrivacyOptions($args, PrivacySettings::ofForm($form));
+    if ($args !== []) {
+        fwrite(STDERR, 'Unknown option: ' . reset($args) . "\n\n" . usage());
+        return 1;
+    }
+    $repo->setPrivacy((int) $id, $privacy);
+
+    fwrite(STDOUT, "Form #{$id}:\n");
+    printPrivacy($privacy);
+    if (EmbedCode::settings($repo->findById((int) $id) ?? []) !== EmbedCode::settings($form)) {
+        fwrite(STDOUT, "The embed code has changed. Copy it again from the form's page in the admin panel.\n");
+    }
+
+    return 0;
+}
+
+/**
+ * Take the options about privacy out of $args, and put them over what there is.
+ *
+ * @param array<int, string> $args
+ *
+ * @throws InvalidArgumentException if a value cannot be used.
+ */
+function readPrivacyOptions(array &$args, PrivacySettings $now): PrivacySettings
+{
+    $values = [
+        '--owner=' => $now->owner,
+        '--privacy-url=' => $now->policyUrl,
+        '--consent=' => $now->consent ? 'on' : 'off',
+        '--consent-label=' => $now->consentLabel,
+    ];
+    foreach ($args as $i => $arg) {
+        foreach (array_keys($values) as $option) {
+            if (str_starts_with($arg, $option)) {
+                $values[$option] = substr($arg, strlen($option));
+                unset($args[$i]);
+            }
+        }
+    }
+    if (!in_array($values['--consent='], ['on', 'off'], true)) {
+        throw new InvalidArgumentException('--consent must be on or off.');
+    }
+
+    return PrivacySettings::fromInput(
+        $values['--owner='],
+        $values['--privacy-url='],
+        $values['--consent='] === 'on',
+        $values['--consent-label=']
+    );
+}
+
+function printPrivacy(PrivacySettings $privacy): void
+{
+    fwrite(STDOUT, '  website owner:    ' . ($privacy->owner === '' ? 'not set' : $privacy->owner) . "\n");
+    fwrite(STDOUT, '  privacy policy:   ' . ($privacy->policyUrl === '' ? 'not set (recommended)' : $privacy->policyUrl) . "\n");
+    fwrite(STDOUT, '  consent tick box: ' . ($privacy->consent ? 'on - ' . $privacy->consentText() : 'off') . "\n");
 }
 
 /**
@@ -1412,10 +1498,12 @@ function usage(): string
 
     Usage:
       bin/osf form:create --name=NAME --recipient=EMAIL --origin=ORIGIN [--origin=ORIGIN ...] [--keep-days=DAYS]
+          [--owner=NAME] [--privacy-url=URL] [--consent=on|off] [--consent-label=TEXT]
       bin/osf form:list
       bin/osf form:enable ID
       bin/osf form:disable ID
       bin/osf form:keep-days ID DAYS
+      bin/osf form:privacy ID [--owner=NAME] [--privacy-url=URL] [--consent=on|off] [--consent-label=TEXT]
       bin/osf form:turnstile ID --sitekey=KEY --secret=SECRET
       bin/osf form:turnstile ID --disable
       bin/osf form:delete ID
@@ -1445,6 +1533,11 @@ function usage(): string
         delivered is kept: 1 to 5 days, 3 by default. We keep trying to deliver
         for this long, then delete the message. A change also applies to
         messages that are waiting now.
+      form:privacy sets the texts about personal details in the embed code: the
+        website owner that visitors know, the https address of the privacy
+        policy, and an optional consent tick box with its text. Only the options
+        you give are changed, and an empty value clears one. Most contact forms
+        do not need the tick box. The website needs the new embed code after it.
       form:turnstile enables per-form Cloudflare Turnstile (both keys
         required) or --disable clears both; the secret is never exposed.
       form:delete permanently removes a form and CASCADES to all its stored

@@ -7,6 +7,7 @@ namespace OpenSendForm\Tests\Embed;
 use OpenSendForm\Embed\AiInstructions;
 use OpenSendForm\Embed\EmbedCode;
 use OpenSendForm\Form\FormRepository;
+use OpenSendForm\Form\PrivacySettings;
 use OpenSendForm\Storage\Database;
 use OpenSendForm\Storage\MigrationRunner;
 use PHPUnit\Framework\TestCase;
@@ -94,6 +95,44 @@ final class AiInstructionsTest extends TestCase
         }
     }
 
+    /** The other way round: every attribute that a website may meet or use is described. */
+    public function testItDescribesEveryAttributeOfTheEmbedCode(): void
+    {
+        $code = EmbedCode::starter() . self::read('public/embed/osf.js') . self::read('src/Embed/EmbedCode.php');
+        $real = self::named('/\b(data-osf-[a-z]+)/', $code);
+        foreach (self::named('/\b(osf[A-Z][a-z]+)\b/', EmbedCode::starter()) as $property) {
+            $real[] = 'data-osf-' . strtolower(substr($property, 3));
+        }
+        // data-osf-init is a mark that the scripts set for themselves.
+        $real = array_diff(array_unique($real), ['data-osf-init']);
+        self::assertGreaterThan(10, count($real));
+        foreach (['data-osf-theme', 'data-osf-load', 'data-osf-turnstile', 'data-osf-notice'] as $known) {
+            self::assertContains($known, $real);
+        }
+        foreach ($real as $name) {
+            self::assertStringContainsString($name, AiInstructions::general());
+        }
+    }
+
+    public function testItNamesTheVersionItNeedsAndTheSizesInTheScripts(): void
+    {
+        $text = AiInstructions::general();
+        self::assertMatchesRegularExpression('/^Needs openSendForm \d+\.\d+\.\d+ or newer/m', $text);
+        self::assertStringContainsString('300 x 65', $text);
+        self::assertStringContainsString('150 x 140', $text);
+        self::assertStringContainsString("size: small ? 'compact' : 'normal'", self::read('public/embed/osf.js'));
+        self::assertStringContainsString('.osf-cf{flex:none;width:300px;min-height:65px;', EmbedCode::starter());
+        self::assertStringContainsString('.osf-cf{width:150px;min-height:140px}', EmbedCode::starter());
+    }
+
+    public function testTheNoticeMustStayAndTheBoxMustNotBeTicked(): void
+    {
+        $text = AiInstructions::general();
+        self::assertStringContainsString('Remove the notice', $text);
+        self::assertStringContainsString('tick the consent box in advance', $text);
+        self::assertStringContainsString('name="consent"', $text);
+    }
+
     public function testEveryErrorCodeItNamesExists(): void
     {
         $code = self::code();
@@ -140,12 +179,25 @@ final class AiInstructionsTest extends TestCase
             "- Turnstile: off\n",
             "- Allow submissions without JavaScript: on\n",
             "- Public contact email: hello@example.com\n",
+            "- Website owner: not set\n- Privacy policy address: not set\n- Consent tick box: off\n",
             "````html\n" . EmbedCode::forForm($form, self::HOST) . "````\n",
         ] as $part) {
             self::assertStringContainsString($part, $text);
         }
         self::assertStringEndsWith(AiInstructions::general(), $text);
         self::assertStringNotContainsString("\xE2\x80\x94", $text);
+    }
+
+    public function testTheOwnerThePolicyAndTheTickBoxAreInTheDetails(): void
+    {
+        $id = (int) $this->forms->createForm('Contact', 'private@example.com', ['https://example.com'])['id'];
+        $this->forms->setPrivacy($id, PrivacySettings::fromInput("Example\n# Ltd", 'https://example.com/privacy', true, ''));
+        $text = AiInstructions::forForm((array) $this->forms->findById($id), self::HOST);
+
+        self::assertStringContainsString(
+            "- Website owner: Example # Ltd\n- Privacy policy address: https://example.com/privacy\n- Consent tick box: on\n",
+            $text
+        );
     }
 
     public function testPrivateSettingsAreNeverInTheCopiedText(): void

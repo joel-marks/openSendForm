@@ -108,6 +108,16 @@ const tests = {
     equal('text', await page.locator('[data-embed-warning=contact]').innerText(), 'Saving this will change your embed code.');
     await page.fill('#contact_email', 'hi@example.com');
     equal('back again', await warnings(page), []);
+    await page.fill('#website_owner', 'Example Ltd');
+    await page.fill('#privacy_url', 'https://example.com/privacy');
+    await page.fill('#consent_label', 'Yes.');
+    equal('owner and policy, but not the text of a box that is off', await warnings(page), ['owner', 'privacy']);
+    await page.check('#consent');
+    equal('and the tick box', await warnings(page), ['owner', 'privacy', 'consent']);
+    await page.uncheck('#consent');
+    await page.fill('#website_owner', ' ');
+    await page.fill('#privacy_url', '');
+    equal('all back again', await warnings(page), []);
     ok('Turnstile mark', await page.locator('[data-embed-mark]').isVisible());
     await page.check('#allow_nojs');
     equal('without JavaScript', await warnings(page), ['nojs']);
@@ -198,6 +208,34 @@ const tests = {
     await page.locator('#embed-copied button').click();
     await page.getByText('Noted. This page will tell you').waitFor();
     equal('recorded', record(id).url, HOST);
+  },
+  async 'the owner, the policy and the tick box: saved, offered, copied'(b) {
+    const page = await admin(b);
+    const id = newForm();
+    await edit(page, id);
+    ok('recommended', await page.getByText('add the address of your privacy policy').isVisible());
+    let answer = copied(page);
+    await page.getByRole('button', { name: 'Copy embed code' }).click();
+    await answer;
+    await page.fill('#website_owner', 'Example Ltd');
+    await page.fill('#privacy_url', 'https://example.com/privacy');
+    await page.check('#consent');
+    await save(page);
+    await page.getByText(CHANGED).waitFor();
+    equal('no advice any more', await page.getByText('add the address of your privacy policy').count(), 0);
+    equal('no warnings after saving', await warnings(page), []);
+    const code = await page.locator('#embed > pre').innerText();
+    ok('notice', code.includes('<p data-osf-notice>Example Ltd will use') && code.includes('<a href="https://example.com/privacy"'));
+    ok('tick box', code.includes('name="consent" value="yes" required> I agree that Example Ltd may'));
+    const buttons = amber(page).getByRole('button', { name: /^Copy: / });
+    equal('parts', await buttons.count(), 2);
+    await buttons.nth(0).click();
+    answer = copied(page);
+    await buttons.nth(1).click();
+    equal('recorded', (await answer).status(), 204);
+    await amber(page).waitFor({ state: 'detached' });
+    await page.fill('#consent_label', 'Yes.');
+    equal('the text counts now', await warnings(page), ['consent']);
   },
   async 'separate parts count only when all of them are copied'(b) {
     const page = await admin(b);

@@ -24,8 +24,8 @@ final class VersionTest extends TestCase
 
     public function testCurrentPackagedVersion(): void
     {
-        // 0.12.0 has one success message and a new layout for the last row. This
+        // 0.13.0 has the overlay for a failed connection and the labelled Turnstile box. This
         // guards against an accidental revert of the version bump.
-        self::assertSame('0.12.0', Version::STRING);
+        self::assertSame('0.13.0', Version::STRING);
     }
 }

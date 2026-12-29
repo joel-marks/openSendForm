@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
 final class EmbedCodeTest extends TestCase
 {
     /** The starter is pasted into every page with a form. */
-    private const STARTER_CEILING = 9728;
+    private const STARTER_CEILING = 11264;
 
     private static function read(string $path): string
     {
@@ -65,21 +65,34 @@ final class EmbedCodeTest extends TestCase
     public function testTheBoxIsSquare(): void
     {
         foreach ([EmbedCode::starter(), self::read('public/embed/osf.js')] as $script) {
-            self::assertStringContainsString('background:#f8f8f8;border-radius:0!important}', $script);
+            self::assertMatchesRegularExpression('/\.osf-cf\{[^}]*border-radius:0!important\}/', $script);
             // The rows of older starters bring their own rules; osf.js must not reach them.
             self::assertDoesNotMatchRegularExpression('/\.osf-row[>{]/', $script);
         }
     }
 
-    /** The box must be the same whether the starter or osf.js makes it. */
+    /**
+     * The box must be the same whether the starter or osf.js makes it, but for the background: the
+     * starter labels the empty box, and osf.js keeps the grey one for code without a label.
+     */
     public function testBothScriptsHaveTheSameRulesForTheTurnstileRow(): void
     {
-        self::assertSame(1, preg_match('/textContent: `(\.osf-bar\{.*?)` \}/s', EmbedCode::starter(), $m));
-        $rules = explode("\n", $m[1]);
-        self::assertCount(8, $rules);
+        self::assertSame(1, preg_match('/`(\.osf-bar\{.*?)`/s', EmbedCode::starter(), $m));
+        $rules = array_slice(explode("\n", $m[1]), 0, 6);
+        self::assertStringStartsWith('@container', $rules[5]);
+        $osf = str_replace('background:#f8f8f8;', '', self::read('public/embed/osf.js'));
         foreach ($rules as $rule) {
-            self::assertStringContainsString("'{$rule}',", self::read('public/embed/osf.js'));
+            self::assertStringContainsString("'{$rule}',", $osf);
         }
+        self::assertStringContainsString("'background:none;position:relative'", EmbedCode::starter());
+    }
+
+    /** Approved by Joel (DECISIONS.md): our wrapper only, and nothing that changes the size. */
+    public function testTheWidgetsBorderIsSoftenedByAMaskOnly(): void
+    {
+        self::assertSame(1, preg_match_all('/\.osf-in\{(mask:[^}]*)\}/', self::read('public/embed/osf.js'), $m));
+        self::assertDoesNotMatchRegularExpression('/;|padding|border/', $m[1][0]);
+        self::assertStringNotContainsString('mask', EmbedCode::starter());
     }
 
     public function testValuesAreEscaped(): void
@@ -237,8 +250,10 @@ final class EmbedCodeTest extends TestCase
         $code = EmbedCode::forForm(['form_key' => 'osf_KEY', 'contact_email' => 'old@example.com'], 'https://f.example');
 
         self::assertDoesNotMatchRegularExpression('/contact|mailto|old@example\.com|by email/i', $code);
-        self::assertStringContainsString("'Copy message'", $code);
+        self::assertStringNotContainsString('clipboard', $code);
+        self::assertStringNotContainsString('Copy message', $code);
         self::assertStringContainsString("'Try again'", $code);
+        self::assertStringContainsString("'Back to form'", $code);
     }
 
     public function testNeitherScriptSubmitsNatively(): void

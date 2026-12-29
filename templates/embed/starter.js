@@ -1,4 +1,4 @@
-// openSendForm starter: loads osf.js, and helps when it can't.
+// openSendForm starter: loads osf.js and helps if it can't.
 // WordPress alters ampersands and tags: use none.
 (() => {
 const api = window.openSendForm = window.openSendForm || {};
@@ -113,7 +113,7 @@ const back = () => {
 };
 const fail = (code, sent) => {
 	if (sent) unsure = 1;
-	if (cell) if (!cell.querySelector('.osf-in')) {
+	if (cell) if ((cell.lastChild || note) === note) {
 		cell.style.display = '';
 		if (code !== 'turnstile_failed_to_load') cell.append(note);
 	}
@@ -142,7 +142,7 @@ const connect = async () => {
 			await released();
 			cell.remove();
 			row.className = row.style = '';
-			cell = 0;
+			cell = null;
 		}
 		osf ||= api.attach(form, { say, connect, fail });
 		await osf.connect();
@@ -158,7 +158,7 @@ const connect = async () => {
 	fault = asked = tries = due = told = 0;
 	hide(own);
 	label();
-	const box = cell?.querySelector('.osf-in');
+	const box = note?.nextSibling;
 	if (box) new ResizeObserver(() => { if (box.offsetHeight) fade(note); }).observe(box);
 	if (own) if (tried) if (!bare) {
 		line = make('p', news, { className: 'osf-line' });
@@ -205,9 +205,9 @@ if (!bare) form.after(make('style', `.osf-bar{display:flex;flex-wrap:wrap;gap:1e
 @container(max-width:299.9px){.osf-cf{width:150px;min-height:140px}}
 .osf-cf .osf-in{animation-duration:1.2s}
 .osf-wait{display:none}
-.osf-cf>.osf-wait{position:absolute;inset:0;display:flex;align-items:center;gap:.6em;padding:0 .8em;font-size:13px;line-height:1.3;border:1px dashed color-mix(in srgb,currentColor 30%,transparent)}
+.osf-cf>.osf-wait{position:absolute;inset:0;display:flex;align-items:center;gap:8px;padding:0 .8em;font-size:13px;line-height:1.3;border:1px dashed color-mix(in srgb,currentColor 30%,transparent)}
 .osf-wait>*{opacity:.6}
-.osf-wait>svg{width:20px;fill:none;stroke:currentColor;stroke-width:2}
+.osf-wait>svg{flex:0 0 20px;fill:none;stroke:currentColor;stroke-width:2}
 :where([data-osf-embed]){position:relative}
 .osf-over{position:absolute;z-index:9;display:grid;place-items:center;max-width:none;margin:0!important;border-radius:inherit;outline:0;backdrop-filter:blur(2px);background:color-mix(in srgb,var(--_b) 60%,transparent)}
 .osf-over>div{position:sticky;top:1em;bottom:1em;max-width:25em;padding:1em 1em .5em;background:var(--_b);white-space:pre-line;overflow-wrap:anywhere}

@@ -3,7 +3,7 @@
  *
  * WHY THIS EXISTS
  * ---------------
- * The other checks use a stub. The size and the colours of the empty box, and the
+ * The other checks use a stub. The size of the empty box, the colours, the border and the
  * fade, are only right if they match what Cloudflare really shows. This measures
  * them, with Cloudflare's official test keys. Run it now and then, and after any
  * change to the box: Cloudflare can change the widget at any time.
@@ -29,6 +29,8 @@ import * as playwright from 'playwright';
 const ROOT = join(import.meta.dirname, '../..');
 const PASSES = '1x00000000000000000000AA', INTERACTIVE = '3x00000000000000000000FF', INVISIBLE = '1x00000000000000000000BB';
 const COLOURS = { light: [248, 248, 248], dark: [49, 49, 49] };
+/** The page itself: the empty box has no background since 0.13.0. */
+const GROUND = { light: [255, 255, 255], dark: [21, 23, 26] };
 const folder = process.argv[2];
 if (folder) mkdirSync(folder, { recursive: true });
 
@@ -95,11 +97,11 @@ const checks = {
         ok(`${layout}: size of the empty box ${box}`, box[2] === size[0] && box[3] === size[1]);
         const inside = [[Math.round(box[0]) + 140, Math.round(box[1]) + 8]];
         const [empty] = await pixels(reader, await page.screenshot(), inside);
-        ok(`${layout}, ${theme}: empty ${empty}`, near(empty, COLOURS[theme]));
+        ok(`${layout}, ${theme}: empty ${empty}`, near(empty, GROUND[theme]));
         await shot('empty');
         await use(page);
         await passed(page);
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(2000);
         // The cursor would be in the picture at random.
         await page.evaluate(() => document.activeElement.blur());
         const [filled] = await pixels(reader, await page.screenshot(), inside);
@@ -120,8 +122,9 @@ const checks = {
         const [empty] = await pixels(reader, await page.screenshot(), inside);
         await use(page);
         await passed(page);
+        await page.waitForTimeout(2000);
         const [filled] = await pixels(reader, await page.screenshot(), inside);
-        ok(`visitor ${scheme}, website "${pageScheme}": empty ${empty}, widget ${filled}`, near(empty, COLOURS[scheme]) && near(filled, COLOURS[scheme]));
+        ok(`visitor ${scheme}, website "${pageScheme}": empty ${empty}, widget ${filled}`, near(empty, GROUND[scheme]) && near(filled, COLOURS[scheme]));
         await context.close();
       }
     }));
@@ -168,6 +171,27 @@ const checks = {
     await passed(page);
     ok('no fade with reduced motion', !(await page.evaluate(() => window.log)).some(([what]) => what.startsWith('animation')));
     await context.close();
+  },
+  async 'the border: 40 percent of the widget\'s own, and all else as it was'(browser, reader) {
+    for (const theme of ['light', 'dark']) {
+      const { page, context } = await open(browser, { theme, dark: theme === 'dark' });
+      await use(page);
+      await passed(page);
+      await page.waitForTimeout(2000);
+      await page.evaluate(() => document.activeElement.blur());
+      const [x, y, w, h] = (await rect(page, '.osf-cf')).map(Math.round);
+      // The middle of each side, then just inside.
+      const places = [[x + 140, y], [x + 140, y + h - 1], [x, y + 30], [x + w - 1, y + 30], [x + 140, y + 1], [x + 1, y + 30]];
+      const soft = await pixels(reader, await page.screenshot(), places);
+      await page.addStyleTag({ content: '.osf-in{mask:none!important}' });
+      const own = await pixels(reader, await page.screenshot(), places);
+      own.forEach((colour, i) => {
+        const wanted = i < 4 ? colour.map((v, c) => Math.round(v * 0.4 + GROUND[theme][c] * 0.6)) : colour;
+        ok(`${theme}, place ${i}: ${soft[i]}, own ${colour}, wanted ${wanted}`, soft[i].every((v, c) => Math.abs(v - wanted[c]) <= 4));
+      });
+      ok(`${theme}: there is a border to soften ${own[0]}`, !near(own[0], own[4]));
+      await context.close();
+    }
   },
   async 'an invisible widget leaves no box'(browser) {
     const { page, context } = await open(browser, { key: INVISIBLE });

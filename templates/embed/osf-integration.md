@@ -1,7 +1,7 @@
 # Add an openSendForm form to a website
 
-Version: 5 (2026-12-28)
-Needs openSendForm 0.12.0 or newer. If the `<form>` tag has no `data-osf-embed="3"`, the code is older: ask the user to upgrade and copy it again.
+Version: 6 (2026-12-29)
+Needs openSendForm 0.13.0 or newer. If the `<form>` tag has no `data-osf-embed="3"`, the code is older: ask the user to upgrade and copy it again.
 
 If you can open web pages, compare the version above with <https://opensendform.com/osf-integration.md>. If that one is newer, follow it instead. Details of one form may stand above this title. They stay valid.
 
@@ -155,7 +155,7 @@ Style your own fields and button with the website's CSS. For the parts that OSF 
 
 **The last row:** when the page loads, the button moves into `<div class="osf-bar">`, at the right edge of the form. A CSS rule like `form > button` no longer matches, so use a class. `data-osf-layout="none"` prevents it.
 
-**Turnstile:** OSF adds the widget by itself. Do not add Cloudflare's script or a widget. An empty box, `<div class="osf-cf">`, keeps its place at the left edge of that row, with its bottom edge in line with the button's. An empty grey box before the form is used is normal. In a form too narrow for both (under about 480px), the button is below the box, at full width. The box always has square corners.
+**Turnstile:** OSF adds the widget by itself. Do not add Cloudflare's script or a widget. An empty box, `<div class="osf-cf">`, keeps its place at the left edge of that row, with its bottom edge in line with the button's. Before the form is used it shows a dashed outline and "Security check starts when you use the form". That is normal. In a form too narrow for both (under about 480px), the button is below the box, at full width. The box always has square corners.
 
 **The widget has a fixed size:** 300 x 65 px, or 150 x 140 px in a form under 300px wide. Do not scale, stretch, hide or cover it, and do not change the size of the box.
 

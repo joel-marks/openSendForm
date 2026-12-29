@@ -438,9 +438,11 @@ const tests = {
   },
   async 'selection survives wrapping, with and without moveBefore'(b) {
     for (const old of [false, true]) {
+      const later = held(html(200));
       const t = await open(b, focusMode(plain), { init: old ? () => { delete Element.prototype.moveBefore; } : undefined,
-        fault: { script: html(200) } });
+        fault: { script: later } });
       await t.page.fill('[name=message]', 'hello world');
+      later.release();
       await shows(t.page, TEXT.early, BUTTONS);
       t.fault = {};
       await leave(t.page);
@@ -2547,10 +2549,12 @@ Object.assign(tests, {
     }
   },
   async 'overlay: Back to form while it connects cancels the send'(b) {
-    const t = await open(b, plain.generated, { fault: { token: html(200) } });
+    const later = held(html(200));
+    const t = await open(b, plain.generated, { fault: { token: later } });
     const text = unique('cancel');
     await fill(t.page, text);
     await button(t.page).click();
+    later.release();
     await shows(t.page, TEXT.c, NEW);
     const token = held(async (route) => route.fulfill({ response: await route.fetch({ url: LOCAL + new URL(route.request().url()).pathname }) }));
     t.fault = { token };

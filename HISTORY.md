@@ -792,7 +792,9 @@ Firefox, and passed when repeated alone after the fixes. Two of the causes were 
 that was fading out, or typed under it. `turnstile-real.mjs` passed: border at 40 percent in both themes, fade clearly
 visible in 10 of 10 in both browsers. Docs build, link check and 19 checker tests passed. With the
 0.11.0 starter: 190 of 190 in Firefox, 189 of 190 in Chromium; the one that failed (the page had not scrolled when it
-looked) passed alone. The full suites on the final code run on GitHub.
+looked) passed alone. The full suites run on GitHub. The first
+full run there passed 20 of 23 jobs; three checks (one of them of the form page) depended on the speed of the computer. Their
+timing was fixed, no app change, and they passed alone.
 
 Deviations: the box keeps its room when Turnstile fails (the label goes), as nothing may move. Limits: `starter.js` 11 KB,
 `osf.js` 31,232 bytes, both as allowed by the task.

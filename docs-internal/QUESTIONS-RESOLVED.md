@@ -404,3 +404,8 @@ Moved from QUESTIONS.md, unchanged, under their original headings and numbers.
 2. **RESOLVED, confirmed by Joel.** **After Back to form the overlay stays away** until the visitor tries again, also when quiet retries fail.
 3. **RESOLVED, confirmed by Joel.** **Back to form while it connects cancels the send,** so that no half-edited message goes out.
 4. **RESOLVED, confirmed by Joel.** **Entering a field counts as typing,** so the overlay does not come at the moment of the click.
+5. **RESOLVED, accepted by Joel.** **`starter.js` is almost full** (11,254 of 11,264 bytes). To get there most comments moved to DECISIONS.md.
+6. **RESOLVED, accepted by Joel.** **The label uses the grey-free box only with the new starter.** Where inline scripts are blocked, `osf.js` makes the box, still grey and without a label.
+7. **RESOLVED, accepted by Joel.** **Browsers without `color-mix` (before 2023)** show the dialog without a tint, and the label without an outline. The dialog has its own
+   background, so it can be read.
+8. **RESOLVED, accepted by Joel.** **An old browser that lacks CSS `mask`** without a prefix (Chrome before 120) shows the widget's border as Cloudflare draws it.

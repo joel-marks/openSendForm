@@ -4,7 +4,7 @@ Last updated: 2026-12-29 (0.13.0: failed connection as an overlay, labelled Turn
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one install serves
-many websites. **v0.12.0** is released, 0.13.0 waits in a pull request: a v1 API with an ordered validation and abuse pipeline, storage and
+many websites. **v0.13.0** is released: a v1 API with an ordered validation and abuse pipeline, storage and
 authenticated SMTP relay with retry, the admin panel, a browser installer, the client embed, signed
 releases, in-admin upgrades with rollback, and zero-noise monitoring.
 **MySQL does not work, see Open items.**
@@ -57,8 +57,7 @@ Older history: `docs-internal/HISTORY-ARCHIVE.md`, `docs-internal/QUESTIONS-RESO
 - **The zip is about 17 KB under 1 MB.** Above that, installations older than 0.5.1 cannot upgrade on hosts with a 2 MB limit.
 - QUESTIONS.md, form page: decisions to confirm.
 - QUESTIONS.md, privacy notice and Turnstile box: decisions to confirm. The sentences listed there as no longer true are corrected.
-- `starter.js` has 10 bytes left (limit 11,264): the next change needs room first. `osf.js` has 404 bytes.
-- QUESTIONS.md, overlay and labelled box: decisions to confirm.
+- **`starter.js` (10 bytes left of 11,264) and `osf.js` (404 left of 31,232) need room before any further change.** To be done in the code review.
 - The softer border of the Turnstile widget goes if Cloudflare changes the widget or checks start to fail.
 - QUESTIONS.md, success message: decisions to confirm.
 - QUESTIONS.md, remembered devices: decisions to confirm.

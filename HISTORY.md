@@ -771,3 +771,28 @@ Branch: fix/form-page-load-wait. The first full run on GitHub (run 52322516314 o
 jobs, every old starter among them. "new code: stays until Mark as done" failed in Chromium: it read the bar's buttons
 before admin.js had run. `bar()` and `barButtons()` now wait for the page to load. Test change only.
 Form page suite in Chromium: 27 of 27.
+
+## 2026-12-29 - Failed connection as an overlay, labelled Turnstile box, softer widget border, version 0.13.0
+
+Branch: feature/overlay-and-placeholder. Level: risky (form script).
+
+- Starter: a failed connection is an overlay over the form, which stays in place and inert, with Try again and Back to
+  form. Never while someone types. Copy message and its code are gone.
+- Starter: the empty Turnstile box has a dashed outline, an icon and a label, which fade out when the widget is there. The
+  widget then fades in over 1.2 s.
+- osf.js: a CSS mask on `.osf-in` shows the widget's 1px border at 40 percent. Approved by Joel after a live trial, as the
+  one exception to the rule about the widget. Room was made by dropping a helper that NodeList has built in.
+- `composer preview`: buttons that make the connection fail, fail while sending, and come back.
+- AI instructions version 6, embed and Turnstile guides, README, release notes, manual test page.
+- New fixture `starter-v0.12.0.js`; the full run on GitHub takes it up by itself.
+
+Tests: PHPUnit 1516 passed. Embed suite in Firefox 153 and Chromium 151: 217 checks each; 6 failed in Chromium and 5 in
+Firefox, and passed when repeated alone after the fixes. Two of the causes were faults in the new starter with an `osf.js` of
+0.9 to 0.11 from a browser's cache: it did not connect, or the label stayed. The others were checks that clicked an overlay
+that was fading out, or typed under it. `turnstile-real.mjs` passed: border at 40 percent in both themes, fade clearly
+visible in 10 of 10 in both browsers. Docs build, link check and 19 checker tests passed. With the
+0.11.0 starter: 190 of 190 in Firefox, 189 of 190 in Chromium; the one that failed (the page had not scrolled when it
+looked) passed alone. The full suites on the final code run on GitHub.
+
+Deviations: the box keeps its room when Turnstile fails (the label goes), as nothing may move. Limits: `starter.js` 11 KB,
+`osf.js` 31,232 bytes, both as allowed by the task.

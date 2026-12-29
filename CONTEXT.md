@@ -1,10 +1,10 @@
 # openSendForm - current state
 
-Last updated: 2026-12-28 (leaner workflow: testing levels, preview, browser tests on GitHub, shorter notes. No app change.)
+Last updated: 2026-12-29 (0.13.0: failed connection as an overlay, labelled Turnstile box, softer border of the widget)
 
 ## Status
 openSendForm (osf-php) is a self-hostable form-to-email app for shared cPanel hosting; one install serves
-many websites. **v0.12.0** is released: a v1 API with an ordered validation and abuse pipeline, storage and
+many websites. **v0.12.0** is released, 0.13.0 waits in a pull request: a v1 API with an ordered validation and abuse pipeline, storage and
 authenticated SMTP relay with retry, the admin panel, a browser installer, the client embed, signed
 releases, in-admin upgrades with rollback, and zero-noise monitoring.
 **MySQL does not work, see Open items.**
@@ -20,7 +20,8 @@ Older history: `docs-internal/HISTORY-ARCHIVE.md`, `docs-internal/QUESTIONS-RESO
 
 ## Testing and preview (levels: CLAUDE.md)
 - `composer test` (PHPUnit). `composer preview`: http://localhost:8080 with scratch data and a sample
-  website on :8081, one form with Turnstile (test keys) and one without; Ctrl+C deletes the data.
+  website on :8081, one form with Turnstile (test keys) and one without, and buttons that make the connection
+  fail and come back; Ctrl+C deletes the data.
 - Browser suites in `tests/browser/`: `form-page.mjs`, `embed-resilience.mjs` (`BROWSER`, `PART`,
   `STARTER`, `TRACE`), `remember-device.mjs`, `turnstile-real.mjs` (real widget, uses the internet).
   `server.mjs` stops their servers and deletes their data, also on failure and Ctrl+C.
@@ -36,13 +37,13 @@ Older history: `docs-internal/HISTORY-ARCHIVE.md`, `docs-internal/QUESTIONS-RESO
   stay on websites for years); `var/upgrade/state.json` (schema 1); no address under `/admin/status/` or
   `/admin/email/` changes.
 - A form never takes the visitor to the openSendForm address, unless allow_nojs is on.
-- **Never customise the Cloudflare Turnstile widget.** `.osf-row` of older code gets no rule in `osf.js`.
+- **Never customise the Cloudflare Turnstile widget.** One approved exception, the mask that softens its border. `.osf-row` of older code gets no rule in `osf.js`.
 - Bot checks fail silently, except `token_expired` and `javascript_required`.
 - SQL portable across sqlite and mysql; UTC `Y-m-d H:i:s`. Form keys are public identifiers.
 - Colours only in `public/assets/tokens.css`. No sidebars except the left sub-navigation on System.
 - "openSendForm" in user-facing text, "osf-php" for the zip and package. No em dashes in user-facing copy.
 - Monitoring: a healthy system sends no email.
-- Size limits: zip under 1.5 MB (about 1,030,800 bytes now), `osf.js` 30 KB, `starter.js` 9.5 KB, AI
+- Size limits: zip under 1.5 MB (about 1,030,800 bytes now), `osf.js` 31,232 bytes, `starter.js` 11 KB, AI
   instructions 19 KB.
 - `docs/` (https://opensendform.com) deploys on merge to main; its guide URLs are permanent.
 
@@ -56,7 +57,9 @@ Older history: `docs-internal/HISTORY-ARCHIVE.md`, `docs-internal/QUESTIONS-RESO
 - **The zip is about 17 KB under 1 MB.** Above that, installations older than 0.5.1 cannot upgrade on hosts with a 2 MB limit.
 - QUESTIONS.md, form page: decisions to confirm.
 - QUESTIONS.md, privacy notice and Turnstile box: decisions to confirm. The sentences listed there as no longer true are corrected.
-- `osf.js` is at its limit: the next change needs room first.
+- `starter.js` has 10 bytes left (limit 11,264): the next change needs room first. `osf.js` has 404 bytes.
+- QUESTIONS.md, overlay and labelled box: decisions to confirm.
+- The softer border of the Turnstile widget goes if Cloudflare changes the widget or checks start to fail.
 - QUESTIONS.md, success message: decisions to confirm.
 - QUESTIONS.md, remembered devices: decisions to confirm.
 - QUESTIONS.md, data protection core and data protection guide: decisions to confirm. Among them: `monitor_checks` has no deletion time.

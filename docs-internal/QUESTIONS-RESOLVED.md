@@ -397,3 +397,10 @@ Moved from QUESTIONS.md, unchanged, under their original headings and numbers.
 2. **RESOLVED, accepted.** **The box is square on older code too,** also where a website rounded it as the guides said until now. Such a box changes its corners when
    the form connects, as osf.js then adds the rule. Nothing moves.
 6. **RESOLVED, accepted.** **A form that is lower than the message** grows with it, so there the content below does move. An example is a form with one field.
+
+## Overlay and labelled Turnstile box (2026-12-29, feature/overlay-and-placeholder)
+
+1. **RESOLVED, confirmed by Joel.** **If Turnstile itself fails, the label goes but the empty room stays,** as nothing on the page may move.
+2. **RESOLVED, confirmed by Joel.** **After Back to form the overlay stays away** until the visitor tries again, also when quiet retries fail.
+3. **RESOLVED, confirmed by Joel.** **Back to form while it connects cancels the send,** so that no half-edited message goes out.
+4. **RESOLVED, confirmed by Joel.** **Entering a field counts as typing,** so the overlay does not come at the moment of the click.

@@ -701,13 +701,3 @@ Nothing blocks. Please confirm or correct:
    as admin pages count as a small change.
 3. **The release gate wants the full run on the very commit that is tagged.** If main moves after the run, run it again.
 4. **`remember-device.mjs` and `turnstile-real.mjs` run only by hand;** the task named the form page and embed suites.
-
-## Overlay and labelled Turnstile box (2026-12-29, feature/overlay-and-placeholder)
-
-Nothing blocks. **Points 1 to 4 are RESOLVED (2026-12-29):** Joel confirmed them. Please confirm or correct the others:
-
-5. **`starter.js` is almost full** (11,254 of 11,264 bytes). To get there most comments moved to DECISIONS.md.
-6. **The label uses the grey-free box only with the new starter.** Where inline scripts are blocked, `osf.js` makes the box, still grey and without a label.
-7. **Browsers without `color-mix` (before 2023)** show the dialog without a tint, and the label without an outline. The dialog has its own
-   background, so it can be read.
-8. **An old browser that lacks CSS `mask`** without a prefix (Chrome before 120) shows the widget's border as Cloudflare draws it.

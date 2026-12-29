@@ -798,3 +798,8 @@ timing was fixed, no app change, and they passed alone.
 
 Deviations: the box keeps its room when Turnstile fails (the label goes), as nothing may move. Limits: `starter.js` 11 KB,
 `osf.js` 31,232 bytes, both as allowed by the task.
+
+## 2026-12-29 - Notes after the release of 0.13.0
+
+Branch: chore/notes-0.13.0. Notes only. Joel accepted points 5 to 8 of the overlay and labelled box, so all eight are resolved.
+New open item: `starter.js` and `osf.js` need room before any further change, to be done in the code review. No tests, as no code changed.

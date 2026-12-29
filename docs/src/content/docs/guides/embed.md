@@ -181,7 +181,7 @@ One message takes the place of the form: "Message sent", with the button **Send 
 
 ### The button and the Turnstile box
 
-The send button is at the right edge of the form, below the notice. If the form uses Turnstile, the box is at the left edge of the same row. In a narrow form the button is below the box. Until the form is used, the box is an empty grey area.
+The send button is at the right edge of the form, below the notice. If the form uses Turnstile, the box is at the left edge of the same row. In a narrow form the button is below the box. Until the form is used, the box has a dashed outline and the text "Security check starts when you use the form". It goes when the check appears. In code from before version 0.13.0, the box is an empty grey area.
 
 The button moves into that row when the page loads, so a CSS rule such as `form > button` does not apply. Give the button a class instead. To place the button yourself, add `data-osf-layout="none"`.
 
@@ -243,7 +243,7 @@ If your website has a Content Security Policy, see [the list of entries](/osf-in
 
 When everything works, the button shows that it is sending. Then a message in the place of the form says **Message sent**. It only appears when openSendForm has confirmed the message.
 
-If the connection fails, the visitor stays on your website and keeps the text:
+If the connection fails, the visitor stays on your website and keeps the text. A small dialog appears over the form, and nothing on the page moves:
 
 | Message | What it means |
 | --- | --- |
@@ -252,7 +252,11 @@ If the connection fails, the visitor stays on your website and keeps the text:
 | "Your message has not been sent" | The visitor pressed the button, but the message did not leave |
 | "We could not confirm that your message was sent" | The message left, but no answer came back. It may have arrived |
 
-There is a **Try again** button, and a **Copy message** button once something is typed. The form also tries again by itself. When it gets through, a line says that it is connected again. It never sends a message again unless the visitor asks for it.
+The dialog has two buttons. **Try again** connects again, and sends the message if the visitor had pressed the button before. **Back to form** closes the dialog, with everything typed still there.
+
+The dialog never appears while somebody is typing. The form also tries again by itself. When it gets through, the dialog goes away. If a message was not sent or not confirmed, a line beside the button says so. The form never sends a message again unless the visitor asks for it.
+
+Code from before version 0.13.0 shows its message beside the button or in place of the fields, with a **Copy message** button. Copy the new code once to change that.
 
 ## When you need new code
 
@@ -272,7 +276,7 @@ The bar at the top of the form's page tells you where you stand:
 | --- | --- |
 | "Unsaved changes." | Press **Save** or **Discard**. The bar also says so if your website will need new code after saving |
 | "Your website needs the new code." | Update your website, then press **Mark as done** |
-| "Newer code is available. Your current code keeps working." | Nothing, unless you want the improvements, such as the [layout](#the-button-and-the-turnstile-box) of version 0.12.0, or your website runs on WordPress. See [WordPress](#wordpress) |
+| "Newer code is available. Your current code keeps working." | Nothing, unless you want the improvements, such as the [dialog](#what-visitors-see) of version 0.13.0, or your website runs on WordPress. See [WordPress](#wordpress) |
 
 To update your website:
 
@@ -294,8 +298,8 @@ To see what visitors get when the connection fails:
 
 1. Open the page and fill in the form, but do not send it.
 2. Turn off your internet connection.
-3. Press the button. Your text must stay, with a message beside the button.
-4. Turn the connection on again. After a moment, the form says that it is connected again.
+3. Press the button. A dialog appears over the form. Press **Back to form**: your text must still be there.
+4. Turn the connection on again. After a moment, a line beside the button says that the form is connected again.
 
 To test on your own computer first, see [Test forms locally](/guides/local-testing/).
 

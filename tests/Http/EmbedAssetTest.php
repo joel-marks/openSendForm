@@ -31,10 +31,10 @@ final class EmbedAssetTest extends TestCase
      * exceeds it. Raised from 16 KB to 24 KB on 2026-12-26 (architect's ruling) for
      * the connection probe and recovery, to 26 KB for the visible recovery lines, to 28 KB
      * for the Turnstile row, to 29 KB for typing safely,
-     * and to 30 KB for the reserved Turnstile box. This guard therefore prevents regression/bloat rather than
+     * to 30 KB for the reserved Turnstile box, and by 512 bytes for the softer border of the widget (0.13.0). This guard therefore prevents regression/bloat rather than
      * asserting the (infeasible) 12 KB. See QUESTIONS.md / HISTORY.md.
      */
-    private const SIZE_CEILING = 30720;
+    private const SIZE_CEILING = 31232;
     private const CONFETTI_CEILING = 4096;
 
     private function embedPath(): string

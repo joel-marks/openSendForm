@@ -71,7 +71,7 @@ The secret key is never shown again. To keep it when you edit the form later, le
 
 ## 3. Check that it works
 
-1. Open the page with your form, reload it and click in a field. The Turnstile box appears on the left, in one row with the send button. In a narrow form, it is above the button. Before you click there is only an empty grey area, because nothing is loaded from Cloudflare until the form is used.
+1. Open the page with your form, reload it and click in a field. The Turnstile box appears on the left, in one row with the send button. In a narrow form, it is above the button. Before you click there is only a dashed outline that says "Security check starts when you use the form", because nothing is loaded from Cloudflare until the form is used.
 2. Fill in the form and send it.
 3. Open the email that arrives. Near the end, look for this line:
 

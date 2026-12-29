@@ -4,7 +4,8 @@
  * openSendForm runs at http://localhost:8080 on a scratch database, the sample
  * website at http://localhost:8081. Email goes to Mailpit if it is running, else
  * nothing is sent. Sign-in is the normal one, with an administrator made for this
- * run. Ctrl+C stops both servers and deletes all of the data.
+ * run. Buttons at the bottom of the sample website make the connection fail and come
+ * back, in that browser tab only. Ctrl+C stops both servers and deletes all of the data.
  *
  * Settings from your environment and your own var/ are not used.
  */
@@ -94,7 +95,51 @@ ${body}
 </body>
 </html>
 `;
-writeFileSync(`${site}/index.html`, page('Sample website', `<h1>Sample website</h1>
+// Runs before the embed code. A failure takes a second, as on a slow network.
+const FAULTS = `<style>
+  body { padding-bottom: 6rem; }
+  #faults { position: fixed; inset: auto 0 0; z-index: 100; padding: .6rem 1rem; background: #222; color: #fff; font-size: 14px; }
+  #faults button { font: inherit; margin: .2rem .4rem .2rem 0; }
+</style>
+<div id="faults">
+  <button type="button" data-fault="connect">Fail the next connection (reloads)</button>
+  <button type="button" data-fault="send">Fail while sending</button>
+  <button type="button" data-fault="">Connection comes back</button>
+  <span role="status"></span>
+</div>
+<script>
+(() => {
+  const bar = document.getElementById('faults');
+  const texts = { connect: 'Now: no connection.', send: 'Now: it connects, but sending fails.', '': 'Now: all works.' };
+  let fault = sessionStorage.getItem('fault') || '';
+  const show = () => { bar.querySelector('span').textContent = texts[fault]; };
+  const wait = () => new Promise((go) => setTimeout(go, 1000));
+  const real = window.fetch;
+  window.fetch = async (url, options) => {
+    if (fault === 'connect' || (fault === 'send' && String(url).endsWith('/submit'))) {
+      await wait();
+      throw new TypeError('A fault of the preview');
+    }
+    return real(url, options);
+  };
+  const append = document.head.append;
+  document.head.append = function (node) {
+    if (fault === 'connect' && /osf\\.js/.test(node.src)) { wait().then(() => node.onerror()); return; }
+    append.call(this, node);
+  };
+  bar.addEventListener('click', (event) => {
+    if (!event.target.dataset || event.target.dataset.fault === undefined) return;
+    fault = event.target.dataset.fault;
+    sessionStorage.setItem('fault', fault);
+    show();
+    if (fault === 'connect') location.reload();
+    if (!fault) window.dispatchEvent(new Event('online')); // the quiet retry, without the wait
+  });
+  show();
+})();
+</script>`;
+writeFileSync(`${site}/index.html`, page('Sample website', `${FAULTS}
+<h1>Sample website</h1>
 <h2>A form without Turnstile</h2>
 ${codes[0]}
 <h2>A form with Turnstile</h2>

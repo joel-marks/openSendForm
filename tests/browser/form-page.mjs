@@ -232,7 +232,7 @@ const tests = {
     equal('saving', asked, 2);
     await type(page, 'y');
     await page.locator('[data-discard]').click();
-    await page.waitForFunction(() => document.querySelector('#name').value === 'Contactx');
+    await page.waitForFunction(() => document.querySelector('#name')?.value === 'Contactx');
     equal('discarding', asked, 2);
     await type(page, 'z');
     stay = false;

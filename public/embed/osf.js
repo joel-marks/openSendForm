@@ -68,6 +68,8 @@
     // may flash it.
     '@media(prefers-reduced-motion:no-preference){.osf-in{animation:osf-in .4s .25s backwards paused}}',
     '@keyframes osf-in{from{opacity:0}}',
+    // The widget's 1px border at 40 percent. The one approved exception: see DECISIONS.md.
+    '.osf-in{mask:linear-gradient(#0006 0 0),linear-gradient(#000 0 0) 50%/calc(100% - 2px) calc(100% - 2px) no-repeat}',
     // The message lies over the form, which keeps its place: nothing moves.
     '.osf-done *{visibility:hidden!important}',
     '.osf-sent{position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 1em;text-align:center;overflow-wrap:anywhere;outline:0}',
@@ -489,11 +491,11 @@
 
     function clearErrors() {
       if (formError) { formError.remove(); formError = null; }
-      each(form.querySelectorAll('.osf-invalid'), function (node) {
+      form.querySelectorAll('.osf-invalid').forEach(function (node) {
         node.classList.remove('osf-invalid');
         node.removeAttribute('aria-invalid');
       });
-      each(form.querySelectorAll('.osf-field-error'), function (node) {
+      form.querySelectorAll('.osf-field-error').forEach(function (node) {
         node.remove();
       });
     }
@@ -598,7 +600,7 @@
 
     form.parentNode.appendChild(live);
     // Current embed code starts switched off, for visitors without JavaScript.
-    each(form.querySelectorAll('[data-osf-note]'), function (node) { node.style.display = 'none'; });
+    form.querySelectorAll('[data-osf-note]').forEach(function (node) { node.style.display = 'none'; });
     var submit = findSubmit(form);
     if (submit) { submit.disabled = false; }
     // Older code keeps its button where it is.
@@ -699,7 +701,7 @@
 
     function typed() {
       var found = false;
-      each(form.querySelectorAll('input:not([type=hidden]),textarea'), function (field) {
+      form.querySelectorAll('input:not([type=hidden]),textarea').forEach(function (field) {
         if (field.value !== field.defaultValue || field.checked !== field.defaultChecked) { found = true; }
       });
       return found;
@@ -712,13 +714,9 @@
     return /^(localhost|127\.0\.0\.1|\[::1\])$|\.(localhost|test)$/.test(location.hostname);
   }
 
-  function each(list, fn) {
-    for (var i = 0; i < list.length; i++) { fn(list[i]); }
-  }
-
   /** Take on the forms that no starter has taken. Safe to repeat. */
   function enhance() {
-    each(document.querySelectorAll('form[data-osf-key][data-osf-url]:not([data-osf-init])'), function (form) {
+    document.querySelectorAll('form[data-osf-key][data-osf-url]:not([data-osf-init])').forEach(function (form) {
       if (!form.getAttribute('data-osf-key').trim() || !form.getAttribute('data-osf-url').trim()) { return; }
       try {
         standalone(form);

@@ -49,7 +49,7 @@ Subjects: Admin panel and installer, AI instructions, Broken hosts, Data protect
 ## AI instructions
 
 ### Instructions for AI coding tools (0.7.0)
-- **One master: `templates/embed/osf-integration.md`** (limit 19 KB, now 18,773 bytes, ASCII, version 5, needs 0.12.0). Ships in the zip; the
+- **One master: `templates/embed/osf-integration.md`** (limit 19 KB, now 18,837 bytes, ASCII, version 6, needs 0.13.0). Ships in the zip; the
   website publishes it at build time. Raise its version and date when it changes; that alone redeploys the site.
 - `Embed\AiInstructions::forForm` puts the form's public details and exact embed code above it, from named values
   only: never the recipient, the Turnstile keys or other settings. Copying it counts as copying the embed code.
@@ -116,6 +116,9 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **allow_nojs with Turnstile** generates the default code.
 - **Never customise the Cloudflare Turnstile widget** (Joel, 2026-12-27). Use only its documented options. Do not hide, scale,
   filter, cover or imitate it. Styling applies only to our own wrapper.
+- **The one exception, approved by Joel on 2026-12-29 after a live trial on joelbmarks.com with the real widget:** a CSS mask on `.osf-in`,
+  our wrapper, shows the widget's 1px border at 40 percent. Nothing lies on the widget, nothing changes size, the iframe is not touched. It is in
+  `osf.js`, so it reaches older code too. **If Cloudflare changes the widget, or checks start to fail, remove it.**
 
 - **Notice:** every form has `<p data-osf-notice>` above the button: plain HTML, so it needs no JavaScript and a website can style and
   translate it. It must never claim more than the code does. `Form\PrivacySettings` checks and tidies website owner, privacy
@@ -123,11 +126,23 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **Consent tick box:** off by default; `name="consent" value="yes" required`, never ticked. The email says "Consent: yes". **The server
   never requires it:** older code has none. Braces and square brackets in these texts become entities (Astro, Vue, Hugo, WordPress).
 - `Embed\EmbedCode` builds the embed code: a form without `action`, its button `disabled`, plus the inline
-  starter `templates/embed/starter.js` (limit 9.5 KB, now 9,275 bytes of 9,728; no `&`, no `<`). The README and `tests/embed-manual.html`
+  starter `templates/embed/starter.js` (limit 11 KB, now 11,254 bytes of 11,264; no `&`, no `<`). The README and `tests/embed-manual.html`
   hold copies; EmbedCodeTest fails if they differ. With allow_nojs: `action`, enabled button, `data-osf-nojs`.
 - **Loading:** generated code has `data-osf-load="focus"`: no request to openSendForm or Cloudflare until a click, a tap, Tab or
   Send (`focusin`, `click`, `submit`), but not a link in the form, such as the privacy policy. `near`, or no attribute (older code), connects within one screen height.
-- The starter loads `osf.js` and owns connecting, both failure panels, retries and copy. Limit for `osf.js`: 30 KB (now 30,696 of 30,720 bytes).
+- The starter loads `osf.js` and owns connecting, the overlay and retries. Limit for `osf.js`: 31,232 bytes (now 30,828).
+- **A failed connection (0.13.0, Joel): the overlay.** `.osf-over` is a child of the form, before its last child, so it follows the form without
+  measuring; it needs nothing from `osf.js`. The form's other children are `inert`. The dialog is `position:sticky`, so it is in view in a long form.
+  - Not while someone types: it waits for 2 s without a key, leaving the field, or Send. Entering a field counts as typing. It also waits until
+    nothing in the form is pressed (`released()`), or that click is lost. If the connection returns first, nothing is shown or said.
+  - Back to form and Escape cancel a send that is still connecting. After that the overlay stays away until the visitor tries again.
+  - Focus moves to it only if it was in the form, and then reads it; otherwise the live region says it. Never both.
+  - `ground()` finds the colour behind the form. On a picture it takes dark or white, whichever suits the text.
+  - The `:where([data-osf-embed])` rule makes the form the containing block; any rule of the website wins over it.
+  - The line beside Send only comes after Send was pressed. Copy message is gone.
+- **The labelled box (0.13.0, Joel):** `.osf-wait` lies on the empty box; the box has no border or padding. The starter's box has an inline
+  `background:none`, because the grey in `osf.js` stays for older code. The label fades when the widget has a size; then `.osf-in` runs (1.2 s with the
+  new starter, 0.4 s with older code). A failure keeps the box's room, as nothing may move; if Turnstile itself fails, the label goes.
 - **`openSendForm.attach(form, {say, connect, fail}) -> {connect, send}` is a STABLE CONTRACT:** starters stay on
   customers' websites for years, so a new `osf.js` must work with every old one. `fail(code, sent)`: older
   starters ignore `sent`; one is kept in `tests/browser/fixtures/` and tested.
@@ -164,7 +179,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
 - **Success message (`showSuccess`):** `.osf-sent` lies over the form, which stays in the page with `visibility:hidden` on everything in it,
   so nothing below moves. Font, colour and `--osf-*` values are copied from the form. It gets the focus, which reads it out through
   `aria-labelledby` and `aria-describedby`; only when the visitor types elsewhere, the live region says it and nothing scrolls.
-- **Failure:** starter and osf.js take an empty box away; it returns with the widget. Token without Turnstile: box and row go.
+- **Failure in code from before 0.13.0:** starter and osf.js take an empty box away; it returns with the widget. Token without Turnstile: box and row go.
 - **Confetti:** `forms.confetti`, sent as `confetti: true` in the token reply. `/embed/confetti.js` (limit 4 KB, now
   3,539 bytes) is loaded when a message is sent, and fires only on `{"ok":true}`, from Send another, once the page has stopped scrolling.
 
@@ -227,7 +242,7 @@ Rulings, approved by Joel on 2026-12-26. They amend the older no-JS and native-P
   its NAME. Config: `UPDATE_CHECK_ENABLED`, `UPDATE_REPO`.
 
 ### Packaging
-`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.12.0). Top-level folder `osf-php/`,
+`bin/build-release.php` / `verify-release.php`; `src/Version.php` (0.13.0). Top-level folder `osf-php/`,
 file `osf-php-vX.Y.Z.zip`, modes stamped and verified, INSTALL.txt generated. **The zip must stay under
 1.5 MB** (verified; now about 1,030,800 bytes): PHP's default upload limit is 2M. **Over 1 MB (1,048,576) blocks
 installs older than 0.5.1 on such hosts.** `osf_prune_vendor` drops what the app never loads.
@@ -278,7 +293,7 @@ requests wait for each other. `SimultaneousRequestsTest` sends 50 at once to a r
 - Browser checks in `tests/browser/` pass natively against a scratch DB (commands in the headers).
   `embed-resilience.mjs` (`BROWSER=firefox` runs one browser, `TRACE=<folder>` saves traces of failures, `PART=1/2` splits it, `STARTER=v0.6.0` runs it with that starter) and `form-page.mjs`, `remember-device.mjs` start their own server and database; run
   them after any change to the embed or its notices.
-- `turnstile-real.mjs` measures the real widget with Cloudflare's test keys: size, colours, theme, and the fade ten times per browser. The only check that
+- `turnstile-real.mjs` measures the real widget with Cloudflare's test keys: size, colours, theme, border, and the fade ten times per browser. The only check that
   uses the internet. PHPUnit runs file by file, 6 at a time, in about two minutes. **Run the embed suite alone,** one process at a time: four at once put the load over 200 and tests time out.
   Run it after any change to the box, and by itself: on a busy computer the fade is not seen.
 

@@ -50,7 +50,11 @@ const OSF = 'https://forms.example.org';
 const EMAIL = 'visitor@example.com';
 /** Starters from before 0.10.0 use the old name of the setting, and make no box. That is format 1; 0.10 and 0.11 have format 2. */
 const FORMAT_TWO = ['v0.10.0', 'v0.11.0'];
-const OLD_BOX = process.env.STARTER && !FORMAT_TWO.includes(process.env.STARTER);
+/** The format of today, but with the panels and the grey box of before 0.13.0. */
+const LAST = 'v0.12.0';
+const OLD_BOX = process.env.STARTER && ![...FORMAT_TWO, LAST].includes(process.env.STARTER);
+/** From 0.13.0 a failure is an overlay over the form. Older starters show a panel. */
+const OVERLAY = !process.env.STARTER;
 const ADDRESSES = OLD_BOX ? 'Allowed origins' : 'Website addresses';
 const PARALLEL = Number(process.env.PARALLEL ?? 10);
 
@@ -90,7 +94,7 @@ for (const form of Object.values(forms)) {
 }
 /** The same code as an older release made it: its starter, its format, and no <small> in the notice. */
 const aged = (code, version) => code.replace(/<script>[^]*<\/script>/, () => `<script>\n${readFileSync(join(ROOT, `tests/browser/fixtures/starter-${version}.js`), 'utf8')}</script>`)
-  .replace('data-osf-embed="3"', `data-osf-embed="${FORMAT_TWO.includes(version) ? 2 : 1}"`).replace(/<\/?small>/g, '');
+  .replace(version === LAST ? '' : 'data-osf-embed="3"', version === LAST ? '' : `data-osf-embed="${FORMAT_TWO.includes(version) ? 2 : 1}"`).replace(version === LAST ? /$^/ : /<\/?small>/g, '');
 // The code that is on websites already, against this version of the server and osf.js.
 if (process.env.STARTER) {
   for (const form of Object.values(forms)) for (const kind of ['code', 'generated']) form[kind] = aged(form[kind], process.env.STARTER);
@@ -229,8 +233,15 @@ const held = (fault) => {
   return Object.assign(async (route) => { await gate; return fault(route); }, { release });
 };
 const button = (page) => page.locator('form [type=submit]');
-const panel = (page) => page.locator('.osf-panel');
-const press = (page, name) => page.getByRole('button', { name }).click();
+const panel = (page) => page.locator('.osf-panel,.osf-over:not([inert])');
+/** Its buttons, with something typed and with nothing. */
+const NEW = ['Try again', 'Back to form'];
+const BUTTONS = OVERLAY ? NEW : ['Try again', 'Copy message'];
+const EMPTY = OVERLAY ? NEW : ['Try again'];
+/** Older starters leave the form usable beside the panel. */
+const leave = async (page) => { if (OVERLAY) await press(page, 'Back to form'); };
+/** Not in an overlay that is fading out. */
+const press = (page, name) => page.getByRole('button', { name }).and(page.locator(':not([inert] *)')).click();
 const message = (page) => page.getByRole('group', { name: 'Message sent' });
 const sent = (page) => message(page).getByText('Thanks - your message has been sent.').waitFor({ timeout: 25000 });
 const connected = (t) => until('osf:ready', async () => (await t.events()).includes('ready'));
@@ -252,7 +263,7 @@ const online = (page) => page.evaluate(() => window.dispatchEvent(new Event('onl
 async function cameBack(t, text) {
   await line(t.page).waitFor({ timeout: 25000 });
   equal('the line', await line(t.page).allInnerTexts(), [text]);
-  equal('no panel', await t.page.locator('.osf-panel,.osf-form-error').count(), 0);
+  equal('no panel', await t.page.locator('.osf-panel,.osf-over:not([inert]),.osf-form-error').count(), 0);
   ok('right after the button', await line(t.page).evaluate((p) => p.previousElementSibling.matches('[type=submit]')));
   ok('the line is not announced itself', await line(t.page).evaluate((p) => !p.closest('[role=status],[aria-live]')));
   await t.page.waitForTimeout(200);
@@ -309,7 +320,7 @@ const tests = {
     const text = unique('nojs-js');
     await fill(t.page, text);
     await button(t.page).click();
-    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.d, BUTTONS);
     await t.stayed();
     await t.noSuccess();
     t.fault = {};
@@ -427,11 +438,14 @@ const tests = {
   },
   async 'selection survives wrapping, with and without moveBefore'(b) {
     for (const old of [false, true]) {
+      const later = held(html(200));
       const t = await open(b, focusMode(plain), { init: old ? () => { delete Element.prototype.moveBefore; } : undefined,
-        fault: { script: html(200) } });
+        fault: { script: later } });
       await t.page.fill('[name=message]', 'hello world');
-      await shows(t.page, TEXT.early, ['Try again', 'Copy message']);
+      later.release();
+      await shows(t.page, TEXT.early, BUTTONS);
       t.fault = {};
+      await leave(t.page);
       await t.page.evaluate(() => document.querySelector('[name=message]').setSelectionRange(2, 5));
       await t.page.evaluate(() => window.dispatchEvent(new Event('online')));
       await connected(t);
@@ -485,13 +499,14 @@ const tests = {
   },
   async 'maintenance: the same panels without the VPN sentence'(b) {
     const t = await open(b, plain.code, { fault: { token: MAINTENANCE } });
-    await shows(t.page, [TEXT.b[0], 'It could not connect.'], ['Try again']);
+    await shows(t.page, [TEXT.b[0], 'It could not connect.'], EMPTY);
     t.fault = { submit: MAINTENANCE };
     await press(t.page, 'Try again');
+    await until('the form is back', async () => !(await panel(t.page).count()));
     const text = unique('maintenance');
     await fill(t.page, text);
     await button(t.page).click();
-    await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.c, BUTTONS);
     t.fault = {};
     await press(t.page, 'Try again');
     await sent(t.page);
@@ -504,7 +519,7 @@ const tests = {
       const text = unique(`quiet-${wake}`);
       await fill(t.page, text);
       await button(t.page).click();
-      await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+      await shows(t.page, TEXT.d, BUTTONS);
       t.fault = {};
       if (wake === 'online') await t.page.evaluate(() => window.dispatchEvent(new Event('online')));
       if (wake === 'visible') await t.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -556,7 +571,7 @@ const tests = {
     await t.page.selectOption('select', 'Help');
     await t.page.check('[name=news]');
     await button(t.page).click();
-    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.d, BUTTONS);
     await press(t.page, 'Copy message');
     await t.page.getByText('Message copied.').waitFor();
     equal('copied', await t.page.evaluate(() => window.copied), `Your email: ${EMAIL}\nMessage: ${long}\nTopic: Help\nnews: yes`);
@@ -575,7 +590,7 @@ const tests = {
       const t = await open(b, code, { fault: { submit: html(200) } });
       await fill(t.page, 'hello');
       await button(t.page).click();
-      await shows(t.page, TEXT.d, file ? ['Try again', 'Send by email', 'Copy message'] : ['Try again', 'Copy message']);
+      await shows(t.page, TEXT.d, file ? ['Try again', 'Send by email', 'Copy message'] : NEW);
       if (file) {
         await t.page.evaluate(() => document.addEventListener('click', (e) => {
           if (e.target.href) { window.clicked = e.target.href; e.preventDefault(); }
@@ -591,7 +606,7 @@ const tests = {
   },
   async 'Turnstile: a widget that does not load is a failure'(b) {
     const t = await open(b, plain.code, { turnstile: true, fault: { turnstile: html(200) } });
-    await shows(t.page, TEXT.b, ['Try again']);
+    await shows(t.page, TEXT.b, EMPTY);
     ok('its own code', (await t.events()).includes('error:turnstile_failed_to_load'));
     t.fault = {};
     await press(t.page, 'Try again');
@@ -716,7 +731,7 @@ const tests = {
       const { origin } = new URL(url);
       const t = await open(b, plain.code, { url, fault: { token: html(403) } });
       await panel(t.page).waitFor();
-      const hint = await t.page.locator('.osf-panel p').innerText();
+      const hint = await panel(t.page).locator('p').innerText();
       equal(`hint on ${origin}`, hint.includes(`This form is not connected. Add ${origin} to ${ADDRESSES} in openSendForm.`), local);
       ok('no other hint', local || !hint.includes(ADDRESSES));
       await press(t.page, 'Try again');
@@ -734,7 +749,7 @@ const tests = {
     await fill(t.page, 'hello');
     await button(t.page).focus();
     await t.page.keyboard.press('Enter');
-    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.d, BUTTONS);
     ok('nothing wider than the screen', await t.page.evaluate(() => document.documentElement.scrollWidth <= 280));
     equal('look', await panel(t.page).evaluate((p) => {
       const s = getComputedStyle(p), c = getComputedStyle(p.querySelector('button'));
@@ -756,7 +771,7 @@ const tests = {
   async 'focus moves into the panel that replaces the fields, and back'(b) {
     const t = await open(b, focusMode(plain), { fault: { token: html(200) } });
     await t.page.focus('[name=message]');
-    await shows(t.page, TEXT.b, ['Try again']);
+    await shows(t.page, TEXT.b, EMPTY);
     ok('the fields are gone', !(await t.page.isVisible('[name=message]')));
     equal('focus', await t.page.evaluate(() => document.activeElement.textContent), 'Try again');
     await t.page.keyboard.press('Enter');
@@ -775,7 +790,7 @@ const tests = {
     const page = await context.newPage();
     await page.goto(`${LOCAL}/embed/manual.html?key=${plain.key}`);
     await panel(page).getByText(`Add ${LOCAL} to Website addresses`).waitFor();
-    equal('buttons', await panel(page).locator('button,a').allInnerTexts(), ['Try again']);
+    equal('buttons', await panel(page).locator('button,a').allInnerTexts(), NEW);
     await page.getByText('osf:error').first().waitFor();
     await page.goto(`${LOCAL}/embed/manual.html`);
     ok('without a key the form stays off', !(await page.locator('#osf-manual [type=submit]').isEnabled()));
@@ -788,13 +803,13 @@ for (const kind of ['script', 'token']) {
   for (const [name, fault] of Object.entries(FAULTS)) {
     tests[`${kind} answered with ${name}: untouched form`] = async (b) => {
       const t = await open(b, plain.code, { fast: true, fault: { [kind]: fault } });
-      await shows(t.page, TEXT.b, ['Try again']);
-      ok('the fields are replaced', !(await t.page.isVisible('[name=message]')));
+      await shows(t.page, TEXT.b, EMPTY);
+      equal('the fields are replaced by a panel, not by the overlay', await t.page.isVisible('[name=message]'), OVERLAY);
       await t.stayed();
       t.fault = {};
       await press(t.page, 'Try again');
       await t.page.waitForSelector('[name=message]', { state: 'visible' });
-      equal('panel gone', await panel(t.page).count(), 0);
+      await until('the panel is gone', async () => !(await panel(t.page).count()));
       await t.stayed();
       await t.context.close();
     };
@@ -804,9 +819,10 @@ for (const kind of ['script', 'token']) {
       const text = unique(`${kind}-${name.replace(' ', '')}`);
       await fill(t.page, text);
       later.release();
-      await shows(t.page, TEXT.early, ['Try again', 'Copy message']);
+      await shows(t.page, TEXT.early, BUTTONS);
+      await leave(t.page);
       await button(t.page).click();
-      await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
+      await shows(t.page, TEXT.c, BUTTONS);
       equal('text kept', await t.page.inputValue('[name=message]'), text);
       equal('button', await button(t.page).innerText(), 'Send');
       await t.stayed();
@@ -827,7 +843,7 @@ for (const [name, fault] of Object.entries(FAULTS)) {
     const text = unique(`submit-${name.replace(' ', '')}`);
     await fill(t.page, text);
     await button(t.page).click();
-    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.d, BUTTONS);
     equal('text kept', await t.page.inputValue('[name=message]'), text);
     await t.stayed();
     await t.noSuccess();
@@ -844,7 +860,7 @@ for (const [name, fault] of Object.entries(FAULTS)) {
 // --- Coming back by itself, for the starter and for old embed code -------------------
 
 const FORMS = {
-  starter: { code: () => focusMode(plain), shown: (page, text) => shows(page, text, ['Try again', 'Copy message']) },
+  starter: { code: () => focusMode(plain), shown: (page, text) => shows(page, text, BUTTONS) },
   'old code': {
     code: () => oldCode(plain),
     shown: (page, [heading, text]) => page.locator('.osf-form-error').getByText(`${heading}. ${text}`).waitFor({ timeout: 12000 }),
@@ -906,7 +922,12 @@ for (const [kind, form] of Object.entries(FORMS)) {
     await until('a failure', async () => (await t.events()).includes('error:token_failed'));
     t.fault = {};
     await online(t.page);
-    await cameBack(t, LINE.works);
+    if (OVERLAY && kind === 'starter') {
+      // It came back while the visitor was typing, so they never knew.
+      await connected(t);
+      await t.page.waitForTimeout(2500);
+      equal('nothing shown or said', [await panel(t.page).count(), await line(t.page).count(), await said(t.page)], [0, 0, []]);
+    } else await cameBack(t, LINE.works);
     await button(t.page).click();
     equal('line gone', await line(t.page).count(), 0);
     await sent(t.page);
@@ -940,7 +961,7 @@ Object.assign(tests, {
     const t = await open(b, plain.code, { fault: { submit: html(200) } });
     await fill(t.page, unique('again'));
     await button(t.page).click();
-    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.d, BUTTONS);
     t.fault = {};
     await press(t.page, 'Try again');
     await sent(t.page);
@@ -965,7 +986,8 @@ Object.assign(tests, {
     const text = unique('during');
     await fill(t.page, text);
     await button(t.page).click();
-    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.d, BUTTONS);
+    await leave(t.page);
     t.fault = { token: async (route) => {
       await new Promise((r) => setTimeout(r, 800));
       await route.fulfill({ response: await route.fetch({ url: LOCAL + new URL(route.request().url()).pathname }) });
@@ -1075,6 +1097,7 @@ const SPEEDS = [['fast', 0], ['quick', 15], ['normal', 60], ['paste', 5]];
 const STARTERS = {
   'the current starter': readFileSync(join(ROOT, 'templates/embed/starter.js'), 'utf8'),
   'the current starter with its box': readFileSync(join(ROOT, 'templates/embed/starter.js'), 'utf8'),
+  'the 0.12.0 starter with its box': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.12.0.js'), 'utf8'),
   'the 0.11.0 starter with its box': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.11.0.js'), 'utf8'),
   'the 0.10.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.10.0.js'), 'utf8'),
   'the 0.9.0 starter': readFileSync(join(ROOT, 'tests/browser/fixtures/starter-v0.9.0.js'), 'utf8'),
@@ -1288,7 +1311,8 @@ for (const width of WIDTHS) {
 
     await fill(t.page, 'x');
     await button(t.page).click();
-    await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
+    await shows(t.page, TEXT.d, BUTTONS);
+    const form = l.form, send = l.send;
     const under = async () => {
       l = await layout(t.page);
       check(l);
@@ -1296,7 +1320,10 @@ for (const width of WIDTHS) {
       equal('full width', [l.note.left, l.note.right], [l.form.left, l.form.right]);
       ok('no sideways scrolling', !l.overflow);
     };
-    await under();
+    if (OVERLAY) {
+      l = await layout(t.page);
+      equal('nothing moved', [l.form, l.send], [form, send]);
+    } else await under();
     t.fault = {};
     await online(t.page);
     await cameBack(t, LINE.doubt);
@@ -1322,7 +1349,7 @@ for (const width of WIDTHS) {
   tests[`no Turnstile: ${width}px wide, the button stays where the starter put it`] = async (b) => {
     const t = await open(b, focusMode(plain), { head: SHOP, context: at(width) });
     const before = await layout(t.page);
-    if (process.env.STARTER) equal('at the left edge', before.send.left, before.form.left);
+    if (process.env.STARTER && process.env.STARTER !== LAST) equal('at the left edge', before.send.left, before.form.left);
     else equal('at the right edge', before.send.right, before.form.right);
     await t.page.focus('[name=email]');
     await connected(t);
@@ -1412,7 +1439,7 @@ Object.assign(tests, {
   },
   async 'Turnstile row: right after coming back from the "not available" panel'(b) {
     const t = await open(b, plain.code, { head: SHOP, context: at(1280), turnstile: true, fault: { token: html(200) } });
-    await shows(t.page, TEXT.b, ['Try again']);
+    await shows(t.page, TEXT.b, EMPTY);
     t.fault = {};
     await press(t.page, 'Try again');
     await connected(t);
@@ -1427,7 +1454,7 @@ Object.assign(tests, {
 /** Two frames, so that a move would be seen. */
 const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 const stub = (route) => route.fulfill({ contentType: 'text/javascript', body: TURNSTILE });
-const LIGHT = 'rgb(248, 248, 248)', DARK = 'rgb(49, 49, 49)';
+const LIGHT = 'rgb(248, 248, 248)', DARK = 'rgb(49, 49, 49)', CLEAR = 'rgba(0, 0, 0, 0)';
 const background = (page) => page.locator('.osf-cf').first().evaluate((n) => getComputedStyle(n).backgroundColor);
 const attribute = (code, extra) => code.replace('data-osf-turnstile', `data-osf-turnstile ${extra}`);
 const OLD_OSF = readFileSync(join(ROOT, 'tests/browser/fixtures/osf-v0.9.0.js'), 'utf8');
@@ -1522,10 +1549,10 @@ Object.assign(tests, {
       for (const [theme, colour, asked] of [[null, system, 'auto'], ['light', LIGHT, 'light'], ['dark', DARK, 'dark'], ['system', system, 'auto'], ['purple', system, 'auto'], ['', system, 'auto']]) {
         const code = theme === null ? shield.generated : attribute(shield.generated, `data-osf-theme="${theme}"`);
         const t = await open(b, code, { head: SHOP, context: { ...at(1280), colorScheme }, turnstile: true });
-        equal(`${theme}, ${colorScheme}: empty`, await background(t.page), colour);
+        equal(`${theme}, ${colorScheme}: empty`, await background(t.page), OVERLAY ? CLEAR : colour);
         await t.page.focus('[name=email]');
         await connected(t);
-        equal(`${theme}, ${colorScheme}: filled`, await background(t.page), colour);
+        equal(`${theme}, ${colorScheme}: filled`, await background(t.page), OVERLAY ? CLEAR : colour);
         equal('theme option', await t.page.evaluate(() => window.cf.theme), asked);
         await t.context.close();
       }
@@ -1545,7 +1572,7 @@ Object.assign(tests, {
       } });
       await t.page.focus('[name=email]');
       await connected(t);
-      await t.page.waitForTimeout(1200);
+      await t.page.waitForTimeout(2200);
       equal('fades', await t.page.evaluate(() => window.fades), reducedMotion === 'reduce' ? [] : ['animationstart', 'animationend']);
       equal('visible', await t.page.locator('.osf-cf > div').evaluate((n) => getComputedStyle(n).opacity), '1');
       await t.context.close();
@@ -1592,7 +1619,7 @@ Object.assign(tests, {
         await t.page.focus('[name=message]');
         await t.page.keyboard.type('hello');
         later.release();
-        await shows(t.page, TEXT.early, ['Try again', 'Copy message']);
+        await shows(t.page, TEXT.early, BUTTONS);
         ok(`${kind}: no box`, !(await t.page.locator('.osf-cf').isVisible()));
         await t.page.keyboard.type(' world');
         equal('text and focus', await t.page.evaluate(() => [document.activeElement.name, document.activeElement.value]), ['message', 'hello world']);
@@ -1623,7 +1650,7 @@ Object.assign(tests, {
   async 'box: an untouched form that fails shows only the panel'(b) {
     const t = await open(b, shield.generated, { head: SHOP, turnstile: true, fault: { token: html(200) } });
     await t.page.focus('[name=email]');
-    await shows(t.page, TEXT.b, ['Try again']);
+    await shows(t.page, TEXT.b, EMPTY);
     ok('no box', !(await t.page.locator('.osf-cf').isVisible()));
     t.fault = {};
     await press(t.page, 'Try again');
@@ -1641,7 +1668,7 @@ Object.assign(tests, {
       later.release();
       await t.page.waitForTimeout(500);
       await t.page.mouse.up();
-      await shows(t.page, TEXT.c, ['Try again', 'Copy message']);
+      await shows(t.page, TEXT.c, BUTTONS);
       await t.context.close();
     }
   },
@@ -1684,12 +1711,15 @@ Object.assign(tests, {
       await t.page.focus('[name=message]');
       await t.page.keyboard.type('hello');
       await connected(t);
-      equal('one widget, no box left', [await t.page.getByText('widget').count(), await t.page.locator('.osf-cf:empty').count()], [1, 0]);
+      await until('no label', async () => !(await t.page.locator('.osf-wait').count()), 3000);
+      equal('one widget, no box left', [await t.page.getByText('widget').count(), await t.page.locator('.osf-cf:empty,.osf-wait').count()], [1, 0]);
       equal('text and focus', await t.page.evaluate(() => [document.activeElement.name, document.activeElement.value]), ['message', 'hello']);
       await t.page.fill('[name=email]', EMAIL);
       await button(t.page).click();
-      if (!extra.includes('ui')) await shows(t.page, TEXT.d, ['Try again', 'Copy message']);
-      else await until('a failure', async () => (await t.events()).includes('error:network_error'));
+      if (!extra.includes('ui')) {
+        await shows(t.page, TEXT.d, BUTTONS);
+        await leave(t.page);
+      } else await until('a failure', async () => (await t.events()).includes('error:network_error'));
       t.fault.submit = null;
       await button(t.page).click();
       await until('success', async () => (await t.events()).includes('success'));
@@ -1697,7 +1727,7 @@ Object.assign(tests, {
     }
   },
   async 'box: old starters work with the new attributes and the new osf.js'(b) {
-    for (const file of ['starter-3d52d87.js', 'starter-v0.6.0.js', 'starter-v0.9.0.js', 'starter-v0.10.0.js', 'starter-v0.11.0.js']) {
+    for (const file of ['starter-3d52d87.js', 'starter-v0.6.0.js', 'starter-v0.9.0.js', 'starter-v0.10.0.js', 'starter-v0.11.0.js', 'starter-v0.12.0.js']) {
       const old = readFileSync(join(ROOT, 'tests/browser/fixtures', file), 'utf8');
       const code = attribute(shield.generated, 'data-osf-theme="dark" data-osf-v="0.5.4"').replace(/<script>[^]*<\/script>/, () => `<script>\n${old}</script>`);
       for (const width of [280, 375, 1280]) {
@@ -1737,10 +1767,10 @@ Object.assign(tests, {
   },
   async 'box: two forms on one page, each on its own'(b) {
     const t = await open(b, `<div id="a">${shield.generated}</div><div id="b" style="width:340px">${shield.generated}</div>`, { head: SHOP, context: at(1280), turnstile: true });
-    equal('two boxes', await t.page.locator('.osf-cf:empty').count(), 2);
+    equal('two boxes', await t.page.locator('.osf-cf:not(:has(.osf-in))').count(), 2);
     await t.page.focus('#b [name=email]');
     await connected(t);
-    equal('only the one in use', [await t.page.locator('#a .osf-cf:empty').count(), await t.page.locator('#b .osf-cf > div').count(), t.count('token')], [1, 1, 1]);
+    equal('only the one in use', [await t.page.locator('#a .osf-cf:not(:has(.osf-in))').count(), await t.page.locator('#b .osf-cf > .osf-in').count(), t.count('token')], [1, 1, 1]);
     await t.page.focus('#a [name=email]');
     await until('the other one', async () => (await t.events()).filter((e) => e === 'ready').length === 2);
     equal('one script each', [t.count('script'), t.count('turnstile'), t.count('token')], [1, 1, 2]);
@@ -1761,7 +1791,7 @@ Object.assign(tests, {
       }, [shield.generated, event]);
       const before = await layout(t.page);
       boxed(before);
-      equal('one box', await t.page.locator('.osf-cf:empty').count(), 1);
+      equal('one box', await t.page.locator('.osf-cf:not(:has(.osf-in))').count(), 1);
       const tokens = t.count('token');
       await t.page.waitForTimeout(200);
       equal('no request yet', t.count('token'), tokens);
@@ -1992,11 +2022,11 @@ Object.assign(tests, {
   async 'nothing moves on connecting: code of format 1, 2 and 3, and without a starter'(b) {
     const wrapped = (code) => `${code}<p id="after">After</p>`;
     for (const width of [280, 375, 1280]) {
-      for (const version of [null, 'v0.11.0', 'v0.10.0', 'v0.9.0', 'v0.7.0', 'v0.6.0', 'none']) {
+      for (const version of [null, LAST, 'v0.11.0', 'v0.10.0', 'v0.9.0', 'v0.7.0', 'v0.6.0', 'none']) {
         for (const guarded of [false, true]) {
           const form = guarded ? shield : plain;
           const code = version === 'none' ? oldCode(form) : version ? aged(form.generated, version) : form.generated;
-          const boxes = version === null || FORMAT_TWO.includes(version);
+          const boxes = version === null || version === LAST || FORMAT_TWO.includes(version);
           const what = `${version ?? 'current'}, ${width}px, ${guarded ? '' : 'no '}Turnstile`;
           const turnstile = held(stub);
           const t = await open(b, wrapped(code), { head: SHOP, context: at(width), turnstile: guarded, init: watch, fault: { turnstile } });
@@ -2018,7 +2048,7 @@ Object.assign(tests, {
           for (const [name, all] of Object.entries(await places(t.page))) equal(`${what}: ${name}`, all.length, 1);
           const l = await layout(t.page);
           if (guarded) (width <= 480 ? stacked : FORMAT_TWO.includes(version) ? sideBySideTwo : sideBySide)(l);
-          else if (version) equal(`${what}: the button stays left`, l.send.left, l.form.left);
+          else if (version && version !== LAST) equal(`${what}: the button stays left`, l.send.left, l.form.left);
           else equal(`${what}: the button is right`, l.send.right, l.form.right);
           await t.context.close();
         }
@@ -2385,6 +2415,371 @@ Object.assign(tests, {
   },
 });
 
+// --- The overlay over a form that cannot connect or send (0.13.0) ----------------------
+
+const overlay = (page) => page.locator('.osf-over:not([inert])');
+const focused = (page) => page.evaluate(() => document.activeElement.name || document.activeElement.className || document.activeElement.textContent);
+const typing = '<style>textarea{height:90px}</style>';
+/** Press as a slow hand does: a click only counts if nothing covers or moves the target meanwhile. */
+const slowly = async (page, target) => {
+  await target.scrollIntoViewIfNeeded();
+  const r = await target.boundingBox();
+  await page.mouse.move(r.x + Math.min(8, r.width / 2), r.y + r.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(300);
+  await page.mouse.up();
+};
+for (const width of WIDTHS) {
+  tests[`overlay: ${width}px wide, exactly over the form, and nothing on the page moves`] = async (b) => {
+    for (const [kind, form] of [['script', told], ['token', toldShield], ['turnstile', toldShield], ['submit', toldShield]]) {
+      const later = held(html(200));
+      const t = await open(b, `<h1>Contact</h1>${form.generated}<p id="after">After</p>`, { head: `${SHOP}<style>[type=checkbox]{display:inline;width:auto}form{border:3px solid;padding:9px}</style>`,
+        context: at(width), turnstile: form === toldShield, init: watch, fault: { [kind]: later } });
+      await t.page.check('[name=consent]');
+      await fill(t.page, 'keep me');
+      await settle(t.page);
+      await t.page.evaluate(() => { window.moves = {}; });
+      const before = await layout(t.page);
+      later.release();
+      if (kind === 'submit') await button(t.page).click();
+      await shows(t.page, kind === 'submit' ? TEXT.d : TEXT.early, NEW);
+      const cover = await t.page.evaluate(() => {
+        const r = (s) => { const n = document.querySelector(s).getBoundingClientRect(); return [n.left, n.top, n.width, n.height].map((v) => Math.round(v * 10) / 10); };
+        const f = r('form'), d = r('.osf-over > div');
+        return { same: String(f) === String(r('.osf-over')), inside: d[0] >= f[0] && d[0] + d[2] <= f[0] + f[2] + 0.2 && d[1] >= f[1] && d[1] + d[3] <= f[1] + f[3] + 0.2, middle: Math.abs(d[0] + d[2] / 2 - f[0] - f[2] / 2) };
+      });
+      ok(`${kind}: over the form ${JSON.stringify(cover)}`, cover.same && cover.inside && cover.middle <= 1);
+      await press(t.page, 'Back to form');
+      await until('the overlay is gone', async () => !(await t.page.locator('.osf-over').count()));
+      const after = await layout(t.page);
+      ok(`${kind}: no sideways scrolling`, !after.overflow);
+      equal(`${kind}: height of the page`, after.height, before.height);
+      const all = await places(t.page);
+      for (const name of ['email', 'message', 'notice', 'after', ...(kind === 'submit' ? [] : ['send']), ...(form === toldShield ? ['box'] : [])]) equal(`${kind}: ${name} stays in one place`, all[name].length, 1);
+      equal(`${kind}: the text`, await t.page.inputValue('[name=message]'), 'keep me');
+      await t.context.close();
+    }
+  };
+}
+Object.assign(tests, {
+  async 'overlay: never while someone types, then two seconds after the last key'(b) {
+    const t = await open(b, plain.generated, { head: typing, fault: { script: html(200) } });
+    await t.page.focus('[name=message]');
+    await t.page.evaluate(() => {
+      window.seen = 0;
+      const look = () => { if (document.querySelector('.osf-over') && !window.seen) window.seen = performance.now(); requestAnimationFrame(look); };
+      look();
+      document.addEventListener('keydown', () => { window.key = performance.now(); }, true);
+    });
+    const typed = 'someone types for quite a while, and slowly';
+    await t.page.keyboard.type(typed, { delay: 90 });
+    ok('it failed long ago', (await t.events()).includes('error:script_failed'));
+    equal('no overlay, nothing said', [await overlay(t.page).count(), await said(t.page)], [0, []]);
+    await shows(t.page, TEXT.early, NEW);
+    const waited = await t.page.evaluate(() => window.seen - window.key);
+    ok(`after ${waited} ms`, waited >= 1950 && waited < 4000);
+    equal('all of the text', await t.page.inputValue('[name=message]'), typed);
+    await t.stayed();
+    await t.context.close();
+  },
+  async 'overlay: leaving the field shows it, and a slow click there still counts'(b) {
+    const code = plain.generated.replace('<p data-osf-notice>', '<label><input type="checkbox" name="news" value="yes" style="width:20px;height:20px"> News</label><p data-osf-notice>');
+    const t = await open(b, code, { head: typing, fault: { script: html(200) } });
+    await t.page.focus('[name=message]');
+    await t.page.keyboard.type('hello there', { delay: 50 });
+    await until('a failure', async () => (await t.events()).includes('error:script_failed'));
+    await t.page.keyboard.type('!');
+    await slowly(t.page, t.page.locator('[name=news]'));
+    await overlay(t.page).waitFor({ timeout: 1000 });
+    ok('ticked', await t.page.isChecked('[name=news]'));
+    await t.context.close();
+  },
+  async 'overlay: Send pressed slowly while it waits still sends'(b) {
+    const later = held(html(200));
+    const t = await open(b, plain.generated, { head: typing, fault: { script: later } });
+    const text = unique('slow-send');
+    await t.page.fill('[name=email]', EMAIL);
+    await t.page.fill('[name=message]', text);
+    later.release();
+    await until('a failure', async () => (await t.events()).includes('error:script_failed'));
+    t.fault = {};
+    await t.page.press('[name=message]', 'End');
+    await slowly(t.page, button(t.page));
+    await sent(t.page);
+    equal('stored once', stored(text).length, 1);
+    await t.context.close();
+  },
+  async 'overlay: the connection returns while someone types: nothing is shown or said'(b) {
+    const t = await open(b, plain.generated, { head: typing, fault: { script: html(200) } });
+    await t.page.focus('[name=message]');
+    await t.page.keyboard.type('hello', { delay: 50 });
+    await until('a failure', async () => (await t.events()).includes('error:script_failed'));
+    t.fault = {};
+    await online(t.page);
+    await t.page.keyboard.type(' world', { delay: 50 });
+    await connected(t);
+    await t.page.waitForTimeout(2300);
+    equal('nothing', [await t.page.locator('.osf-over,.osf-line').count(), await said(t.page)], [0, []]);
+    equal('text and focus', [await t.page.inputValue('[name=message]'), await focused(t.page)], ['hello world', 'message']);
+    await t.context.close();
+  },
+  async 'overlay: Back to form, more text, then Send'(b) {
+    for (const leaveBy of ['button', 'Escape']) {
+      const t = await open(b, plain.generated, { head: typing, fault: { submit: html(200) } });
+      const text = unique('back');
+      await t.page.fill('[name=email]', EMAIL);
+      await t.page.fill('[name=message]', text);
+      await button(t.page).click();
+      await shows(t.page, TEXT.d, NEW);
+      if (leaveBy === 'Escape') await t.page.keyboard.press('Escape'); else await press(t.page, 'Back to form');
+      equal('focus in the field used last', await focused(t.page), 'message');
+      await t.page.keyboard.press('ControlOrMeta+End');
+      await t.page.keyboard.type(' and more');
+      // A quiet retry that fails too does not bring it back.
+      t.fault = { token: html(200) };
+      await online(t.page);
+      await until('a failed retry', async () => (await t.events()).at(-1) === 'error:token_failed');
+      await t.page.waitForTimeout(2300);
+      equal('it stays away', await overlay(t.page).count(), 0);
+      t.fault = {};
+      await button(t.page).click();
+      await sent(t.page);
+      equal('stored once, with all of the text', stored(text).map((r) => JSON.parse(r.content).message), [`${text} and more`]);
+      await t.context.close();
+    }
+  },
+  async 'overlay: Back to form while it connects cancels the send'(b) {
+    const later = held(html(200));
+    const t = await open(b, plain.generated, { fault: { token: later } });
+    const text = unique('cancel');
+    await fill(t.page, text);
+    await button(t.page).click();
+    later.release();
+    await shows(t.page, TEXT.c, NEW);
+    const token = held(async (route) => route.fulfill({ response: await route.fetch({ url: LOCAL + new URL(route.request().url()).pathname }) }));
+    t.fault = { token };
+    const tokens = t.count('token');
+    await press(t.page, 'Try again');
+    await until('a new try', () => t.count('token') > tokens);
+    await press(t.page, 'Back to form');
+    token.release();
+    await cameBack(t, LINE.unsent);
+    await t.page.waitForTimeout(500);
+    equal('nothing sent', [t.count('submit'), stored(text).length], [0, 0]);
+    equal('the button', await button(t.page).innerText(), 'Send');
+    await button(t.page).click();
+    await sent(t.page);
+    await t.context.close();
+  },
+  async 'overlay: fades out by itself when the connection returns, at once with reduced motion'(b) {
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      const t = await open(b, plain.generated, { context: { reducedMotion }, fault: { token: html(200) } });
+      await t.page.focus('[name=email]');
+      await shows(t.page, TEXT.b, NEW);
+      equal('no focus in the form behind it', await t.page.evaluate(() => [...document.querySelectorAll('form > :not(.osf-over)')].every((n) => n.inert)), true);
+      await t.page.evaluate(() => {
+        window.faded = new Set();
+        const look = () => { const n = document.querySelector('.osf-over'); if (n) window.faded.add(getComputedStyle(n).opacity); requestAnimationFrame(look); };
+        look();
+      });
+      t.fault = {};
+      await online(t.page);
+      await until('gone', async () => !(await t.page.locator('.osf-over').count()));
+      const steps = await t.page.evaluate(() => [...window.faded].filter((v) => v > 0 && v < 1).length);
+      ok(`${reducedMotion}: ${steps} steps`, reducedMotion === 'reduce' ? !steps : steps > 1);
+      equal('focus is back, no line', [await focused(t.page), await line(t.page).count()], ['email', 0]);
+      equal('usable again', await t.page.evaluate(() => [...document.querySelectorAll('form > *')].some((n) => n.inert)), false);
+      await t.context.close();
+    }
+  },
+  async 'overlay: keyboard, and announced once'(b) {
+    const t = await open(b, `${plain.generated}<button id="next">Next</button>`, { fault: { submit: html(200) } });
+    await fill(t.page, 'x');
+    await button(t.page).focus();
+    await t.page.keyboard.press('Enter');
+    await shows(t.page, TEXT.d, NEW);
+    const [label, role] = await overlay(t.page).evaluate((n) => [n.ariaLabel, n.getAttribute('role')]);
+    equal('the focus reads it', [await focused(t.page), role, label], ['osf-over', 'group', TEXT.d.join('. ')]);
+    equal('so nothing else says it', (await said(t.page)).filter((s) => s.includes('confirm')), []);
+    const order = [];
+    for (let i = 0; i < 3; i++) { await t.page.keyboard.press('Tab'); order.push(await t.page.evaluate(() => document.activeElement.textContent)); }
+    equal('Tab', order, [...NEW, 'Next']);
+    await t.page.keyboard.press('Shift+Tab');
+    await t.page.keyboard.press('Shift+Tab');
+    await t.page.keyboard.press('Enter');
+    await until('a second try', () => t.count('submit') === 2);
+    await shows(t.page, TEXT.d, NEW);
+    equal('focus after another failure', await focused(t.page), 'osf-over');
+    t.fault = {};
+    await t.page.keyboard.press('Tab');
+    await t.page.keyboard.press('Enter');
+    await sent(t.page);
+    await t.context.close();
+  },
+  async 'overlay: someone who is elsewhere on the page keeps the focus, and it is announced once'(b) {
+    const submit = held(html(200));
+    const t = await open(b, `${plain.generated}<input name="other">`, { fault: { submit } });
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await until('on its way', () => t.count('submit') === 1);
+    await t.page.focus('[name=other]');
+    submit.release();
+    await shows(t.page, TEXT.d, NEW);
+    await t.page.keyboard.type('still here');
+    equal('focus and text', [await focused(t.page), await t.page.inputValue('[name=other]')], ['other', 'still here']);
+    equal('announced once', (await said(t.page)).filter((s) => s.includes('confirm')), [TEXT.d.join('. ')]);
+    await t.context.close();
+  },
+  async 'overlay: Try again with a field that is no longer right points at that field'(b) {
+    const t = await open(b, plain.generated, { fault: { submit: html(200) } });
+    await fill(t.page, 'x');
+    await button(t.page).click();
+    await shows(t.page, TEXT.d, NEW);
+    await t.page.evaluate(() => { document.querySelector('[name=email]').value = ''; });
+    await press(t.page, 'Try again');
+    await until('the empty field', async () => await focused(t.page) === 'email');
+    equal('no overlay, nothing sent', [await overlay(t.page).count(), t.count('submit')], [0, 1]);
+    await t.context.close();
+  },
+  async 'overlay: the look of the website, on a plain, a dark and a picture background'(b) {
+    for (const [css, colour] of [
+      ['body{background:rgb(250,240,230);color:rgb(10,60,90)}', 'rgb(250, 240, 230)'],
+      ['body{background:rgb(20,20,30);color:rgb(240,240,240)}', 'rgb(20, 20, 30)'],
+      ['body{background:#fff;color:#000}form{background:linear-gradient(#123,#234);color:rgb(255,255,255)}', 'rgb(34, 34, 34)'],
+      ['body{background:#fff;color:#000}form{background:rgba(0,0,0,.05)}', 'rgb(255, 255, 255)'],
+    ]) {
+      const t = await open(b, plain.generated, { fault: { submit: html(200) }, head: `<style>body{font:18px Georgia;--osf-border:rgb(1,2,3);--osf-radius:9px}${css}</style>` });
+      await fill(t.page, 'x');
+      await button(t.page).click();
+      await shows(t.page, TEXT.d, NEW);
+      const [look, own, blur] = await overlay(t.page).evaluate((n) => {
+        const d = getComputedStyle(n.firstChild), c = getComputedStyle(n.querySelector('button'));
+        return [[d.backgroundColor, d.fontFamily, d.color, d.borderTopColor, d.borderTopWidth, d.borderTopLeftRadius, d.boxShadow, c.fontFamily, c.fontSize, c.color], getComputedStyle(n.closest('form')).color, getComputedStyle(n).backdropFilter];
+      });
+      equal(css, look, [colour, 'Georgia', own, 'rgb(1, 2, 3)', '1px', '9px', 'none', 'Georgia', '18px', own]);
+      equal('blur', blur, 'blur(2px)');
+      await t.context.close();
+    }
+  },
+  async 'overlay: a very small form grows just enough, and a form longer than the window shows it in view'(b) {
+    const small = plain.generated.replace(/ *<label>Message\n[^]*?<\/label>\n/, '').replace(/ *<p data-osf-notice>.*\n/, '');
+    const t = await open(b, `${small}<p id="after">After</p>`, { head: '<style>form{padding:4px 4px 6px}</style>', context: at(280), fault: { token: html(200) } });
+    const before = await layout(t.page);
+    await t.page.focus('[name=email]');
+    await shows(t.page, TEXT.b, NEW);
+    const [over, dialog, after] = await t.page.evaluate(() => ['.osf-over', '.osf-over > div', '#after'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top, r.bottom, r.height]; }));
+    close('just enough', over[2], dialog[2], 1);
+    ok('nothing lies over what is below', over[1] <= after[0] + 1);
+    await press(t.page, 'Back to form');
+    await until('the old size', async () => (await layout(t.page)).form.bottom === before.form.bottom);
+    await t.context.close();
+
+    const long = await open(b, plain.generated, { head: '<style>textarea{display:block;height:1800px}</style>', fault: { submit: html(200) } });
+    await fill(long.page, 'x');
+    await button(long.page).click();
+    const place = await long.page.evaluate(() => scrollY);
+    await shows(long.page, TEXT.d, NEW);
+    const [top, bottom, y] = await long.page.evaluate(() => { const r = document.querySelector('.osf-over > div').getBoundingClientRect(); return [r.top, r.bottom, scrollY]; });
+    ok(`in the window: ${top} to ${bottom}`, top >= 0 && bottom <= 700);
+    equal('the page did not scroll', y, place);
+    await long.context.close();
+  },
+
+  // --- The placeholder -----------------------------------------------------------------
+
+  async 'placeholder: size, text and look, in both sizes and colour schemes'(b) {
+    for (const width of [280, 1280]) {
+      for (const colorScheme of ['light', 'dark']) {
+        const t = await open(b, shield.generated, { context: { ...at(width), colorScheme }, turnstile: true, head: `${SHOP}<style>:root{color-scheme:light dark}form{color:rgb(100,50,0)}</style>` });
+        const see = await t.page.locator('.osf-cf').evaluate((n) => {
+          const p = n.querySelector('.osf-wait'), span = p.querySelector('span'), s = getComputedStyle(p), r = (x) => { const v = x.getBoundingClientRect(); return [v.left, v.top, v.width, v.height]; };
+          const o = r(p), i = r(span), v = r(p.querySelector('svg'));
+          return { box: r(n), own: o, span: i, icon: v, text: span.textContent, fits: i[0] + i[2] <= o[0] + o[2] && i[1] >= o[1] && i[1] + i[3] <= o[1] + o[3] && v[2] === 20, lines: Math.round(i[3] / parseFloat(getComputedStyle(span).lineHeight)),
+            border: [s.borderTopStyle, s.borderTopWidth, s.color, getComputedStyle(span).opacity, s.backgroundColor, getComputedStyle(n).backgroundColor], mixed: s.borderTopColor, hidden: p.getAttribute('aria-hidden'), padding: [getComputedStyle(n).padding, getComputedStyle(n).borderTopWidth] };
+        });
+        equal('size', see.box.slice(2), width === 280 ? [150, 140] : [300, 65]);
+        equal('exactly on the box', see.own, see.box);
+        equal(`text ${JSON.stringify(see)}`, [see.text, see.hidden, see.fits, see.lines > 1], ['Security check starts when you use the form', 'true', true, true]);
+        equal('look', see.border, ['dashed', '1px', 'rgb(100, 50, 0)', '0.6', CLEAR, CLEAR]);
+        ok(`30 percent: ${see.mixed}`, /0\.3\)$/.test(see.mixed));
+        equal('the box has no padding or border', see.padding, ['0px', '0px']);
+        await t.context.close();
+      }
+    }
+  },
+  async 'placeholder: stays until the widget is there, fades out, and only then the widget fades in'(b) {
+    for (const reducedMotion of ['no-preference', 'reduce']) {
+      const turnstile = held(stub);
+      const t = await open(b, shield.generated, { head: SHOP, context: { ...at(1280), reducedMotion }, turnstile: true, fault: { turnstile }, init: () => {
+        window.frames = [];
+        const look = () => {
+          const n = document.querySelector('.osf-wait'), w = document.querySelector('.osf-in');
+          window.frames.push([performance.now(), n && Number(getComputedStyle(n).opacity), w && w.offsetHeight ? Number(getComputedStyle(w).opacity) : null]);
+          requestAnimationFrame(look);
+        };
+        look();
+      } });
+      await t.page.focus('[name=email]');
+      await until('Turnstile asked for', () => t.count('turnstile') === 1);
+      await t.page.waitForTimeout(300);
+      equal('still there', await t.page.locator('.osf-wait').evaluate((n) => getComputedStyle(n).opacity), '1');
+      turnstile.release();
+      await until('the widget is there', () => t.page.locator('.osf-in').evaluate((n) => getComputedStyle(n).opacity === '1').catch(() => false));
+      await t.page.waitForTimeout(100);
+      equal('gone', await t.page.locator('.osf-wait').count(), 0);
+      const frames = await t.page.evaluate(() => window.frames);
+      const both = frames.filter(([, label, widget]) => label > 0.02 && widget > 0.02).length;
+      const first = frames.find(([, , widget]) => widget !== null)[0], seen = frames.find(([, , widget]) => widget > 0)[0], full = frames.find(([, , widget]) => widget === 1)[0];
+      if (reducedMotion === 'reduce') {
+        ok(`replaced at once: ${full - first} ms`, full - first < 100);
+        ok(`never both for long: ${both}`, both <= 2);
+      } else {
+        equal('never both', both, 0);
+        ok(`starts after ${seen - first} ms`, seen - first > 200);
+        ok(`takes ${full - seen} ms`, full - seen > 900 && full - seen < 1900);
+      }
+      await t.context.close();
+    }
+  },
+  async 'placeholder: a failure keeps its room, and Turnstile that fails takes the label away'(b) {
+    for (const width of [280, 1280]) {
+      for (const kind of ['script', 'token', 'turnstile']) {
+        const t = await open(b, shield.generated, { head: SHOP, context: at(width), turnstile: true, fault: { [kind]: html(403) } });
+        const before = await layout(t.page);
+        await t.page.focus('[name=message]');
+        await shows(t.page, TEXT.b, NEW);
+        await press(t.page, 'Back to form');
+        const l = await layout(t.page);
+        equal(`${kind}: the box`, [l.box, l.send], [before.box, before.send]);
+        equal(`${kind}: the label`, await t.page.locator('.osf-wait').count(), kind === 'turnstile' ? 0 : 1);
+        t.fault = {};
+        await online(t.page);
+        await connected(t);
+        await t.page.getByText('widget').waitFor();
+        await until('no label', async () => !(await t.page.locator('.osf-wait').count()));
+        equal(`${kind}: nothing moved`, (await layout(t.page)).send, before.send);
+        await t.context.close();
+      }
+    }
+  },
+  async 'widget border: a mask on our wrapper, for current and older code, that takes no room'(b) {
+    for (const code of [shield.generated, ...[LAST, 'v0.11.0', 'v0.6.0'].map((v) => aged(shield.generated, v)), oldCode(shield)]) {
+      const t = await open(b, code, { head: SHOP, context: at(1280), turnstile: true });
+      if (code.includes('data-osf-load')) await t.page.focus('[name=email]');
+      await connected(t);
+      const see = await t.page.locator('.osf-in').evaluate((n) => {
+        const s = getComputedStyle(n), w = n.firstElementChild;
+        return [s.maskImage.split('linear-gradient').length - 1, s.maskRepeat.includes('no-repeat'), s.padding, s.borderTopWidth, n.offsetWidth, n.offsetHeight, getComputedStyle(w).maskImage];
+      });
+      equal('two layers, no room, the widget itself has none', see, [2, true, '0px', '0px', 300, 65, 'none']);
+      await t.context.close();
+    }
+  },
+});
+
+// What only a panel does. The overlay has its own checks: "overlay:".
+const PANELS = /^(Copy message|panels: 280px|focus moves into the panel|box: a failure leaves no empty box|box: an untouched form that fails)/;
+
 // --- Runner -------------------------------------------------------------------------
 
 /** What a failing check leaves behind: a Playwright trace, and what the page looked like. */
@@ -2412,9 +2807,10 @@ try {
     const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);
     const wanted = Object.entries(tests).filter(([name]) => name.includes(process.argv[2] ?? ''))
       // Older starters make no box. That they work without one is checked in the normal run.
+      .filter(([name]) => !OVERLAY || !PANELS.test(name))
       .filter(([name]) => !OLD_BOX || !name.startsWith('box:'))
       // About the current code. What older code does in the same places is in 'nothing moves on connecting', in the normal run.
-      .filter(([name]) => !process.env.STARTER || !/^(last row|nothing moves on connecting|notice: smaller|box: square)/.test(name)).filter((_, i) => i % parts === part - 1);
+      .filter(([name]) => !process.env.STARTER || !/^(overlay|placeholder|widget border|last row|nothing moves on connecting|notice: smaller|box: square)/.test(name)).filter((_, i) => i % parts === part - 1);
     const { BROWSER, TRACE } = process.env;
     await Promise.all((BROWSER ?? 'firefox,chromium').split(',').map(async (name) => {
       const engine = playwright[name];
